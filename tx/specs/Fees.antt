@@ -4,7 +4,8 @@
 -- them with unbounded numbers; the code holds them in words, and its contracts say where a word
 -- is not enough.
 from RattleGenerated.Prelude use
-    Bool, None, Option, Some, cond, eqb, false, leb, ltb, max, min, true, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+    Bool, None, Option, Some, cond, eqb, false, leb, length, ltb, max, min, true, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.tx.types use Block, Prepared, Transaction
 from Rattle.u256.types use U256
 from Rattle.u256.specs.Words use M, word
 
@@ -63,3 +64,32 @@ gas_fee gas price = gas * price
 -- `effective_gas_price - block_env.base_fee_per_gas`.
 abbrev pub priority_fee_per_gas : ℕ → ℕ → ℕ
 priority_fee_per_gas price base_fee = price - base_fee
+
+-- ---- The fees of a transaction that passed the checks
+
+-- A fee-market transaction has type 2, 3 or 4.
+abbrev pub is_fee_market : ℕ → Bool
+is_fee_market tx_type = leb 2 tx_type
+
+-- The price that `max_gas_fee` takes: `tx.max_fee_per_gas` of a fee-market transaction, and
+-- `tx.gas_price` of any other.
+abbrev pub price_limit : ℕ → ℕ → ℕ → ℕ
+price_limit tx_type gas_price max_fee = cond (is_fee_market tx_type) max_fee gas_price
+
+-- What `check` hands on of a transaction in a block: the gas limit, which covers the regular
+-- cost and the calldata floor; the effective gas price, in the environment; the maximum gas fee
+-- of `check_transaction`, as a word or nothing; and the blob gas fee at the blob gas price of
+-- the environment.
+abbrev pub prepared_fees : Block → Transaction → Prepared → Type 0
+prepared_fees block tx it =
+  (it.gas ≡ word tx.gas_limit)
+  × (gas_limit_too_low (word tx.gas_limit) it.intrinsic_regular it.calldata_floor ≡ false)
+  × (effective_gas_price (is_fee_market tx.tx_type) (word tx.gas_price) (word tx.max_fee_per_gas)
+       (word tx.max_priority_fee_per_gas) (word block.base_fee)
+     ≡ Some (word it.env.gas_price))
+  × holds it.max_gas_fee
+      (max_gas_fee tx.tx_type (word tx.gas_limit)
+        (price_limit tx.tx_type (word tx.gas_price) (word tx.max_fee_per_gas))
+        (total_blob_gas tx.tx_type (length tx.blob_hashes)) (word tx.max_fee_per_blob_gas))
+  × (word it.blob_gas_fee
+     ≡ blob_gas_fee (total_blob_gas tx.tx_type (length tx.blob_hashes)) (word it.env.blob_gas_price) % M)

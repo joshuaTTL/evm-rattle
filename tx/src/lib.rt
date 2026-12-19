@@ -405,7 +405,9 @@ pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure> {
 
 /// The checks, with the reason of the first that fails. `Ok(None)` is a fault: see
 /// `taylor_exponential`.
-fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32> {
+fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32>
+    ensures fees { elim result [ Ok found ↦ elim found [ Some it ↦ specs.prepared_fees block.now tx.now it | None ↦ ⊤ ] | Err reason ↦ ⊤ ] }
+{
     if tx.tx_type > 4 {
         return Err(UNKNOWN_TYPE);
     }
