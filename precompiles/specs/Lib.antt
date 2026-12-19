@@ -28,5 +28,6 @@ pub use Rattle.precompiles.specs.Blake2 as b2
 
 -- The whole runs of RIPEMD-160 and BLAKE2 F, the runs that are out of scope, and the addresses.
 pub mod Runs
+pub mod RunsTests
 pub from Rattle.precompiles.specs.Runs use
     blake2f_run, finished, is_precompile_address, ripemd160_run, unsupported_floor, unsupported_reason, unsupported_run
