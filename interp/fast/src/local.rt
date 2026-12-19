@@ -55,7 +55,12 @@ fn limbs(word: &U256) -> U256
     ensures { result ≡ word.now }
 {
     let zero = core::hint::black_box(0u64);
-    word.add(U256::from_u64(zero))
+    U256 {
+        w0: word.w0.wrapping_add(zero),
+        w1: word.w1.wrapping_sub(zero),
+        w2: word.w2.wrapping_add(zero),
+        w3: word.w3.wrapping_sub(zero),
+    }
 }
 
 /// The item at a place that the stack has.
