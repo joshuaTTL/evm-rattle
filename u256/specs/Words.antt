@@ -1,0 +1,39 @@
+-- The value of a word, and the constants that the lemmas share.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌^◌
+from Rattle.u256.types use U256
+from std.Path use refl, ◌≡◌
+
+-- 2^64: one limb.
+abbrev pub W : ℕ
+W = 18446744073709551616
+
+-- 2^256: one word.
+abbrev pub M : ℕ
+M = 115792089237316195423570985008687907853269984665640564039457584007913129639936
+
+-- 2^255: the first negative word.
+abbrev pub HALF : ℕ
+HALF = 57896044618658097711785492504343953926634992332820282019728792003956564819968
+
+-- The number that four limbs stand for, the least significant first.
+abbrev pub value : ℕ → ℕ → ℕ → ℕ → ℕ
+value a b c d = a + W * b + W * W * c + W * W * W * d
+
+-- The number that a word stands for.
+abbrev pub word : U256 → ℕ
+word x = value x.w0 x.w1 x.w2 x.w3
+
+pub w_is : 2 ^ 64 ≡ W
+w_is = refl
+
+pub m_is : 2 ^ 256 ≡ M
+m_is = refl
+
+pub half_is : 2 ^ 255 ≡ HALF
+half_is = refl
+
+pub m_is_w4 : W * W * W * W ≡ M
+m_is_w4 = refl
+
+pub value_lt : (a b c d : ℕ) → a < W → b < W → c < W → d < W → value a b c d < M
+value_lt a b c d ha hb hc hd = omega

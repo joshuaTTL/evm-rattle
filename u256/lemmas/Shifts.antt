@@ -1,0 +1,78 @@
+-- SHL, SHR and what is built on them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from native.Bits use two-pow-lt-two-pow, two-pow-pos
+from native.Nat use pow-add
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, sym, ◌≡◌
+from Rattle.u256.specs.Words use W, M, value
+from Rattle.u256.specs.Lemmas.Products use mod_of_sum
+from Rattle.u256.specs.Lemmas.Quotients use div_unique
+
+-- 1 << bits, for bits < 64.
+pub one_shifted : (bits factor : ℕ) → bits < 64 → factor ≡ (1 * 2 ^ bits) % 2 ^ 64 → factor ≡ 2 ^ bits
+one_shifted bits factor lt eq = grind (two-pow-lt-two-pow bits 64 lt)
+
+-- 2^bits and 2^(64 - bits) multiply to a limb.
+pub halves_of_limb : (bits : ℕ) → bits ≤ 64 → 2 ^ bits * 2 ^ (64 - bits) ≡ W
+halves_of_limb bits le = let whole : bits + (64 - bits) ≡ 64 = omega in grind (pow-add 2 bits (64 - bits))
+
+-- A word times one limb, with the top carry dropped: the product modulo 2^256.
+pub times_limb : (a0 a1 a2 a3 p r0 r1 r2 r3 c1 c2 c3 c4 : ℕ)
+  → r0 < W → r1 < W → r2 < W → r3 < W
+  → r0 + c1 * 2 ^ 64 ≡ a0 * p + 0
+  → r1 + c2 * 2 ^ 64 ≡ a1 * p + c1
+  → r2 + c3 * 2 ^ 64 ≡ a2 * p + c2
+  → r3 + c4 * 2 ^ 64 ≡ a3 * p + c3
+  → value r0 r1 r2 r3 ≡ (value a0 a1 a2 a3 * p) % M
+times_limb a0 a1 a2 a3 p r0 r1 r2 r3 c1 c2 c3 c4 l0 l1 l2 l3 h0 h1 h2 h3 =
+  let whole : value a0 a1 a2 a3 * p ≡ value r0 r1 r2 r3 + c4 * M = omega in
+  let small : value r0 r1 r2 r3 < M = omega in
+  sym (mod_of_sum (value a0 a1 a2 a3 * p) (value r0 r1 r2 r3) c4 M small whole)
+
+-- The upper four limbs of a word times one limb: the product divided by 2^64.
+pub over_limb : (a0 a1 a2 a3 q z r0 r1 r2 r3 c1 c2 c3 : ℕ)
+  → z < W
+  → z + c1 * 2 ^ 64 ≡ a0 * q + 0
+  → r0 + c2 * 2 ^ 64 ≡ a1 * q + c1
+  → r1 + c3 * 2 ^ 64 ≡ a2 * q + c2
+  → r2 + r3 * 2 ^ 64 ≡ a3 * q + c3
+  → value r0 r1 r2 r3 ≡ (value a0 a1 a2 a3 * q) / W
+over_limb a0 a1 a2 a3 q z r0 r1 r2 r3 c1 c2 c3 lz h0 h1 h2 h3 =
+  let whole : value r0 r1 r2 r3 * W + z ≡ value a0 a1 a2 a3 * q = omega in
+  sym (div_unique (value a0 a1 a2 a3 * q) W (value r0 r1 r2 r3) z whole lz).0
+
+-- Dividing by p is multiplying by q and dividing by p * q.
+pub scaled_division : (n p q : ℕ) → 0 < p → 0 < q → (n * q) / (p * q) ≡ n / p
+scaled_division n p q pp pq =
+  let split : n ≡ (n / p) * p + n % p = grind in
+  let below : n % p < p = grind in
+  let scaled : (n % p) * q < p * q = grind in
+  let whole : (n / p) * (p * q) + (n % p) * q ≡ n * q = grind in
+  (div_unique (n * q) (p * q) (n / p) ((n % p) * q) whole scaled).0
+
+-- A remainder may be taken before a product or after it.
+pub mod_times : (u c m : ℕ) → 0 < m → ((u % m) * c) % m ≡ (u * c) % m
+mod_times u c m pos =
+  let split : u ≡ (u / m) * m + u % m = grind in
+  let inner : (u % m) * c ≡ (((u % m) * c) / m) * m + ((u % m) * c) % m = grind in
+  let below : ((u % m) * c) % m < m = grind in
+  let whole : ((u / m) * c + ((u % m) * c) / m) * m + ((u % m) * c) % m ≡ u * c = grind in
+  sym (div_unique (u * c) m ((u / m) * c + ((u % m) * c) / m) (((u % m) * c) % m) whole below).1
+
+-- Two shifts to the left make one.
+pub shl_twice : (x a b : ℕ) → ((x * 2 ^ a) % M * 2 ^ b) % M ≡ (x * 2 ^ (a + b)) % M
+shl_twice x a b =
+  let first : ((x * 2 ^ a) % M * 2 ^ b) % M ≡ (x * 2 ^ a * 2 ^ b) % M = mod_times (x * 2 ^ a) (2 ^ b) M omega in
+  let joined : x * 2 ^ a * 2 ^ b ≡ x * 2 ^ (a + b) = grind (pow-add 2 a b) in
+  rw joined at first
+
+-- Two shifts to the right make one.
+pub shr_twice : (x a b : ℕ) → (x / 2 ^ a) / 2 ^ b ≡ x / 2 ^ (a + b)
+shr_twice x a b = grind (pow-add 2 a b, two-pow-pos a, two-pow-pos b)
+
+-- A shift by four limbs or more leaves nothing.
+pub shl_far : (x k : ℕ) → 256 ≤ k → (x * 2 ^ k) % M ≡ 0
+shl_far x k le = let whole : 256 + (k - 256) ≡ k = omega in grind (pow-add 2 256 (k - 256))
+
+pub shr_far : (x k : ℕ) → x < M → 256 ≤ k → x / 2 ^ k ≡ 0
+shr_far x k lt le = let whole : 256 + (k - 256) ≡ k = omega in grind (pow-add 2 256 (k - 256), two-pow-pos (k - 256))

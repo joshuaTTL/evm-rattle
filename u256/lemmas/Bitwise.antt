@@ -1,0 +1,99 @@
+-- AND, OR, XOR and NOT on limbs.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from native.Bits use bit_and-div-two-pow, bit_or-div-two-pow, bit_xor-div-two-pow,
+  bit_and-mod-two-pow, bit_or-mod-two-pow, bit_xor-mod-two-pow
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, sym, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from Rattle.u256.specs.Words use W, M, value
+
+-- A number above a limb: its quotient and remainder by 2^64.
+split : (h l : ℕ) → l < W → ((h * 2 ^ 64 + l) / 2 ^ 64 ≡ h) × ((h * 2 ^ 64 + l) % 2 ^ 64 ≡ l)
+split h l lt = grind
+
+-- AND of two numbers is taken above and below a limb boundary.
+pub and_split : (h l h2 l2 : ℕ) → l < W → l2 < W
+  → bit_and (h * 2 ^ 64 + l) (h2 * 2 ^ 64 + l2) ≡ bit_and h h2 * 2 ^ 64 + bit_and l l2
+and_split h l h2 l2 lt lt2 =
+  let x = h * 2 ^ 64 + l in
+  let y = h2 * 2 ^ 64 + l2 in
+  let high : bit_and x y / 2 ^ 64 ≡ bit_and (x / 2 ^ 64) (y / 2 ^ 64) = bit_and-div-two-pow 64 x y in
+  let low : bit_and x y % 2 ^ 64 ≡ bit_and (x % 2 ^ 64) (y % 2 ^ 64) = bit_and-mod-two-pow 64 x y in
+  let high2 = rw ((split h l lt).0, (split h2 l2 lt2).0) at high in
+  let low2 = rw ((split h l lt).1, (split h2 l2 lt2).1) at low in
+  grind
+
+pub or_split : (h l h2 l2 : ℕ) → l < W → l2 < W
+  → bit_or (h * 2 ^ 64 + l) (h2 * 2 ^ 64 + l2) ≡ bit_or h h2 * 2 ^ 64 + bit_or l l2
+or_split h l h2 l2 lt lt2 =
+  let x = h * 2 ^ 64 + l in
+  let y = h2 * 2 ^ 64 + l2 in
+  let high : bit_or x y / 2 ^ 64 ≡ bit_or (x / 2 ^ 64) (y / 2 ^ 64) = bit_or-div-two-pow 64 x y in
+  let low : bit_or x y % 2 ^ 64 ≡ bit_or (x % 2 ^ 64) (y % 2 ^ 64) = bit_or-mod-two-pow 64 x y in
+  let high2 = rw ((split h l lt).0, (split h2 l2 lt2).0) at high in
+  let low2 = rw ((split h l lt).1, (split h2 l2 lt2).1) at low in
+  grind
+
+pub xor_split : (h l h2 l2 : ℕ) → l < W → l2 < W
+  → bit_xor (h * 2 ^ 64 + l) (h2 * 2 ^ 64 + l2) ≡ bit_xor h h2 * 2 ^ 64 + bit_xor l l2
+xor_split h l h2 l2 lt lt2 =
+  let x = h * 2 ^ 64 + l in
+  let y = h2 * 2 ^ 64 + l2 in
+  let high : bit_xor x y / 2 ^ 64 ≡ bit_xor (x / 2 ^ 64) (y / 2 ^ 64) = bit_xor-div-two-pow 64 x y in
+  let low : bit_xor x y % 2 ^ 64 ≡ bit_xor (x % 2 ^ 64) (y % 2 ^ 64) = bit_xor-mod-two-pow 64 x y in
+  let high2 = rw ((split h l lt).0, (split h2 l2 lt2).0) at high in
+  let low2 = rw ((split h l lt).1, (split h2 l2 lt2).1) at low in
+  grind
+
+-- A word, as its lowest limb below the rest.
+nested : (a b c d : ℕ) → value a b c d ≡ ((d * 2 ^ 64 + c) * 2 ^ 64 + b) * 2 ^ 64 + a
+nested a b c d = omega
+
+-- AND of two words is the AND of their limbs.
+pub and_limbs : (a0 a1 a2 a3 b0 b1 b2 b3 : ℕ)
+  → a0 < W → a1 < W → a2 < W → b0 < W → b1 < W → b2 < W
+  → bit_and (value a0 a1 a2 a3) (value b0 b1 b2 b3)
+    ≡ value (bit_and a0 b0) (bit_and a1 b1) (bit_and a2 b2) (bit_and a3 b3)
+and_limbs a0 a1 a2 a3 b0 b1 b2 b3 la0 la1 la2 lb0 lb1 lb2 =
+  let s2 = and_split a3 a2 b3 b2 la2 lb2 in
+  let s1 = and_split (a3 * 2 ^ 64 + a2) a1 (b3 * 2 ^ 64 + b2) b1 la1 lb1 in
+  let s0 = and_split ((a3 * 2 ^ 64 + a2) * 2 ^ 64 + a1) a0 ((b3 * 2 ^ 64 + b2) * 2 ^ 64 + b1) b0 la0 lb0 in
+  rw (nested a0 a1 a2 a3, nested b0 b1 b2 b3, s0, s1, s2) omega
+
+pub or_limbs : (a0 a1 a2 a3 b0 b1 b2 b3 : ℕ)
+  → a0 < W → a1 < W → a2 < W → b0 < W → b1 < W → b2 < W
+  → bit_or (value a0 a1 a2 a3) (value b0 b1 b2 b3)
+    ≡ value (bit_or a0 b0) (bit_or a1 b1) (bit_or a2 b2) (bit_or a3 b3)
+or_limbs a0 a1 a2 a3 b0 b1 b2 b3 la0 la1 la2 lb0 lb1 lb2 =
+  let s2 = or_split a3 a2 b3 b2 la2 lb2 in
+  let s1 = or_split (a3 * 2 ^ 64 + a2) a1 (b3 * 2 ^ 64 + b2) b1 la1 lb1 in
+  let s0 = or_split ((a3 * 2 ^ 64 + a2) * 2 ^ 64 + a1) a0 ((b3 * 2 ^ 64 + b2) * 2 ^ 64 + b1) b0 la0 lb0 in
+  rw (nested a0 a1 a2 a3, nested b0 b1 b2 b3, s0, s1, s2) omega
+
+pub xor_limbs : (a0 a1 a2 a3 b0 b1 b2 b3 : ℕ)
+  → a0 < W → a1 < W → a2 < W → b0 < W → b1 < W → b2 < W
+  → bit_xor (value a0 a1 a2 a3) (value b0 b1 b2 b3)
+    ≡ value (bit_xor a0 b0) (bit_xor a1 b1) (bit_xor a2 b2) (bit_xor a3 b3)
+xor_limbs a0 a1 a2 a3 b0 b1 b2 b3 la0 la1 la2 lb0 lb1 lb2 =
+  let s2 = xor_split a3 a2 b3 b2 la2 lb2 in
+  let s1 = xor_split (a3 * 2 ^ 64 + a2) a1 (b3 * 2 ^ 64 + b2) b1 la1 lb1 in
+  let s0 = xor_split ((a3 * 2 ^ 64 + a2) * 2 ^ 64 + a1) a0 ((b3 * 2 ^ 64 + b2) * 2 ^ 64 + b1) b0 la0 lb0 in
+  rw (nested a0 a1 a2 a3, nested b0 b1 b2 b3, s0, s1, s2) omega
+
+-- NOT of a word is the NOT of its limbs.
+pub not_limbs : (a0 a1 a2 a3 : ℕ) → a0 < W → a1 < W → a2 < W → a3 < W
+  → value (2 ^ 64 - 1 - a0) (2 ^ 64 - 1 - a1) (2 ^ 64 - 1 - a2) (2 ^ 64 - 1 - a3) ≡ M - 1 - value a0 a1 a2 a3
+not_limbs a0 a1 a2 a3 l0 l1 l2 l3 = omega
+
+-- Words are compared from the top limb down.
+pub lt_limbs : (a0 a1 a2 a3 b0 b1 b2 b3 : ℕ)
+  → a0 < W → a1 < W → a2 < W → b0 < W → b1 < W → b2 < W
+  → (value a0 a1 a2 a3 < value b0 b1 b2 b3)
+    ↔ ((a3 < b3) ⊎ ((a3 ≡ b3) × ((a2 < b2) ⊎ ((a2 ≡ b2) × ((a1 < b1) ⊎ ((a1 ≡ b1) × (a0 < b0)))))))
+lt_limbs a0 a1 a2 a3 b0 b1 b2 b3 la0 la1 la2 lb0 lb1 lb2 = (λ h. omega, λ h. omega)
+
+-- Words are equal when their limbs are.
+pub eq_limbs : (a0 a1 a2 a3 b0 b1 b2 b3 : ℕ)
+  → a0 < W → a1 < W → a2 < W → b0 < W → b1 < W → b2 < W
+  → value a0 a1 a2 a3 ≡ value b0 b1 b2 b3 → (a0 ≡ b0) × (a1 ≡ b1) × (a2 ≡ b2) × (a3 ≡ b3)
+eq_limbs a0 a1 a2 a3 b0 b1 b2 b3 la0 la1 la2 lb0 lb1 lb2 h = (omega, omega, omega, omega)

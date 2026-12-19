@@ -1,0 +1,36 @@
+-- EXP.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from native.Nat use pow-add, pow-suc, pow-zero
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, sym, ◌≡◌
+from Rattle.u256.specs.Words use W, M, value
+from Rattle.u256.specs.Lemmas.Shifts use mod_times
+
+-- A remainder may be taken of both factors before a product.
+pub mod_product : (u v m : ℕ) → 0 < m → ((u % m) * (v % m)) % m ≡ (u * v) % m
+mod_product u v m pos =
+  let first : ((u % m) * (v % m)) % m ≡ (u * (v % m)) % m = mod_times u (v % m) m pos in
+  let second : ((v % m) * u) % m ≡ (v * u) % m = mod_times v u m pos in
+  grind
+
+-- Squaring doubles the exponent.
+pub square_step : (base h result squared : ℕ)
+  → result ≡ base ^ h % M → squared ≡ (result * result) % M → squared ≡ base ^ (2 * h) % M
+square_step base h result squared is_power is_square =
+  let double : base ^ (h + h) ≡ base ^ h * base ^ h = pow-add base h h in
+  let same : 2 * h ≡ h + h = omega in
+  let folded : ((base ^ h % M) * (base ^ h % M)) % M ≡ (base ^ h * base ^ h) % M = mod_product (base ^ h) (base ^ h) M omega in
+  grind
+
+-- Multiplying by the base adds one to the exponent.
+pub multiply_step : (base k squared final : ℕ)
+  → squared ≡ base ^ k % M → final ≡ (squared * base) % M → final ≡ base ^ (k + 1) % M
+multiply_step base k squared final is_power is_product =
+  let next : base ^ suc k ≡ base ^ k * base = pow-suc base k in
+  let same : k + 1 ≡ suc k = omega in
+  let folded : ((base ^ k % M) * base) % M ≡ (base ^ k * base) % M = mod_times (base ^ k) base M omega in
+  grind
+
+-- Before the first set bit the result is 1, which is base ^ 0.
+pub power_start : (base : ℕ) → 1 ≡ base ^ 0 % M
+power_start base = let none : base ^ 0 ≡ 1 = pow-zero base in grind

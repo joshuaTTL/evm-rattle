@@ -41,23 +41,33 @@ impl U256 {
     }
 
     #[inline]
-    pub fn from_u64(x: u64) -> U256 {
+    pub fn from_u64(x: u64) -> U256
+        ensures value { specs.word result ≡ x }
+    {
         U256 { w0: x, w1: 0, w2: 0, w3: 0 }
     }
 
     #[inline]
-    pub fn from_bool(b: bool) -> U256 {
+    pub fn from_bool(b: bool) -> U256
+        ensures value { specs.word result ≡ cond b 1 0 }
+    {
         if b { U256::ONE } else { U256::ZERO }
     }
 
     #[inline]
-    pub fn is_zero(self) -> bool {
+    pub fn is_zero(self) -> bool
+        ensures when_true { result ≡ true → specs.word self ≡ 0 }
+        ensures when_false { result ≡ false → 0 < specs.word self }
+    {
         self.w0 == 0 && self.w1 == 0 && self.w2 == 0 && self.w3 == 0
     }
 
     /// Whether the value is below 2^64.
     #[inline]
-    pub fn fits_u64(self) -> bool {
+    pub fn fits_u64(self) -> bool
+        ensures when_true { result ≡ true → specs.word self ≡ self.w0 }
+        ensures when_false { result ≡ false → specs.W ≤ specs.word self }
+    {
         self.w1 == 0 && self.w2 == 0 && self.w3 == 0
     }
 
@@ -68,12 +78,18 @@ impl U256 {
     }
 
     #[inline]
-    pub fn eq(self, other: U256) -> bool {
+    pub fn eq(self, other: U256) -> bool
+        ensures when_true { result ≡ true → specs.word self ≡ specs.word other }
+        ensures when_false { result ≡ false → ¬ (specs.word self ≡ specs.word other) }
+    {
         self.w0 == other.w0 && self.w1 == other.w1 && self.w2 == other.w2 && self.w3 == other.w3
     }
 
     #[inline]
-    pub fn lt(self, other: U256) -> bool {
+    pub fn lt(self, other: U256) -> bool
+        ensures when_true { result ≡ true → specs.word self < specs.word other }
+        ensures when_false { result ≡ false → specs.word other ≤ specs.word self }
+    {
         if self.w3 != other.w3 {
             return self.w3 < other.w3;
         }
@@ -87,23 +103,34 @@ impl U256 {
     }
 
     #[inline]
-    pub fn gt(self, other: U256) -> bool {
+    pub fn gt(self, other: U256) -> bool
+        ensures when_true { result ≡ true → specs.word other < specs.word self }
+        ensures when_false { result ≡ false → specs.word self ≤ specs.word other }
+    {
         other.lt(self)
     }
 
     #[inline]
-    pub fn le(self, other: U256) -> bool {
+    pub fn le(self, other: U256) -> bool
+        ensures when_true { result ≡ true → specs.word self ≤ specs.word other }
+        ensures when_false { result ≡ false → specs.word other < specs.word self }
+    {
         !other.lt(self)
     }
 
     #[inline]
-    pub fn ge(self, other: U256) -> bool {
+    pub fn ge(self, other: U256) -> bool
+        ensures when_true { result ≡ true → specs.word other ≤ specs.word self }
+        ensures when_false { result ≡ false → specs.word self < specs.word other }
+    {
         !self.lt(other)
     }
 
     /// The sum with a carry in, modulo 2^256, and the carry out.
     #[inline]
-    pub fn carrying_add(self, other: U256, carry: bool) -> (U256, bool) {
+    pub fn carrying_add(self, other: U256, carry: bool) -> (U256, bool)
+        ensures sum { specs.word result.0 + cond result.1 specs.M 0 ≡ specs.word self + specs.word other + cond carry 1 0 }
+    {
         let (w0, c0) = self.w0.carrying_add(other.w0, carry);
         let (w1, c1) = self.w1.carrying_add(other.w1, c0);
         let (w2, c2) = self.w2.carrying_add(other.w2, c1);
@@ -113,19 +140,25 @@ impl U256 {
 
     /// The sum modulo 2^256, and whether it wrapped.
     #[inline]
-    pub fn overflowing_add(self, other: U256) -> (U256, bool) {
+    pub fn overflowing_add(self, other: U256) -> (U256, bool)
+        ensures sum { specs.word result.0 + cond result.1 specs.M 0 ≡ specs.word self + specs.word other }
+    {
         self.carrying_add(other, false)
     }
 
     /// ADD: the sum modulo 2^256.
     #[inline]
-    pub fn add(self, other: U256) -> U256 {
+    pub fn add(self, other: U256) -> U256
+        ensures sum { specs.word result ≡ (specs.word self + specs.word other) % specs.M }
+    {
         self.overflowing_add(other).0
     }
 
     /// The difference modulo 2^256, and whether it borrowed.
     #[inline]
-    pub fn overflowing_sub(self, other: U256) -> (U256, bool) {
+    pub fn overflowing_sub(self, other: U256) -> (U256, bool)
+        ensures difference { specs.word result.0 + specs.word other ≡ specs.word self + cond result.1 specs.M 0 }
+    {
         let (w0, b0) = self.w0.borrowing_sub(other.w0, false);
         let (w1, b1) = self.w1.borrowing_sub(other.w1, b0);
         let (w2, b2) = self.w2.borrowing_sub(other.w2, b1);
@@ -135,7 +168,9 @@ impl U256 {
 
     /// SUB: the difference modulo 2^256.
     #[inline]
-    pub fn sub(self, other: U256) -> U256 {
+    pub fn sub(self, other: U256) -> U256
+        ensures difference { specs.word result ≡ (specs.word self + specs.M - specs.word other) % specs.M }
+    {
         self.overflowing_sub(other).0
     }
 
@@ -154,7 +189,9 @@ impl U256 {
     }
 
     /// MUL: the product modulo 2^256.
-    pub fn mul(self, other: U256) -> U256 {
+    pub fn mul(self, other: U256) -> U256
+        ensures product { specs.word result ≡ (specs.word self * specs.word other) % specs.M }
+    {
         let (r0, c) = self.w0.carrying_mul_add(other.w0, 0, 0);
         let (r1, c) = self.w0.carrying_mul_add(other.w1, c, 0);
         let (r2, c) = self.w0.carrying_mul_add(other.w2, c, 0);

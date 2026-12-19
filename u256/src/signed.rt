@@ -4,19 +4,27 @@ use crate::U256;
 
 impl U256 {
     #[inline]
-    pub fn is_negative(self) -> bool {
+    pub fn is_negative(self) -> bool
+        ensures when_true { result ≡ true → specs.HALF ≤ specs.word self }
+        ensures when_false { result ≡ false → specs.word self < specs.HALF }
+    {
         self.w3 >= 0x8000_0000_0000_0000
     }
 
     /// Two's complement negation: `2^256 - self` modulo 2^256.
     #[inline]
-    pub fn neg(self) -> U256 {
+    pub fn neg(self) -> U256
+        ensures value { specs.word result ≡ (specs.M - specs.word self) % specs.M }
+    {
         U256::ZERO.sub(self)
     }
 
     /// The magnitude of the signed value.
     #[inline]
-    pub fn abs(self) -> U256 {
+    pub fn abs(self) -> U256
+        ensures positive { specs.word self < specs.HALF → specs.word result ≡ specs.word self }
+        ensures negative { specs.HALF ≤ specs.word self → specs.word result ≡ specs.M - specs.word self }
+    {
         if self.is_negative() { self.neg() } else { self }
     }
 

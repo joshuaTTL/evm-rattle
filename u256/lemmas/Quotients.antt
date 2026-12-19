@@ -1,0 +1,68 @@
+-- DIV, MOD and the checks behind them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from native.Nat use pow-suc
+from std.Path use refl, sym, ◌≡◌
+from Rattle.u256.specs.Words use W, M, value
+
+-- A quotient and a remainder that multiply back are the quotient and the remainder.
+pub div_unique : (n d q r : ℕ) → q * d + r ≡ n → r < d → (n / d ≡ q) × (n % d ≡ r)
+div_unique n d q r eq lt = grind
+
+-- The check of a 256-bit guess: the product has no upper half, adding the remainder does not
+-- carry, and the sum is the dividend.
+pub checked : (n d q r lo hi sum : ℕ) (carry : Bool)
+  → lo + M * hi ≡ q * d → hi ≡ 0 → sum + cond carry M 0 ≡ lo + r → carry ≡ false → sum ≡ n → r < d
+  → (n / d ≡ q) × (n % d ≡ r)
+checked n d q r lo hi sum carry product no_high added no_carry same below = grind
+
+-- The check of a 512-bit guess, whose quotient has a lower and an upper word.
+pub checked_wide : (n_lo n_hi d q_lo q_hi r a_lo a_hi b_lo b_hi s_lo s_hi : ℕ) (carry over : Bool)
+  → a_lo + M * a_hi ≡ q_lo * d → b_lo + M * b_hi ≡ q_hi * d → b_hi ≡ 0
+  → s_lo + cond carry M 0 ≡ a_lo + r
+  → s_hi + cond over M 0 ≡ a_hi + b_lo + cond carry 1 0
+  → over ≡ false → s_lo ≡ n_lo → s_hi ≡ n_hi → r < d
+  → (n_lo + M * n_hi) % d ≡ r
+checked_wide n_lo n_hi d q_lo q_hi r a_lo a_hi b_lo b_hi s_lo s_hi carry over low high no_high sum_lo sum_hi no_over same_lo same_hi below =
+  let whole : (q_lo + M * q_hi) * d + r ≡ n_lo + M * n_hi = grind in
+  (div_unique (n_lo + M * n_hi) d (q_lo + M * q_hi) r whole below).1
+
+-- Reading a number from the top by doubling. After k doublings of n modulo m, read k is the part
+-- that has left the top, and rest k is what stays.
+abbrev pub read : (m k n : ℕ) → ℕ
+read m k n = (n * 2 ^ k) / m
+
+abbrev pub rest : (m k n : ℕ) → ℕ
+rest m k n = (n * 2 ^ k) % m
+
+pub read_start : (m n : ℕ) → n < m → (read m 0 n ≡ 0) × (rest m 0 n ≡ n)
+read_start m n lt = grind
+
+pub read_end : (k n : ℕ) → 0 < 2 ^ k → read (2 ^ k) k n ≡ n
+read_end k n pos = grind
+
+-- Doubling what stays gives the next bit as the carry.
+pub read_bit : (m k n now doubled : ℕ) (top : Bool)
+  → now ≡ rest m k n → doubled < m → doubled + cond top m 0 ≡ now + now
+  → (doubled ≡ rest m (suc k) n) × (read m (suc k) n ≡ 2 * read m k n + cond top 1 0)
+read_bit m k n now doubled top is_rest small sum =
+  let split : n * 2 ^ k ≡ read m k n * m + rest m k n = grind in
+  let next : n * 2 ^ suc k ≡ (2 * read m k n + cond top 1 0) * m + doubled = grind (pow-suc 2 k) in
+  let both = div_unique (n * 2 ^ suc k) m (2 * read m k n + cond top 1 0) doubled (sym next) small in
+  (sym both.1, both.0)
+
+-- One step of long division. h is the part of the dividend that has been read, with quotient q
+-- and remainder r. Reading the bit top gives 2 * h + top.
+pub step_division : (h d q r doubled left : ℕ) (top spill fits : Bool)
+  → 0 < d → d < M → q ≡ h / d → r ≡ h % d → doubled < M
+  → doubled + cond spill M 0 ≡ r + r + cond top 1 0
+  → (fits ≡ true → (spill ≡ true) ⊎ (d ≤ doubled)) → (fits ≡ false → (spill ≡ false) × (doubled < d))
+  → (fits ≡ true → left ≡ (doubled + M - d) % M) → (fits ≡ false → left ≡ doubled)
+  → ((2 * h + cond top 1 0) / d ≡ 2 * q + cond fits 1 0) × ((2 * h + cond top 1 0) % d ≡ left)
+step_division h d q r doubled left top spill fits pos small_d is_q is_r small sum when_fits when_not taken kept =
+  let split : h ≡ q * d + r = grind in
+  let below : r < d = grind in
+  let whole : (2 * q + cond fits 1 0) * d + left ≡ 2 * h + cond top 1 0 = grind in
+  let less : left < d = grind in
+  div_unique (2 * h + cond top 1 0) d (2 * q + cond fits 1 0) left whole less

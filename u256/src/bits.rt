@@ -15,25 +15,33 @@ impl U256 {
 
     /// AND
     #[inline]
-    pub fn and(self, other: U256) -> U256 {
+    pub fn and(self, other: U256) -> U256
+        ensures value { specs.word result ≡ bit_and (specs.word self) (specs.word other) }
+    {
         U256 { w0: self.w0 & other.w0, w1: self.w1 & other.w1, w2: self.w2 & other.w2, w3: self.w3 & other.w3 }
     }
 
     /// OR
     #[inline]
-    pub fn or(self, other: U256) -> U256 {
+    pub fn or(self, other: U256) -> U256
+        ensures value { specs.word result ≡ bit_or (specs.word self) (specs.word other) }
+    {
         U256 { w0: self.w0 | other.w0, w1: self.w1 | other.w1, w2: self.w2 | other.w2, w3: self.w3 | other.w3 }
     }
 
     /// XOR
     #[inline]
-    pub fn xor(self, other: U256) -> U256 {
+    pub fn xor(self, other: U256) -> U256
+        ensures value { specs.word result ≡ bit_xor (specs.word self) (specs.word other) }
+    {
         U256 { w0: self.w0 ^ other.w0, w1: self.w1 ^ other.w1, w2: self.w2 ^ other.w2, w3: self.w3 ^ other.w3 }
     }
 
     /// NOT
     #[inline]
-    pub fn not(self) -> U256 {
+    pub fn not(self) -> U256
+        ensures value { specs.word result ≡ specs.M - 1 - specs.word self }
+    {
         U256 { w0: !self.w0, w1: !self.w1, w2: !self.w2, w3: !self.w3 }
     }
 
@@ -58,38 +66,47 @@ impl U256 {
     }
 
     /// The value times `2^(64 * count)` modulo 2^256.
-    pub fn shl_limbs(self, count: u32) -> U256 {
+    pub fn shl_limbs(self, count: u32) -> U256
+        ensures value { specs.word result ≡ (specs.word self * 2 ^ (64 * count)) % specs.M }
+    {
         if count == 0 {
-            self
-        } else if count == 1 {
-            U256 { w0: 0, w1: self.w0, w2: self.w1, w3: self.w2 }
-        } else if count == 2 {
-            U256 { w0: 0, w1: 0, w2: self.w0, w3: self.w1 }
-        } else if count == 3 {
-            U256 { w0: 0, w1: 0, w2: 0, w3: self.w0 }
-        } else {
-            U256::ZERO
+            return self;
         }
+        if count == 1 {
+            return U256 { w0: 0, w1: self.w0, w2: self.w1, w3: self.w2 };
+        }
+        if count == 2 {
+            return U256 { w0: 0, w1: 0, w2: self.w0, w3: self.w1 };
+        }
+        if count == 3 {
+            return U256 { w0: 0, w1: 0, w2: 0, w3: self.w0 };
+        }
+        U256::ZERO
     }
 
     /// The value divided by `2^(64 * count)`.
-    pub fn shr_limbs(self, count: u32) -> U256 {
+    pub fn shr_limbs(self, count: u32) -> U256
+        ensures value { specs.word result ≡ specs.word self / 2 ^ (64 * count) }
+    {
         if count == 0 {
-            self
-        } else if count == 1 {
-            U256 { w0: self.w1, w1: self.w2, w2: self.w3, w3: 0 }
-        } else if count == 2 {
-            U256 { w0: self.w2, w1: self.w3, w2: 0, w3: 0 }
-        } else if count == 3 {
-            U256 { w0: self.w3, w1: 0, w2: 0, w3: 0 }
-        } else {
-            U256::ZERO
+            return self;
         }
+        if count == 1 {
+            return U256 { w0: self.w1, w1: self.w2, w2: self.w3, w3: 0 };
+        }
+        if count == 2 {
+            return U256 { w0: self.w2, w1: self.w3, w2: 0, w3: 0 };
+        }
+        if count == 3 {
+            return U256 { w0: self.w3, w1: 0, w2: 0, w3: 0 };
+        }
+        U256::ZERO
     }
 
     /// The value times `2^bits` modulo 2^256, for `bits < 64`: a product with one limb.
     fn shl_small(self, bits: u32) -> U256
         requires { bits < 64 }
+        ensures value { specs.word result ≡ (specs.word self * 2 ^ bits) % specs.M }
     {
         let factor = 1u64 << bits;
         let (w0, c) = self.w0.carrying_mul(factor, 0);
@@ -103,6 +120,7 @@ impl U256 {
     /// `2^(64 - bits)`.
     fn shr_small(self, bits: u32) -> U256
         requires { bits < 64 }
+        ensures value { specs.word result ≡ specs.word self / 2 ^ bits }
     {
         if bits == 0 {
             return self;
@@ -116,35 +134,50 @@ impl U256 {
     }
 
     /// The value times `2^shift` modulo 2^256.
-    pub fn shl_bits(self, shift: u32) -> U256 {
+    pub fn shl_bits(self, shift: u32) -> U256
+        ensures value { specs.word result ≡ (specs.word self * 2 ^ shift) % specs.M }
+    {
         self.shl_limbs(shift / 64).shl_small(shift % 64)
     }
 
     /// The value divided by `2^shift`.
-    pub fn shr_bits(self, shift: u32) -> U256 {
+    pub fn shr_bits(self, shift: u32) -> U256
+        ensures value { specs.word result ≡ specs.word self / 2 ^ shift }
+    {
         self.shr_limbs(shift / 64).shr_small(shift % 64)
     }
 
     /// SHL: `value * 2^shift` modulo 2^256.
-    pub fn shl(shift: U256, value: U256) -> U256 {
-        if shift.fits_u64() && shift.w0 < 256 {
-            value.shl_bits(shift.w0 as u32)
-        } else {
-            U256::ZERO
+    pub fn shl(shift: U256, value: U256) -> U256
+        ensures value { specs.word result ≡ (specs.word value * 2 ^ specs.word shift) % specs.M }
+    {
+        if !shift.fits_u64() {
+            return U256::ZERO;
         }
+        if shift.w0 >= 256 {
+            return U256::ZERO;
+        }
+        value.shl_bits(shift.w0 as u32)
     }
 
     /// SHR: `value / 2^shift`.
-    pub fn shr(shift: U256, value: U256) -> U256 {
-        if shift.fits_u64() && shift.w0 < 256 {
-            value.shr_bits(shift.w0 as u32)
-        } else {
-            U256::ZERO
+    pub fn shr(shift: U256, value: U256) -> U256
+        ensures value { specs.word result ≡ specs.word value / 2 ^ specs.word shift }
+    {
+        if !shift.fits_u64() {
+            return U256::ZERO;
         }
+        if shift.w0 >= 256 {
+            return U256::ZERO;
+        }
+        value.shr_bits(shift.w0 as u32)
     }
 
     /// BYTE: byte `index` of `word`, counting from the most significant, or zero from 32 on.
-    pub fn byte(index: U256, word: U256) -> U256 {
+    pub fn byte(index: U256, word: U256) -> U256
+        ensures inside { specs.word index < 32 → specs.word result ≡ (specs.word word / 2 ^ (8 * (31 - specs.word index))) % 256 }
+        ensures outside { 32 ≤ specs.word index → specs.word result ≡ 0 }
+    {
         if index.fits_u64() && index.w0 < 32 {
             let shift = (31 - index.w0 as u32) * 8;
             U256::from_u64(word.shr_bits(shift).w0 % 256)
