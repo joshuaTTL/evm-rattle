@@ -11,7 +11,7 @@ use Rattle.precompiles.specs.Ripemd160 as rmd
 use Rattle.precompiles.specs.Blake2 as b2
 from Rattle.precompiles.specs.Sha256 use be_words, block_word, extended, hashed, rounds, table
 from native.List use drop, take
-from std.List use ◌++◌
+from std.List use [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
 -- The first t words of the array are the schedule as far as it has been extended.
@@ -45,12 +45,12 @@ sha256-digest_of = record {
 -- ---- RIPEMD-160 and BLAKE2 F
 
 
--- Both lines have taken j steps from the hash value.
+-- The variables of each line are those of the line after j steps from the hash value.
 abbrev pub ripemd160-compress {𝓁} : ripemd160-compress-given {𝓁, _}
 ripemd160-compress = record {
   loop-j = λ now.
-    (now.l ≡ rmd.left now.j now.x now.args.state.old)
-    × (now.r ≡ rmd.right now.j now.x now.args.state.old);
+    (now.al ∷ now.bl ∷ now.cl ∷ now.dl ∷ now.el ∷ [] ≡ rmd.left now.j now.x now.args.state.old)
+    × (now.ar ∷ now.br ∷ now.cr ∷ now.dr ∷ now.er ∷ [] ≡ rmd.right now.j now.x now.args.state.old);
 }
 
 -- After `done` blocks the state is their hash value, and `rest` is what follows them.

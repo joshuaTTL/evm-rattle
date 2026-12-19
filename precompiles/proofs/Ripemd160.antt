@@ -4,9 +4,9 @@ mod Ripemd160 {𝓁} ⦃this_target : ThisTarget⦄ where
 from RattleLanguage.Target use address_space
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 use Rattle.precompiles.crate.needs {𝓁} as goal
-from Rattle.precompiles.specs.Lemmas.Ripemd160Blocks use compress_is, left_step, list5, right_step, rol_same
+from Rattle.precompiles.specs.Lemmas.Ripemd160Blocks use compress_is, left_turn, list5, right_turn
 from Rattle.precompiles.specs.Lemmas.Ripemd160Message use bits_same, blocks_step, padded_front, rmd_last
-from Rattle.precompiles.specs.Ripemd160 use hashed, le_bytes, le_words, marks, step
+from Rattle.precompiles.specs.Ripemd160 use hashed, le_bytes, le_words, marks
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones, equal_copies
 from Rattle.core.specs.Numbers.Bits use little_endian
@@ -47,21 +47,8 @@ ripemd160-index_at-returns known =
         ]
   ]
 
--- The variables are the five that the code reads, the rotation is rol_s, and both sides compute to
--- the same list.
-pub ripemd160-step-returns : goal.ripemd160-step-returns-goal
-ripemd160-step-returns known = λ low high.
-  let old = list5 known.args.v known.element-v.value known.element-v-2.value known.element-v-3.value
-    known.element-v-4.value known.element-v-5.value known.ranges.v-length known.element-v.is known.element-v-2.is
-    known.element-v-3.is known.element-v-4.is known.element-v-5.is in
-  let turned : known.rotate_left.result ≡ _ =
-    known.rotate_left.ensures.value ∙ rol_same known.wrapping_add-3.result known.args.s low high in
-  rw (known.wrapping_add-t.ensures.value, turned, known.wrapping_add-3.ensures.value,
-      known.wrapping_add-2.ensures.value, known.wrapping_add.ensures.value, known.mix.ensures.value,
-      known.rotate_left-2.ensures.value)
-    (ap (step known.args.j known.args.x known.args.k known.args.s) (sym old))
-
--- A turn of the loop is one step of each line, with the word, the constant and the amount of step j.
+-- A turn of the loop is one step of each line, with the function of the round and the word, the
+-- constant and the amount of step j.
 pub ripemd160-compress-loop-j-preserved : goal.ripemd160-compress-loop-j-preserved-goal
 ripemd160-compress-loop-j-preserved known =
   let j = known.loop-j.j in
@@ -69,16 +56,20 @@ ripemd160-compress-loop-j-preserved known =
   let wide = known.wide_words.address_space in
   let index : (j + 1) % address_space known.target ≡ suc j = rw (wide) omega in
   let x = known.words_of-x.result in
-  ( left_step x known.args.state.old known.loop-j.l known.step-l.result j ((j + 1) % address_space known.target)
-      known.at.result known.at-2.result known.at-3.result known.round.result near index
+  ( left_turn x known.args.state.old j ((j + 1) % address_space known.target)
+      known.at.result known.at-2.result known.at-3.result known.round.result
+      known.loop-j.al known.loop-j.bl known.loop-j.cl known.loop-j.dl known.loop-j.el
+      known.mix.result known.turn-t.result known.rotate_left-dl.result near index
       (known.at.ensures.value ∙ ap (λ n. get_or x n 0) known.index_at.ensures.value)
-      known.round.is known.at-2.ensures.value known.at-3.ensures.value
-      known.loop-j.invariant.0 known.step-l.ensures.value
-  , right_step x known.args.state.old known.loop-j.r known.step-r.result j ((j + 1) % address_space known.target)
-      known.at-4.result known.at-5.result known.at-6.result known.round.result near index
+      known.round.is known.at-2.ensures.value known.at-3.ensures.value known.loop-j.invariant.0
+      known.mix.ensures.value known.turn-t.ensures.value known.rotate_left-dl.ensures.value
+  , right_turn x known.args.state.old j ((j + 1) % address_space known.target)
+      known.at-4.result known.at-5.result known.at-6.result known.round.result
+      known.loop-j.ar known.loop-j.br known.loop-j.cr known.loop-j.dr known.loop-j.er
+      known.mix-2.result known.turn-t-2.result known.rotate_left-dr.result near index
       (known.at-4.ensures.value ∙ ap (λ n. get_or x n 0) known.index_at-2.ensures.value)
-      known.round.is known.at-5.ensures.value known.at-6.ensures.value
-      known.loop-j.invariant.1 known.step-r.ensures.value )
+      known.round.is known.at-5.ensures.value known.at-6.ensures.value known.loop-j.invariant.1
+      known.mix-2.ensures.value known.turn-t-2.ensures.value known.rotate_left-dr.ensures.value )
 
 -- After 80 steps the variables of the two lines are added to the old hash value, word by word.
 pub ripemd160-compress-returns : goal.ripemd160-compress-returns-goal
@@ -87,12 +78,6 @@ ripemd160-compress-returns known =
   let far : 80 ≤ j = known.loop-j-test.is in
   let most : j ≤ 80 = known.loop-j.is-between in
   let all : j ≡ 80 = omega in
-  let lefts = list5 known.loop-j.l known.element-l.value known.element-l-2.value known.element-l-3.value
-    known.element-l-4.value known.element-l-5.value known.ranges-loop-j.l-length known.element-l.is
-    known.element-l-2.is known.element-l-3.is known.element-l-4.is known.element-l-5.is in
-  let rights = list5 known.loop-j.r known.element-r.value known.element-r-2.value known.element-r-3.value
-    known.element-r-4.value known.element-r-5.value known.ranges-loop-j.r-length known.element-r.is
-    known.element-r-2.is known.element-r-3.is known.element-r-4.is known.element-r-5.is in
   let old = list5 known.args.state.old known.element-state.value known.element-state-2.value
     known.element-state-3.value known.element-state-4.value known.element-state-5.value
     known.ranges.state-length known.element-state.is known.element-state-2.is known.element-state-3.is
@@ -101,9 +86,11 @@ ripemd160-compress-returns known =
       known.wrapping_add-4.ensures.value, known.wrapping_add-3.ensures.value, known.wrapping_add-6.ensures.value,
       known.wrapping_add-5.ensures.value, known.wrapping_add-8.ensures.value, known.wrapping_add-7.ensures.value,
       known.wrapping_add-10.ensures.value, known.wrapping_add-9.ensures.value)
-    (sym (compress_is known.args.state.old known.args.block.now known.loop-j.l known.loop-j.r
+    (sym (compress_is known.args.state.old known.args.block.now
+      (known.loop-j.al ∷ known.loop-j.bl ∷ known.loop-j.cl ∷ known.loop-j.dl ∷ known.loop-j.el ∷ [])
+      (known.loop-j.ar ∷ known.loop-j.br ∷ known.loop-j.cr ∷ known.loop-j.dr ∷ known.loop-j.er ∷ [])
       known.words_of-x.result j _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ all known.words_of-x.ensures.value
-      known.loop-j.invariant.0 known.loop-j.invariant.1 lefts rights old))
+      known.loop-j.invariant.0 known.loop-j.invariant.1 refl refl old))
 
 -- A turn of the loop compresses the next block. There is one, since `done` blocks are not all of them.
 pub ripemd160-hash_blocks-loop-done-preserved : goal.ripemd160-hash_blocks-loop-done-preserved-goal

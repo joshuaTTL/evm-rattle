@@ -31,17 +31,17 @@ const RIGHT_SHIFT: [u32; 80] = [
 const LEFT_K: [u32; 5] = [0x00000000, 0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xa953fd4e];
 const RIGHT_K: [u32; 5] = [0x50a28be6, 0x5c4dd124, 0x6d703ef3, 0x7a6d76e9, 0x00000000];
 
-/// The boolean function of step `j` (0 to 79): one for each round of 16 steps.
-fn mix(j: usize, x: u32, y: u32, z: u32) -> u32
-    ensures { result ≡ specs.rmd.f j x y z }
+/// The boolean function of round `round` (0 to 4): that of the steps 16 * round to 16 * round + 15.
+fn mix(round: usize, x: u32, y: u32, z: u32) -> u32
+    ensures { result ≡ specs.rmd.f (16 * round) x y z }
 {
-    if j < 16 {
+    if round == 0 {
         x ^ y ^ z
-    } else if j < 32 {
+    } else if round == 1 {
         (x & y) | (!x & z)
-    } else if j < 48 {
+    } else if round == 2 {
         (x | !y) ^ z
-    } else if j < 64 {
+    } else if round == 3 {
         (x & z) | (y & !z)
     } else {
         x ^ (y | !z)
@@ -95,15 +95,13 @@ fn words_of(block: &[u8; 64]) -> [u32; 16]
     ]
 }
 
-/// One step of a line on its variables a .. e, with the step number of the boolean function, the
-/// message word, the constant and the amount of the rotation (which is from 1 to 31).
+/// The new word of one step of a line: `a`, the value of the boolean function, the message word and
+/// the constant are added and turned left by `s` places (which is from 1 to 31), and `e` is added.
 #[inline]
-fn step(v: [u32; 5], j: usize, x: u32, k: u32, s: u32) -> [u32; 5]
-    ensures { 0 < s → s < 32 → result ≡ specs.rmd.step j x k s v }
+fn turn(a: u32, mixed: u32, x: u32, k: u32, s: u32, e: u32) -> u32
+    ensures { 0 < s → s < 32 → result ≡ specs.rmd.add32 (specs.rmd.rol32 (specs.rmd.add32 (specs.rmd.add32 (specs.rmd.add32 a mixed) x) k) s) e }
 {
-    let [a, b, c, d, e] = v;
-    let t = a.wrapping_add(mix(j, b, c, d)).wrapping_add(x).wrapping_add(k).rotate_left(s).wrapping_add(e);
-    [e, t, b, c.rotate_left(10), d]
+    a.wrapping_add(mixed).wrapping_add(x).wrapping_add(k).rotate_left(s).wrapping_add(e)
 }
 
 /// The compression function, on one block of 64 bytes: the two lines of 80 steps, and the sum.
@@ -111,16 +109,50 @@ fn compress(state: &mut [u32; 5], block: &[u8; 64])
     ensures { state.new ≡ specs.rmd.compress state.old block.now }
 {
     let x = words_of(block);
-    let mut l = *state;
-    let mut r = *state;
+    let [h0, h1, h2, h3, h4] = *state;
+    let mut al = h0;
+    let mut bl = h1;
+    let mut cl = h2;
+    let mut dl = h3;
+    let mut el = h4;
+    let mut ar = h0;
+    let mut br = h1;
+    let mut cr = h2;
+    let mut dr = h3;
+    let mut er = h4;
+
     for j in 0..80usize {
         let round = j / 16;
-        l = step(l, j, at(&x, index_at(&LEFT_WORD, j)), at(&LEFT_K, round), at(&LEFT_SHIFT, j));
-        r = step(r, 79 - j, at(&x, index_at(&RIGHT_WORD, j)), at(&RIGHT_K, round), at(&RIGHT_SHIFT, j));
+        let t = turn(
+            al,
+            mix(round, bl, cl, dl),
+            at(&x, index_at(&LEFT_WORD, j)),
+            at(&LEFT_K, round),
+            at(&LEFT_SHIFT, j),
+            el,
+        );
+        al = el;
+        el = dl;
+        dl = cl.rotate_left(10);
+        cl = bl;
+        bl = t;
+
+        // The right line takes the functions in the opposite order.
+        let t = turn(
+            ar,
+            mix(4 - round, br, cr, dr),
+            at(&x, index_at(&RIGHT_WORD, j)),
+            at(&RIGHT_K, round),
+            at(&RIGHT_SHIFT, j),
+            er,
+        );
+        ar = er;
+        er = dr;
+        dr = cr.rotate_left(10);
+        cr = br;
+        br = t;
     }
-    let [al, bl, cl, dl, el] = l;
-    let [ar, br, cr, dr, er] = r;
-    let [h0, h1, h2, h3, h4] = *state;
+
     *state = [
         h1.wrapping_add(cl).wrapping_add(dr),
         h2.wrapping_add(dl).wrapping_add(er),
