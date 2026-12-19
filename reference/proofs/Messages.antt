@@ -31,7 +31,8 @@ from Rattle.engine.specs.World use
     balance, extcodecopy, extcodehash, extcodesize, log_end, log_n, selfbalance, sload, sstore, tload, topics_from,
     tstore, under
 from Rattle.engine.specs.Messages use
-    is_precompile, precompile_ended, precompiled, selfdestruct, with_precompile_output
+    call_fuel, is_precompile, message_call, precompile_ended, precompiled, selfdestruct, with_precompile_output
+from Rattle.common.types use Unsupported as Refusal
 from Rattle.precompiles.types use Outcome as Gave
 from Rattle.precompiles.types use Success as Returned
 from Rattle.precompiles.specs.Gas use identity_run, sha256_run
@@ -951,10 +952,6 @@ pub by_cases : {C : Type 0} (test : Bool) → (test ≡ true → C) → (test �
 by_cases true one other = one refl
 by_cases false one other = other refl
 
--- The fuel that is enough for a message with this gas, at any depth.
-abbrev pub call_fuel : ℕ → ℕ
-call_fuel gas = gas + 2356226
-
 pub message_answers : (env : Env) (h : Host) (m : Message) → Precompiled
   → process_message (call_fuel m.gas) env h m ≢ None
 message_answers env h m pre =
@@ -981,6 +978,36 @@ whole_answers env h m pre is =
     λ world sent same none. message_answers env world sent pre (grind (none, same)) in
   grind (is, all)
 
+-- ---- The statement without fuel
+
+pub none_some : {A : Type 0} (a : A) → None ≡ Some a → ⊥
+none_some a is = grind (is)
+
+pub precompiled_answers : Precompiled
+precompiled_answers address input f h is =
+  let it = precompiled_is address input f h in
+  none_some (precompile_ended it.0 f h) (sym is ∙ it.1)
+
+-- `message_call` is the answer of `process_message_call` at its fuel, and so at every fuel that
+-- has an answer.
+pub message_call_answers : (env : Env) (h : Host) (m : Message)
+  → process_message_call (call_fuel m.gas) env h m ≡ Some (message_call env h m)
+message_call_answers env h m =
+  let it = some_of (process_message_call (call_fuel m.gas) env h m) (whole_answers env h m precompiled_answers) in
+  grind (it.1)
+
+pub message_call_is : (fuel : ℕ) (env : Env) (h : Host) (m : Message) (answer : Answer)
+  → process_message_call fuel env h m ≡ Some answer → message_call env h m ≡ answer
+message_call_is fuel env h m answer is =
+  call_fuel_agrees (call_fuel m.gas) fuel env h m (message_call env h m) answer (message_call_answers env h m) is
+
+-- A function with the contract by fuel returns `message_call`.
+pub whole_call : (env : Env) (h : Host) (m : Message) (result : Result FrameResult Refusal) (left : Host)
+  → ((fuel : ℕ) (answer : Answer) → process_message_call fuel env h m ≡ Some answer
+      → (result ≡ answer.0) × (left ≡ answer.1))
+  → (result ≡ (message_call env h m).0) × (left ≡ (message_call env h m).1)
+whole_call env h m result left meaning =
+  meaning (call_fuel m.gas) (message_call env h m) (message_call_answers env h m)
 -- ---- No instruction inside the frame raises the gas
 
 -- The frame that a step leaves, if it leaves one, has no more gas than `f`.

@@ -226,24 +226,59 @@ From `process_message_call(host, env, message)`:
   `specs.transaction fuel … ≡ Some answer` then …", with `process_message_call fuel` inside its
   specification.
 
-## What is not said (the specification is `None`, the contract is silent)
+## The statement without fuel
 
-1. Every precompiled contract has an answer (`precompiled_is` in `proofs/Messages.antt`): nothing
-   is left unsaid there.
-2. **Fuel that runs out.** No statement without fuel is proved. "For every input there are a
-   fuel and an answer" needs 1, and a bound on the fuel: each turn of the loop lowers the gas of
-   the frame (the specification mirrors the check of the loop, so this holds by its text) and no
-   message runs below depth 1024.
+```antt
+-- specs/Messages.antt
+abbrev pub call_fuel : ℕ → ℕ
+call_fuel gas = gas + 2356226
 
-`ended` is `None` for a failure with the reason `Revert` and no frame. That never happens, and it
-is proved: `execute_named` (no end of `execute` is `Aborts Revert`), so `message_ends`: where
-`execute k …` is `Some`, `process_message (suc k) …` is `Some`. A message is `None` only where
-its code is.
+abbrev pub message_call : Env → Host → Message → Answer
+message_call env h m =
+  elim (process_message_call (call_fuel m.gas) env h m) [
+    None ↦ (Err (record { reason = 10 }), h)
+  | Some answer ↦ answer ]
+```
+
+```rattle
+pub fn process_message_call(host: &mut Host, env: &Env, message: Message) -> Result<FrameResult, Unsupported>
+    ensures meaning { … as above … }
+    ensures whole { (result ≡ (specs.message_call env.now host.old message).0) × (host.new ≡ (specs.message_call env.now host.old message).1) }
+```
+
+For every environment, host and message, `process_message_call` returns `message_call` and leaves
+its host: no fuel, no hypothesis. The `None` case of `message_call` never comes
+(`message_call_answers`), and `message_call` is the answer at every fuel that has one
+(`message_call_is`). The body of `process_message_call` is now the private
+`#[inline] fn run_message_call` with the `meaning` contract; `process_message_call` calls it,
+its `meaning` goal is proved by the default tactic and its `whole` goal by `whole_call`
+(`proofs/Turns.antt`).
+
+Why `call_fuel` is enough (`proofs/Messages.antt`, no goal cited):
+
+| Lemma | Says |
+|---|---|
+| `Answered child m gas` | the messages one deeper than `m` with at most `gas + 2300` gas have an answer, if `m` is above the depth limit |
+| `call_answers`, `callcode_answers`, `delegatecall_answers`, `staticcall_answers`, `create_answers`, `host_step_answers` | `Answered child m f.gas_left → F child m f h ≢ None`: an instruction sends at most one message, one deeper, with at most the gas of the frame and the stipend; at depth 1024 it sends none |
+| `local_keeps`, `run_kept`, `frame_kept`, `frame_keeps` | no instruction inside the frame raises the gas, so the frame at an instruction of the host has at most the gas of the start of the turn |
+| `turns_answers` | `f.gas_left < n → turns n child env m f h ≢ None`: a frame that goes on after an instruction of the host has less gas than at the start of the turn (the check that the specification mirrors) |
+| `precompiled_is`, `precompiled_answers`, `execute_answers`, `message_step` | a precompiled contract always has an answer; so has `execute`, and with `message_ends` a message with one more fuel |
+| `deep_fuel`, `deep_answers` | by induction on the levels `r` above the depth limit: a message at depth `1024 - r` with gas at most `gas + 2300 * depth` has an answer at the fuel `gas + 2355202 + r` |
+| `message_answers`, `whole_answers` | `process_message (call_fuel m.gas) env h m ≢ None` at every depth, and `process_message_call (call_fuel m.gas) env h m ≢ None` |
+| **`message_call_answers`** | `process_message_call (call_fuel m.gas) env h m ≡ Some (message_call env h m)` |
+| **`message_call_is`** | `process_message_call fuel env h m ≡ Some answer → message_call env h m ≡ answer` |
+| `whole_call` | a result and a host with the contract by fuel are `message_call` |
+
+For `tx`: the engine without fuel is `λ env h m. Some (message_call env h m)`; the clause `whole`
+gives what it needs with no lemma.
+
+## What is still mirrored
 
 The check of the loop on the gas is mirrored, not proved away: `after_host` gives
 `Aborts (Unsupported 10)` when a frame goes on with no less gas. That it never does needs
 `…_spends` lemmas for the calls and the creates (the gas that a message leaves is at most the gas
-that it was sent), which are not here.
+that it was sent), which are not here yet. `ended` is `None` for a failure with the reason
+`Revert` and no frame, which never happens (`execute_named`, `message_ends`).
 
 ## Planted bugs (each refused by `bazel build //reference:engine`, then restored)
 

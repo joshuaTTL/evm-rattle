@@ -675,3 +675,20 @@ process_message_call fuel env h m =
       (cond (set_delegation env m h).0
         (Some (Err (record { reason = 8 }), (set_delegation env m h).1))
         (message_called fuel env (set_delegation env m h).1 (set_delegation env m h).2)))
+
+-- ---- The message of a transaction, without fuel
+
+-- A fuel that is enough for a message with this gas, at any depth: each turn of the loop of a
+-- frame lowers its gas; a message below gets at most the gas of its caller and the stipend
+-- (2300); and no message runs below depth 1024. (`proofs/Messages.antt`, `whole_answers`.)
+abbrev pub call_fuel : ℕ → ℕ
+call_fuel gas = gas + 2356226
+
+-- What `process_message_call` returns and the host that it leaves: `process_message_call` at a
+-- fuel that is enough, which is its answer at every fuel that has one (`call_fuel_agrees`). The
+-- other case never comes.
+abbrev pub message_call : Env → Host → Message → Answer
+message_call env h m =
+  elim (process_message_call (call_fuel m.gas) env h m) [
+    None ↦ (Err (record { reason = 10 }), h)
+  | Some answer ↦ answer ]
