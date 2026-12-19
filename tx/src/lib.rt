@@ -342,6 +342,30 @@ fn coinbase_fee_per_gas(price: U256, base_fee: U256) -> U256
     price.sub(base_fee)
 }
 
+/// The start of `process_transaction`: the balance of the sender less the gas at the effective
+/// gas price and the blob gas fee, modulo 2^256 at each step.
+fn balance_after_fees(balance: U256, gas: u64, price: U256, blob_gas_fee: U256) -> U256
+    ensures value { specs.gas_fee gas (u256specs.word price) + u256specs.word blob_gas_fee ≤ u256specs.word balance → u256specs.word result ≡ specs.balance_after_fees (u256specs.word balance) gas (u256specs.word price) (u256specs.word blob_gas_fee) }
+    ensures wrapped { u256specs.word result ≡ ((u256specs.word balance + u256specs.M - specs.gas_fee gas (u256specs.word price) % u256specs.M) % u256specs.M + u256specs.M - u256specs.word blob_gas_fee) % u256specs.M }
+{
+    let effective_gas_fee = gas_fee(gas, price);
+    balance.sub(effective_gas_fee).sub(blob_gas_fee)
+}
+
+/// The end of `process_transaction`: what the sender gets back for the gas that is left
+/// (`gas_refund_amount`), and what the coinbase gets for the gas that is used
+/// (`transaction_fee`), each modulo 2^256.
+fn final_fees(gas_left: u64, used: u64, price: U256, base_fee: U256) -> (U256, U256)
+    ensures refund { u256specs.word result.0 ≡ specs.gas_fee gas_left (u256specs.word price) % u256specs.M }
+    ensures fee { u256specs.word base_fee ≤ u256specs.word price → u256specs.word result.1 ≡ specs.gas_fee used (specs.priority_fee_per_gas (u256specs.word price) (u256specs.word base_fee)) % u256specs.M }
+    ensures wrapped { u256specs.word result.1 ≡ specs.gas_fee used ((u256specs.word price + u256specs.M - u256specs.word base_fee) % u256specs.M) % u256specs.M }
+{
+    let refund_amount = gas_fee(gas_left, price);
+    let priority_fee_per_gas = coinbase_fee_per_gas(price, base_fee);
+    let transaction_fee = gas_fee(used, priority_fee_per_gas);
+    (refund_amount, transaction_fee)
+}
+
 /// The checks of `chain_id` and `recover_sender` that come before the recovery itself.
 fn check_signature(block: &Block, tx: &Transaction) -> Result<(), u32> {
     if tx.tx_type == 0 {
@@ -391,7 +415,9 @@ fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
 ///
 /// A transaction that fails one of these checks is rejected whoever sent it. One that passes them
 /// all and has no known sender is out of scope: the checks that are left read the sender's account.
-pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure> {
+pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure>
+    ensures fees { elim result [ Ok it ↦ specs.prepared_fees block.now tx.now it | Err failure ↦ ⊤ ] }
+{
     let prepared = match check(block, tx) {
         Ok(Some(prepared)) => prepared,
         Ok(None) => return Err(Failure::Unsupported(UNSUPPORTED_INTERNAL_FAULT)),
@@ -570,10 +596,9 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
 
     // process_transaction
     let start = host.checkpoint();
-    let effective_gas_fee = gas_fee(prepared.gas, env.gas_price);
     let gas = prepared.gas.saturating_sub(prepared.intrinsic_regular);
     host.increment_nonce(sender);
-    let balance_after = host.balance(sender).sub(effective_gas_fee).sub(prepared.blob_gas_fee);
+    let balance_after = balance_after_fees(host.balance(sender), prepared.gas, env.gas_price, prepared.blob_gas_fee);
     host.set_balance(sender, balance_after);
 
     // The accessed sets: the coinbase, the access list, the origin, the precompiled contracts and
@@ -647,9 +672,7 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     // Refunds and fees
     let counter = host.refund();
     let (used, gas_left) = settle(prepared.gas, output.gas_left, counter, prepared.calldata_floor);
-    let refund_amount = gas_fee(gas_left, env.gas_price);
-    let priority_fee_per_gas = coinbase_fee_per_gas(env.gas_price, env.base_fee);
-    let transaction_fee = gas_fee(used, priority_fee_per_gas);
+    let (refund_amount, transaction_fee) = final_fees(gas_left, used, env.gas_price, env.base_fee);
     host.add_balance(sender, refund_amount);
     host.add_balance(coinbase, transaction_fee);
 

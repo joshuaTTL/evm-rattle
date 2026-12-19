@@ -65,6 +65,11 @@ gas_fee gas price = gas * price
 abbrev pub priority_fee_per_gas : ℕ → ℕ → ℕ
 priority_fee_per_gas price base_fee = price - base_fee
 
+-- `sender_balance_after_gas_fee = balance - effective_gas_fee - blob_gas_fee`: what the sender
+-- has left when the gas at the effective gas price and the blob gas fee are taken.
+abbrev pub balance_after_fees : ℕ → ℕ → ℕ → ℕ → ℕ
+balance_after_fees balance gas price blob_fee = balance - gas_fee gas price - blob_fee
+
 -- ---- The fees of a transaction that passed the checks
 
 -- A fee-market transaction has type 2, 3 or 4.
