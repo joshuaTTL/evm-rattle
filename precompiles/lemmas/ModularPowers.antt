@@ -1,13 +1,17 @@
 -- Square and multiply modulo any number, with the exponent read from the top a byte at a time.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
-from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.specs.Modexp use modexp_output, modexp_value
 from Rattle.u256.specs.Lemmas.Powers use mod_product
 from Rattle.u256.specs.Lemmas.Quotients use read, read_bit, read_end, read_start, rest
 from Rattle.u256.specs.Lemmas.Shifts use mod_times
 from native.Bits use two-pow-pos
 from native.Bool use leb
 from native.List use get_or, length, length-append, take, take-suc
-from native.Nat use mod-mod, mul-mod, pow-add, pow-suc, pow-zero
+from native.Nat use
+    div-add-mod, mod-eq_of_lt, mod-lt, mod-mod, mod-one, mul-add-mod_self_left, mul-le-mul_left, mul-mod, pow-add, pow-suc,
+    pow-zero
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -109,3 +113,74 @@ power_of_remainder a m (suc e) =
   let one : (a % m) ^ e * (a % m) % m ≡ ((a % m) ^ e % m) * (a % m % m) % m = mul-mod ((a % m) ^ e) (a % m) m in
   let two : a ^ e * a % m ≡ (a ^ e % m) * (a % m) % m = mul-mod (a ^ e) a m in
   grind (l, r, one, two, mod-mod a m, power_of_remainder a m e)
+
+-- ---- What the output is
+
+-- As many bytes as were asked for.
+pub big_length : (count n : ℕ) → length (big_endian count n) ≡ count
+big_length zero n = refl
+big_length (suc count) n = grind (big_length count n)
+
+byte_power : (count : ℕ) → 2 ^ (8 * count) ≡ 256 ^ count
+byte_power zero = grind (pow-zero 2, pow-zero 256)
+byte_power (suc count) =
+  let same : 8 * suc count ≡ 8 * count + 8 = omega in
+  let eight : 2 ^ 8 ≡ 256 = refl in
+  grind (same, eight, pow-add 2 (8 * count) 8, pow-suc 256 count, byte_power count)
+
+-- A number modulo `p * 256`: the byte above `p`, and the number modulo `p`.
+mod_split : (n p : ℕ) → 0 < p → n % (p * 256) ≡ (n / p % 256) * p + n % p
+mod_split n p pos =
+  let q = n / p in
+  let low : p * q + n % p ≡ n = div-add-mod n p in
+  let high : 256 * (q / 256) + q % 256 ≡ q = div-add-mod q 256 in
+  let left = p * (q % 256) + n % p in
+  let byte : q % 256 < 256 = mod-lt q (omega) in
+  let le : q % 256 ≤ 255 = omega in
+  let most : p * (q % 256) ≤ p * 255 = mul-le-mul_left p le in
+  let under : n % p < p = mod-lt n pos in
+  let below : left < p * 256 = omega in
+  let whole : (p * 256) * (q / 256) + left ≡ n = grind (low, high) in
+  let one : ((p * 256) * (q / 256) + left) % (p * 256) ≡ left % (p * 256) = mul-add-mod_self_left (p * 256) (q / 256) left in
+  let small : left % (p * 256) ≡ left = mod-eq_of_lt below in
+  grind (whole, one, small)
+
+power_positive : (count : ℕ) → 0 < 256 ^ count
+power_positive zero = grind (pow-zero 256)
+power_positive (suc count) = omega (power_positive count, pow-suc 256 count)
+
+-- The bytes, read back, are the number modulo what that many bytes can hold.
+pub big_value : (count n : ℕ) → of_big_endian (big_endian count n) ≡ n % 256 ^ count
+big_value zero n = grind (pow-zero 256, mod-one n)
+big_value (suc count) n =
+  let p = 256 ^ count in
+  let split = mod_split n p (power_positive count) in
+  grind (split, byte_power count, big_length count n, big_value count n, pow-suc 256 count)
+
+-- The output has the length of the modulus.
+pub output_length : (base exponent modulus : List ℕ)
+  → length (modexp_output base exponent modulus) ≡ length modulus
+output_length base exponent modulus =
+  big_length (length modulus) (modexp_value (of_big_endian base) (of_big_endian exponent) (of_big_endian modulus))
+
+-- The output, read back, is the power modulo the modulus, and zero for a modulus of zero. The
+-- modulus fits in its bytes, as it does when each of them is below 256.
+pub output_value : (base exponent modulus : List ℕ) → of_big_endian modulus < 256 ^ length modulus
+  → of_big_endian (modexp_output base exponent modulus)
+    ≡ modexp_value (of_big_endian base) (of_big_endian exponent) (of_big_endian modulus)
+output_value base exponent modulus fits =
+  let b = of_big_endian base in
+  let e = of_big_endian exponent in
+  let m = of_big_endian modulus in
+  let v = modexp_value b e m in
+  let cases : (m ≡ 0) ⊎ (0 < m) = omega in
+  let below : v < 256 ^ length modulus =
+    elim cases [
+      inl none ↦ grind (auto, none, fits)
+    | inr some ↦
+        let under : b ^ e % m < m = mod-lt (b ^ e) some in
+        grind (auto, some, under, fits)
+    ] in
+  let read = big_value (length modulus) v in
+  let small : v % 256 ^ length modulus ≡ v = mod-eq_of_lt below in
+  grind (read, small)
