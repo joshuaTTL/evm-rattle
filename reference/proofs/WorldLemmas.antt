@@ -1,30 +1,37 @@
 -- Facts about the instructions that use the host (`specs/World.antt`), for whoever chains them:
--- what the hosts of SLOAD and SSTORE come to, that each instruction that goes on lowers the gas,
--- and that none of them reverts. These cite no goal.
+-- what the hosts of SLOAD, SSTORE and the instructions that read another account come to, that
+-- each instruction that goes on lowers the gas, and that none of them reverts. These cite no goal.
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
     ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, has_some
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, has_some
+from Rattle.core.specs.Numbers.Bits use of_big_endian
 from Rattle.engine.types use Halt, Revert, frame-Exit, frame-Frame
 from Rattle.engine.specs.Machine use
     LIMIT, advanced, charged, extended, finished, popped, sliced, touched, with_stack, zero as no_word
 from Rattle.engine.specs.Rules use log_gas, sstore_gas, sstore_refund_added, sstore_refund_removed
+from Rattle.engine.specs.Environment use copied
 from Rattle.engine.crate.proofs.FlowLists use touched_area
 from Rattle.engine.types use ops-Touch
 from Rattle.u256.specs.Words use word
+from Rattle.u256.specs.OfWord use of_word
 from Rattle.engine.specs.World use
-    Aborts, Act, Proceeds, Unwinds, log_end, log_n, selfbalance, sload, sstore, sstore_cost, sstore_counted,
-    tload, topics_from, tstore, under, within
-from Rattle.host.types use Host
+    Aborts, Act, Proceeds, Unwinds, access_gas, accessed, address_of, balance, extcodecopy, extcodehash,
+    extcodesize, log_end, log_n, selfbalance, sload, sstore, sstore_cost, sstore_counted, tload, topics_from,
+    tstore, under, within
+from Rattle.host.types use Account, Host
 from Rattle.host.specs.State use
-    add_refund, changed_slot, checked, original_storage, remove_refund, slot_warm, storage, warm_slot,
-    with_slot_warm, with_storage
+    add_refund, changed_slot, checked, original_storage, remove_refund, slot_warm, storage, warm_account,
+    warm_slot, with_slot_warm, with_storage, with_warm
+from Rattle.host.specs.State use balance as balance_at
+from Rattle.host.specs.Accounts use code, code_hash, code_len, hashed, index_of, is_blank, with_account
+from Rattle.host.specs.Lemmas.Accounts use checked_in_range, index_in_range
 from Rattle.host.specs.Lemmas.Storage use storage_after_warm_slot
 from Rattle.u256.types use U256
-from native.List use get_elem?, get_elem?-eq-none, get_or
+from native.List use get_elem?, get_elem?-eq-none, get_or, lengths
 from std.Path use ap, subst, sym, ◌∙◌
 
 -- ---- Parts
@@ -41,6 +48,19 @@ pub under_unwinds : {A : Type 0} (h : Host) (r : A ⊎ frame-Exit) (rest : A →
   → under h r rest ≡ Unwinds kept world → (v : A) × (r ≡ inl v) × (rest v ≡ Unwinds kept world)
 under_unwinds h (inl v) rest kept world is = (v, refl, is)
 under_unwinds h (inr exit) rest kept world is = grind (is)
+
+-- An instruction that ends with a step of the frame and went on: the step gave the frame, and
+-- the host is the one that it ran under.
+pub within_proceeds : (h : Host) (it : frame-Frame ⊎ frame-Exit) (next : frame-Frame) (world : Host)
+  → within h it ≡ Proceeds next world → (it ≡ inl next) × (world ≡ h)
+within_proceeds h (inl other) next world is = grind (is)
+within_proceeds h (inr exit) next world is = grind (is)
+
+-- A step of the frame never reverts.
+pub within_quiet : (h : Host) (it : frame-Frame ⊎ frame-Exit) (kept : frame-Frame) (world : Host)
+  → within h it ≢ Unwinds kept world
+within_quiet h (inl other) kept world is = grind (is)
+within_quiet h (inr exit) kept world is = grind (is)
 
 -- ---- Reading an account
 
@@ -140,6 +160,105 @@ sstore_cost_plain h target key new_value =
   let value : storage (checked h target) target key ≡ storage h target key = storage_checked h target target key in
   grind only (once, warm, value)
 
+-- ---- The account that BALANCE, EXTCODESIZE, EXTCODECOPY and EXTCODEHASH read
+
+-- After the account of an address was found and made warm, its index is in range.
+pub accessed_in_range : (h : Host) (address : U256) → index_of h address < length (accessed h address).accounts
+accessed_in_range h address =
+  let found = with_account h address in
+  let index = index_of h address in
+  let fits : index < length found.accounts = index_in_range h address in
+  let it = has_some found.accounts index fits in
+  grind (lengths, it.1, fits)
+
+-- So a read of that account changes nothing: the fault flag stays as it was.
+pub accessed_checked : (h : Host) (address : U256)
+  → checked (accessed h address) (index_of h address) ≡ accessed h address
+accessed_checked h address = checked_in_range (accessed h address) (index_of h address) (accessed_in_range h address)
+
+-- Making an account warm changes nothing that a read of an account gives but its warmth.
+pub read_after_warm_account : {A : Type 0} (read : Account → A) (none : A) (h : Host) (index other : ℕ)
+  → ((a : Account) → read (with_warm a true) ≡ read a)
+  → elim (get_elem? (warm_account h index).accounts other) [ Some account ↦ read account | None ↦ none ]
+    ≡ elim (get_elem? h.accounts other) [ Some account ↦ read account | None ↦ none ]
+read_after_warm_account read none h index other same =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let which : (other ≡ index) ⊎ (other ≢ index) = grind in
+      elim which [
+        inl here ↦ grind (it.1, at_set_same h.accounts index (with_warm it.0 true) fits, same it.0)
+      | inr there ↦ grind (it.1, at_set_other h.accounts index other (with_warm it.0 true) there)
+      ]
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+pub balance_after_warm_account : (h : Host) (index other : ℕ)
+  → balance_at (warm_account h index) other ≡ balance_at h other
+balance_after_warm_account h index other = read_after_warm_account (λ a. a.balance) no_word h index other (λ a. refl)
+
+pub code_after_warm_account : (h : Host) (index other : ℕ) → code (warm_account h index) other ≡ code h other
+code_after_warm_account h index other = read_after_warm_account (λ a. a.code) [] h index other (λ a. refl)
+
+pub code_len_after_warm_account : (h : Host) (index other : ℕ)
+  → code_len (warm_account h index) other ≡ code_len h other
+code_len_after_warm_account h index other = read_after_warm_account (λ a. length a.code) 0 h index other (λ a. refl)
+
+-- ---- The plain forms of BALANCE, EXTCODESIZE, EXTCODECOPY and EXTCODEHASH
+
+-- BALANCE in plain words: the host that it leaves once it has paid is the host with the account
+-- found and warm.
+pub balance_plain : (f : frame-Frame) (h : Host)
+  → balance f h ≡
+      under h (popped f) (λ a.
+      under (accessed h (address_of a.0)) (charged a.1 (access_gas h (address_of a.0))) (λ paid.
+      within (accessed h (address_of a.0))
+        (finished paid (balance_at (accessed h (address_of a.0)) (index_of h (address_of a.0))))))
+balance_plain f h =
+  let address = address_of (get_or f.stack (length f.stack - 1) no_word) in
+  let same : checked (accessed h address) (index_of h address) ≡ accessed h address = accessed_checked h address in
+  grind only (same)
+
+pub extcodesize_plain : (f : frame-Frame) (h : Host)
+  → extcodesize f h ≡
+      under h (popped f) (λ a.
+      under (accessed h (address_of a.0)) (charged a.1 (access_gas h (address_of a.0))) (λ paid.
+      within (accessed h (address_of a.0))
+        (finished paid (of_word (code_len (accessed h (address_of a.0)) (index_of h (address_of a.0)))))))
+extcodesize_plain f h =
+  let address = address_of (get_or f.stack (length f.stack - 1) no_word) in
+  let same : checked (accessed h address) (index_of h address) ≡ accessed h address = accessed_checked h address in
+  grind only (same)
+
+pub extcodecopy_plain : (f : frame-Frame) (h : Host)
+  → extcodecopy f h ≡
+      under h (popped f) (λ a.
+      under h (popped a.1) (λ b.
+      under h (popped b.1) (λ c.
+      under h (popped c.1) (λ d.
+      within (accessed h (address_of a.0))
+        (copied (code (accessed h (address_of a.0)) (index_of h (address_of a.0)))
+          (access_gas h (address_of a.0)) b.0 c.0 d.0 d.1)))))
+extcodecopy_plain f h =
+  let address = address_of (get_or f.stack (length f.stack - 1) no_word) in
+  let same : checked (accessed h address) (index_of h address) ≡ accessed h address = accessed_checked h address in
+  grind only (same)
+
+pub extcodehash_plain : (f : frame-Frame) (h : Host)
+  → extcodehash f h ≡
+      under h (popped f) (λ a.
+      under (accessed h (address_of a.0)) (charged a.1 (access_gas h (address_of a.0))) (λ paid.
+      cond (is_blank (accessed h (address_of a.0)) (index_of h (address_of a.0)))
+        (within (accessed h (address_of a.0)) (finished paid no_word))
+        (within (hashed (accessed h (address_of a.0)) (index_of h (address_of a.0)))
+          (finished paid (of_word (of_big_endian
+            (code_hash (accessed h (address_of a.0)) (index_of h (address_of a.0)))))))))
+extcodehash_plain f h =
+  let address = address_of (get_or f.stack (length f.stack - 1) no_word) in
+  let same : checked (accessed h address) (index_of h address) ≡ accessed h address = accessed_checked h address in
+  grind only (same)
+
 -- ---- The gas of LOG
 
 -- The sum of the gas of LOG is exact, not held at the largest `u64`, for any number of topics
@@ -214,6 +333,22 @@ log_spends target is_static count f h next world is =
   let two : second.0.1.gas_left ≡ first.0.1.gas_left = grind (second.1) in
   grind only (kept, spent, one, two)
 
+pub balance_spends : (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → balance f h ≡ Proceeds next world → next.gas_left < f.gas_left
+balance_spends f h next world is = grind (is)
+
+pub extcodesize_spends : (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → extcodesize f h ≡ Proceeds next world → next.gas_left < f.gas_left
+extcodesize_spends f h next world is = grind (is)
+
+pub extcodecopy_spends : (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → extcodecopy f h ≡ Proceeds next world → next.gas_left < f.gas_left
+extcodecopy_spends f h next world is = grind (is)
+
+pub extcodehash_spends : (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → extcodehash f h ≡ Proceeds next world → next.gas_left < f.gas_left
+extcodehash_spends f h next world is = grind (is)
+
 -- ---- No revert
 
 -- None of these instructions reverts: each goes on or fails.
@@ -254,3 +389,19 @@ log_quiet target is_static count f h kept world is =
   let third = under_unwinds h (topics_from count [] second.0.1)
     (λ t. log_end target is_static count first.0.0 second.0.0 t.0 t.1 h) kept world second.2 in
   log_end_quiet target is_static count first.0.0 second.0.0 third.0.0 third.0.1 h kept world third.2
+
+pub balance_quiet : (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → balance f h ≢ Unwinds kept world
+balance_quiet f h kept world is = grind (is)
+
+pub extcodesize_quiet : (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → extcodesize f h ≢ Unwinds kept world
+extcodesize_quiet f h kept world is = grind (is)
+
+pub extcodecopy_quiet : (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → extcodecopy f h ≢ Unwinds kept world
+extcodecopy_quiet f h kept world is = grind (is)
+
+pub extcodehash_quiet : (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → extcodehash f h ≢ Unwinds kept world
+extcodehash_quiet f h kept world is = grind (is)
