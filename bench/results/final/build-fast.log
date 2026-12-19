@@ -1,0 +1,60 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (5 packages loaded, 6 targets configured)
+Analyzing: target //cli:evm-rattle (5 packages loaded, 6 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (183 packages loaded, 8571 targets configured).
+[47 / 143] Executing genrule @@rattle+//:bootstrapped; 0s processwrapper-sandbox ... (2 actions, 1 running)
+[53 / 143] Checking the logic of @rattle//bazel:checked_logic; 0s processwrapper-sandbox ... (5 actions, 1 running)
+[68 / 143] Checking the logic of @rattle//bazel:checked_logic; 1s processwrapper-sandbox ... (8 actions, 2 running)
+[80 / 143] Checking the logic of @rattle//bazel:checked_logic; 3s processwrapper-sandbox
+[81 / 143] [Prepa] Checking the logic of @rattle//bazel:checked_linux_logic
+[81 / 143] Checking the logic of @rattle//bazel:checked_linux_logic; 1s processwrapper-sandbox ... (3 actions running)
+[82 / 143] Checking the logic of @rattle//bazel:checked_linux_logic; 2s processwrapper-sandbox ... (2 actions running)
+[83 / 143] Checking the contracts of @rattle//library/core:core; 6s processwrapper-sandbox
+[83 / 143] Checking the contracts of @rattle//library/core:core; 16s processwrapper-sandbox
+[84 / 143] [Prepa] Checking the theorem of @rattle//library/global:global.tests ... (4 actions, 0 running)
+[87 / 143] Checking the contracts of @rattle//library/os:os; 1s processwrapper-sandbox ... (5 actions, 2 running)
+[89 / 143] Checking the theorem of @rattle//library/core:core; 2s processwrapper-sandbox ... (6 actions running)
+[91 / 143] Checking the theorem of @rattle//library/core:core; 3s processwrapper-sandbox ... (5 actions, 4 running)
+[95 / 143] Checking the theorem of @rattle//library/core:core; 5s processwrapper-sandbox ... (5 actions, 4 running)
+[97 / 143] Checking the theorem of @rattle//library/core:core; 6s processwrapper-sandbox ... (4 actions running)
+[98 / 143] Checking the theorem of @rattle//library/core:core; 7s processwrapper-sandbox ... (4 actions, 3 running)
+[101 / 143] Checking the theorem of @rattle//library/core:core; 9s processwrapper-sandbox ... (4 actions running)
+[102 / 143] Checking the theorem of @rattle//library/core:core; 13s processwrapper-sandbox ... (4 actions, 3 running)
+[103 / 143] Checking the theorem of @rattle//library/core:core; 15s processwrapper-sandbox ... (3 actions running)
+[105 / 143] Checking the theorem of @rattle//library/core:core; 17s processwrapper-sandbox ... (2 actions running)
+[105 / 143] Checking the theorem of @rattle//library/core:core; 27s processwrapper-sandbox ... (2 actions running)
+[109 / 143] Checking the theorem of @rattle//library/core:core; 28s processwrapper-sandbox ... (8 actions, 3 running)
+[112 / 143] Checking the theorem of @rattle//library/core:core; 29s processwrapper-sandbox ... (6 actions, 5 running)
+[112 / 143] Checking the theorem of @rattle//library/core:core; 31s processwrapper-sandbox ... (6 actions running)
+[115 / 143] Checking the theorem of @rattle//library/core:core; 32s processwrapper-sandbox ... (5 actions running)
+[118 / 143] Checking the theorem of @rattle//library/core:core; 33s processwrapper-sandbox ... (6 actions, 5 running)
+[120 / 143] Checking the theorem of @rattle//library/core:core; 35s processwrapper-sandbox ... (6 actions, 4 running)
+[121 / 143] Checking the theorem of @rattle//library/core:core; 36s processwrapper-sandbox ... (6 actions running)
+[122 / 143] Checking the theorem of @rattle//library/core:core; 37s processwrapper-sandbox ... (8 actions running)
+[123 / 143] Checking the theorem of @rattle//library/core:core; 39s processwrapper-sandbox ... (7 actions running)
+[126 / 143] Checking the theorem of @rattle//library/core:core; 40s processwrapper-sandbox ... (8 actions running)
+[129 / 143] Checking the theorem of @rattle//library/core:core; 42s processwrapper-sandbox ... (6 actions running)
+[130 / 143] Checking the theorem of @rattle//library/core:core; 44s processwrapper-sandbox ... (5 actions running)
+[132 / 143] Checking the theorem of @rattle//library/core:core; 46s processwrapper-sandbox ... (4 actions running)
+[133 / 143] Checking the theorem of @rattle//library/core:core; 47s processwrapper-sandbox ... (4 actions, 3 running)
+[134 / 143] Checking the theorem of @rattle//library/core:core; 49s processwrapper-sandbox ... (3 actions running)
+[134 / 143] Checking the theorem of @rattle//library/core:core; 58s processwrapper-sandbox ... (3 actions running)
+[135 / 143] Checking the theorem of @rattle//library/core:core; 61s processwrapper-sandbox ... (3 actions, 2 running)
+[136 / 143] Checking the theorem of @rattle//library/core:core; 63s processwrapper-sandbox ... (2 actions running)
+[136 / 143] Checking the theorem of @rattle//library/core:core; 73s processwrapper-sandbox ... (2 actions running)
+[137 / 143] Checking the theorem of @rattle//library/std:std; 63s processwrapper-sandbox ... (2 actions, 1 running)
+[137 / 143] Checking the theorem of @rattle//library/std:std; 64s processwrapper-sandbox ... (2 actions running)
+[138 / 143] Checking the theorem of @rattle//library/std:std; 70s processwrapper-sandbox
+[138 / 143] Checking the theorem of @rattle//library/std:std; 80s processwrapper-sandbox
+[139 / 143] [Prepa] Checking the typing of @rattle//library/std:std
+[139 / 143] Checking the verdict of //cli:evm_rattle; 1s processwrapper-sandbox ... (2 actions running)
+[142 / 143] Checking the typing of @rattle//library/std:std; 2s processwrapper-sandbox
+INFO: Found 1 target...
+Target //cli:evm-rattle up-to-date:
+  bazel-bin/cli/bin/evm-rattle
+INFO: Elapsed time: 147.541s, Critical Path: 146.41s
+INFO: 143 processes: 1 internal, 142 processwrapper-sandbox.
+INFO: Build completed successfully, 143 total actions

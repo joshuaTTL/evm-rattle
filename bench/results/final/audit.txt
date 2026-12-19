@@ -1,0 +1,36 @@
+targets with proved = False:
+cli/BUILD.bazel-34-    name = "evm_rattle.unproved",
+axioms (BUILD attribute or AnTT postulate/axiom):
+0
+unsafe blocks:
+0
+foreign functions (extern):
+0
+functions with a requires:
+  u256/src/bits.rt: fn shl_small(self, bits: u32) -> U256
+  u256/src/bits.rt: fn shr_small(self, bits: u32) -> U256
+  u256/src/division.rt: fn step(r: U256, top: bool, d: U256) -> (bool, U256)
+  u256/src/division.rt: pub fn long_division(n: U256, d: U256) -> (U256, U256)
+  u256/src/division.rt: pub fn long_remainder(n: U512, d: U256) -> U256
+  keccak/src/lib.rt: fn lane_at(block: &[u8; 136], i: usize) -> u64
+  keccak/src/lib.rt: fn last_block(rest: &[u8]) -> [u8; 136]
+  precompiles/src/sha256.rt: fn word_at(block: &[u8; 64], i: usize) -> u32
+  precompiles/src/sha256.rt: fn next_word(w: &[u32; 64], t: usize) -> u32
+  precompiles/src/ripemd160.rt: fn word_at(block: &[u8; 64], i: usize) -> u32
+  precompiles/src/blake2.rt: fn word_at(input: &[u8], start: usize) -> u64
+  precompiles/src/blake2.rt: fn compressed(input: &[u8], rounds: u32, last: bool) -> Vec<u8>
+  precompiles/src/modexp.rt: fn round(power: Vec<u64>, b: &[u64], m: &[u64], started: bool, set: bool) -> (Vec<u64>, bool)
+  precompiles/src/bigint.rt: fn long_step(r: &[u64], top: bool, v: &[u64]) -> (Vec<u64>, bool)
+  precompiles/src/bigint.rt: fn long_remainder(u: &[u64], v: &[u64]) -> Vec<u64>
+  interp/fast/src/local.rt: fn item(stack: &Vec<U256>, at: usize) -> U256
+  interp/fast/src/local.rt: fn put_1(stack: &mut Vec<U256>, len: usize, value: U256)
+  interp/fast/src/local.rt: fn put_2(stack: &mut Vec<U256>, len: usize, value: U256)
+  interp/fast/src/local.rt: fn put_3(stack: &mut Vec<U256>, len: usize, value: U256)
+  interp/fast/src/local.rt: fn swap_items(stack: &mut Vec<U256>, len: usize, depth: usize)
+  interp/fast/src/local.rt: fn write_word(memory: &mut Vec<u8>, start: usize, value: U256)
+  interp/fast/src/local.rt: fn write_byte(memory: &mut Vec<u8>, start: usize, byte: u8)
+  interp/fast/src/local.rt: fn copy_bytes(memory: &mut Vec<u8>, source: usize, destination: usize, size: usize)
+  interp/fast/src/local.rt: fn immediate(code: &[u8], end: usize, count: usize) -> Option<U256>
+  interp/fast/src/local.rt: fn early(code: &[u8], end: usize, count: usize) -> Option<U256>
+re-exports of them (must be none):
+  none

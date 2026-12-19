@@ -1,0 +1,13 @@
+proofs/Lib.antt, edited by the build:
+    14a15,17
+    > pub mod FastNumbers
+    > pub mod FastLemmas
+    > pub mod FastRun
+src/frame.rt, edited by the build:
+    131c131,132
+    <             stack: Vec::new(),
+    ---
+    >             // Room for the most items that it can hold, so that pushing never moves it.
+    >             stack: Vec::with_capacity(1024),
+compared in bazel-bin/interp: 37 shared files the same as reference/'s, 6 own files the same as interp/fast/'s, 2 edited
+by construction: interp/ stores none of the 42 files of reference/{src,specs,proofs}; its build copies 37, edits 2 (proofs/Lib.antt, src/frame.rt) and replaces 3 with its own (proofs/Invariants/Local.antt, proofs/Local.antt, src/local.rt); 3 more files are its own (proofs/FastLemmas.antt, proofs/FastNumbers.antt, proofs/FastRun.antt)

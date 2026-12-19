@@ -1,0 +1,11 @@
+| Crate | Lines of code | Lines of spec | Lines of proof |
+|---|---:|---:|---:|
+| u256 | 999 | 347 | 1,738 |
+| keccak | 218 | 163 | 408 |
+| common | 119 | 0 | 1 |
+| host | 828 | 714 | 2,278 |
+| precompiles | 1,099 | 1,127 | 2,651 |
+| reference | 1,797 | 2,066 | 3,982 |
+| tx | 698 | 773 | 676 |
+| cli | 480 | 3 | 1 |
+| interp | 1,533 | 31 | 2,340 |
