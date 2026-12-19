@@ -1,0 +1,27 @@
+-- One round on 25 lanes that are named one by one, as the code has them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.keccak.specs.Keccak use chi, iota, lane, pi, rho, rotl64, round, theta
+from native.List use drop, drop_of_length-le, get_elem?, length, set
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- A turn by no places leaves a lane as it is.
+pub rotl64_zero : (x : ℕ) → x < 2 ^ 64 → rotl64 x 0 ≡ x
+rotl64_zero x small = grind
+
+-- ρ leaves lane (0, 0) as it is, since its offset is 0.
+pub rho_first : (a : List ℕ) → lane a 0 0 < 2 ^ 64 → rho a ≡ set (rho a) 0 (lane a 0 0)
+rho_first a small = ap (λ z. set (rho a) 0 z) (rotl64_zero (lane a 0 0) small)
+
+-- So a round may skip that turn.
+pub round_first : (k : ℕ) (a : List ℕ) → lane (theta a) 0 0 < 2 ^ 64
+  → round k a ≡ iota k (chi (pi (set (rho (theta a)) 0 (lane (theta a) 0 0))))
+round_first k a small = ap (λ s. iota k (chi (pi s))) (rho_first (theta a) small)
+
+-- A list from place n on, given its element there and the list after it.
+pub tail_is : (n : ℕ) (a rest : List ℕ) (x : ℕ) → get_elem? a n ≡ some x → drop (suc n) a ≡ rest → drop n a ≡ x ∷ rest
+tail_is zero [] rest x here after = grind
+tail_is zero (y ∷ ys) rest x here after = grind
+tail_is (suc n) [] rest x here after = grind
+tail_is (suc n) (y ∷ ys) rest x here after = tail_is n ys rest x here after

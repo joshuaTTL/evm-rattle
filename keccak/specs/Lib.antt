@@ -1,0 +1,6 @@
+-- Keccak-256 as the standard gives it, and that specification computed on known messages.
+pub mod Keccak
+pub mod Tests
+pub mod Lemmas
+
+pub from Rattle.keccak.specs.Keccak use absorb, keccak256, keccak_f, lane_of, padding, round, squeezed

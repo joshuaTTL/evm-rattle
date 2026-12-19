@@ -1,0 +1,74 @@
+-- The round: the lanes that the code computes are those of the specification.
+from RattleGenerated.Prelude use ThisTarget
+mod Rounds {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.keccak.crate.needs {𝓁} as goal
+from Rattle.keccak.specs.Keccak use lane, round, theta
+from Rattle.keccak.specs.Lemmas.Rounds use round_first, tail_is
+from native.List use drop, drop_of_length-le, length
+from std.List use List, [], ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- The old state is the list of the 25 lanes that the code reads. Each local is then replaced by what
+-- it stands for, from the result back to those lanes, and both sides compute to the same list. Only
+-- the turn of lane (0, 0) by no places, which the code leaves out, needs a lemma.
+pub round-returns : goal.round-returns-goal
+round-returns known =
+  let a = known.args.a.old in
+  let short : length a ≤ 25 = omega in
+  let none_left : drop 25 a ≡ [] = drop_of_length-le a short in
+  let lanes : List ℕ = known.element-a.value ∷ known.element-a-2.value ∷ known.element-a-3.value ∷ known.element-a-4.value ∷ known.element-a-5.value ∷
+    known.element-a-6.value ∷ known.element-a-7.value ∷ known.element-a-8.value ∷ known.element-a-9.value ∷ known.element-a-10.value ∷
+    known.element-a-11.value ∷ known.element-a-12.value ∷ known.element-a-13.value ∷ known.element-a-14.value ∷ known.element-a-15.value ∷
+    known.element-a-16.value ∷ known.element-a-17.value ∷ known.element-a-18.value ∷ known.element-a-19.value ∷ known.element-a-20.value ∷
+    known.element-a-21.value ∷ known.element-a-22.value ∷ known.element-a-23.value ∷ known.element-a-24.value ∷ known.element-a-25.value ∷ [] in
+  let old : a ≡ lanes =
+    tail_is 0 a _ _ known.element-a.is
+    (tail_is 1 a _ _ known.element-a-2.is
+    (tail_is 2 a _ _ known.element-a-3.is
+    (tail_is 3 a _ _ known.element-a-4.is
+    (tail_is 4 a _ _ known.element-a-5.is
+    (tail_is 5 a _ _ known.element-a-6.is
+    (tail_is 6 a _ _ known.element-a-7.is
+    (tail_is 7 a _ _ known.element-a-8.is
+    (tail_is 8 a _ _ known.element-a-9.is
+    (tail_is 9 a _ _ known.element-a-10.is
+    (tail_is 10 a _ _ known.element-a-11.is
+    (tail_is 11 a _ _ known.element-a-12.is
+    (tail_is 12 a _ _ known.element-a-13.is
+    (tail_is 13 a _ _ known.element-a-14.is
+    (tail_is 14 a _ _ known.element-a-15.is
+    (tail_is 15 a _ _ known.element-a-16.is
+    (tail_is 16 a _ _ known.element-a-17.is
+    (tail_is 17 a _ _ known.element-a-18.is
+    (tail_is 18 a _ _ known.element-a-19.is
+    (tail_is 19 a _ _ known.element-a-20.is
+    (tail_is 20 a _ _ known.element-a-21.is
+    (tail_is 21 a _ _ known.element-a-22.is
+    (tail_is 22 a _ _ known.element-a-23.is
+    (tail_is 23 a _ _ known.element-a-24.is
+    (tail_is 24 a _ _ known.element-a-25.is
+    (none_left))))))))))))))))))))))))) in
+  let small : lane (theta lanes) 0 0 < 2 ^ 64 = rw (known.t0.is, known.d0.is, known.rotate_left.ensures.value, known.c4.is, known.c1.is)
+    at (known.t0.range) in
+  rw (
+    known.end-a, known.large_term.is, known.rotate_left-b1.ensures.value, known.rotate_left-b2.ensures.value,
+    known.rotate_left-b3.ensures.value, known.rotate_left-b4.ensures.value,
+    known.rotate_left-b5.ensures.value, known.rotate_left-b6.ensures.value,
+    known.rotate_left-b7.ensures.value, known.rotate_left-b8.ensures.value,
+    known.rotate_left-b9.ensures.value, known.rotate_left-b10.ensures.value,
+    known.rotate_left-b11.ensures.value, known.rotate_left-b12.ensures.value,
+    known.rotate_left-b13.ensures.value, known.rotate_left-b14.ensures.value,
+    known.rotate_left-b15.ensures.value, known.rotate_left-b16.ensures.value,
+    known.rotate_left-b17.ensures.value, known.rotate_left-b18.ensures.value,
+    known.rotate_left-b19.ensures.value, known.rotate_left-b20.ensures.value,
+    known.rotate_left-b21.ensures.value, known.rotate_left-b22.ensures.value,
+    known.rotate_left-b23.ensures.value, known.rotate_left-b24.ensures.value, known.t0.is, known.t1.is,
+    known.t2.is, known.t3.is, known.t4.is, known.t5.is, known.t6.is, known.t7.is, known.t8.is, known.t9.is,
+    known.t10.is, known.t11.is, known.t12.is, known.t13.is, known.t14.is, known.t15.is, known.t16.is,
+    known.t17.is, known.t18.is, known.t19.is, known.t20.is, known.t21.is, known.t22.is, known.t23.is,
+    known.t24.is, known.d0.is, known.d1.is, known.d2.is, known.d3.is, known.d4.is,
+    known.rotate_left.ensures.value, known.rotate_left-2.ensures.value, known.rotate_left-3.ensures.value,
+    known.rotate_left-4.ensures.value, known.rotate_left-5.ensures.value, known.c0.is, known.c1.is,
+    known.c2.is, known.c3.is, known.c4.is)
+    (sym (round_first known.args.constant lanes small) ∙ ap (round known.args.constant) (sym old))

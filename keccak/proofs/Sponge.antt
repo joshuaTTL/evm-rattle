@@ -1,0 +1,130 @@
+-- The sponge: the goals of absorb, last_block and keccak256.
+from RattleGenerated.Prelude use ThisTarget
+mod Sponge {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleLanguage.Target use address_space
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.keccak.crate.needs {𝓁} as goal
+from Rattle.keccak.specs.Keccak use absorb
+from Rattle.keccak.specs.Lemmas.Rounds use tail_is
+from Rattle.keccak.specs.Lemmas.Sponge use
+    absorb_rest, block_step, empty_is, last_block_more, last_block_one, sponge_last
+from native.List use drop, drop_of_length-le, length, length-drop, replicate, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The old state is the list of the 25 lanes that the code reads, and each call of lane_at is the
+-- lane of the block. The lanes from 17 on stay, since the block ends before them.
+pub absorb-returns : goal.absorb-returns-goal
+absorb-returns known =
+  let a = known.args.state.old in
+  let block = known.args.block.now in
+  let short : length a ≤ 25 = omega in
+  let none_left : drop 25 a ≡ [] = drop_of_length-le a short in
+  let lanes : List ℕ =
+    known.element-state.value ∷ known.element-state-2.value ∷ known.element-state-3.value ∷ known.element-state-4.value ∷ known.element-state-5.value ∷ 
+    known.element-state-6.value ∷ known.element-state-7.value ∷ known.element-state-8.value ∷ known.element-state-9.value ∷ known.element-state-10.value ∷ 
+    known.element-state-11.value ∷ known.element-state-12.value ∷ known.element-state-13.value ∷ known.element-state-14.value ∷ known.element-state-15.value ∷ 
+    known.element-state-16.value ∷ known.element-state-17.value ∷ known.element-state-18.value ∷ known.element-state-19.value ∷ known.element-state-20.value ∷ 
+    known.element-state-21.value ∷ known.element-state-22.value ∷ known.element-state-23.value ∷ known.element-state-24.value ∷ known.element-state-25.value ∷ [] in
+  let old : a ≡ lanes =
+    tail_is 0 a _ _ known.element-state.is
+    (tail_is 1 a _ _ known.element-state-2.is
+    (tail_is 2 a _ _ known.element-state-3.is
+    (tail_is 3 a _ _ known.element-state-4.is
+    (tail_is 4 a _ _ known.element-state-5.is
+    (tail_is 5 a _ _ known.element-state-6.is
+    (tail_is 6 a _ _ known.element-state-7.is
+    (tail_is 7 a _ _ known.element-state-8.is
+    (tail_is 8 a _ _ known.element-state-9.is
+    (tail_is 9 a _ _ known.element-state-10.is
+    (tail_is 10 a _ _ known.element-state-11.is
+    (tail_is 11 a _ _ known.element-state-12.is
+    (tail_is 12 a _ _ known.element-state-13.is
+    (tail_is 13 a _ _ known.element-state-14.is
+    (tail_is 14 a _ _ known.element-state-15.is
+    (tail_is 15 a _ _ known.element-state-16.is
+    (tail_is 16 a _ _ known.element-state-17.is
+    (tail_is 17 a _ _ known.element-state-18.is
+    (tail_is 18 a _ _ known.element-state-19.is
+    (tail_is 19 a _ _ known.element-state-20.is
+    (tail_is 20 a _ _ known.element-state-21.is
+    (tail_is 21 a _ _ known.element-state-22.is
+    (tail_is 22 a _ _ known.element-state-23.is
+    (tail_is 23 a _ _ known.element-state-24.is
+    (tail_is 24 a _ _ known.element-state-25.is
+    (none_left))))))))))))))))))))))))) in
+  let fits : length block ≤ 136 = omega in
+  rw (
+    known.end-state, known.lane_at.ensures.value, known.lane_at-2.ensures.value,
+    known.lane_at-3.ensures.value, known.lane_at-4.ensures.value, known.lane_at-5.ensures.value,
+    known.lane_at-6.ensures.value, known.lane_at-7.ensures.value, known.lane_at-8.ensures.value,
+    known.lane_at-9.ensures.value, known.lane_at-10.ensures.value, known.lane_at-11.ensures.value,
+    known.lane_at-12.ensures.value, known.lane_at-13.ensures.value, known.lane_at-14.ensures.value,
+    known.lane_at-15.ensures.value, known.lane_at-16.ensures.value, known.lane_at-17.ensures.value)
+    (sym (absorb_rest lanes block fits) ∙ ap (λ s. absorb s block) (sym old))
+
+-- The block is the rest of the message, then the zeros that were there, with the marks written in.
+pub last_block-returns : goal.last_block-returns-goal
+last_block-returns known =
+  let rest = known.args.rest.now in
+  let size : known.len-size.result ≡ length rest = known.len-size.ensures.value in
+  let room : length rest < 136 = known.requires in
+  let copied : known.borrow-index.new ≡ rest ++ drop (length rest) (replicate 136 0) =
+    known.index.ensures.value.1
+    ∙ ap (λ front. front ++ drop known.len-size.result (replicate 136 0)) known.copy_from_slice.ensures.value
+    ∙ ap (λ n. rest ++ drop n (replicate 136 0)) size in
+  elim known.if-size-eq135.branch [
+    | inl way ↦
+        let full : length rest ≡ 135 = sym size ∙ way.if-size-eq135.is in
+        way.block-is ∙ ap (λ b. set b 135 129) copied ∙ last_block_one rest full
+    | inr way ↦
+        let other = way.if-size-eq135.is in
+        let free : length rest < 135 = omega in
+        way.block-is
+        ∙ ap (λ n. set (set known.borrow-index.new n 1) 135 128) size
+        ∙ ap (λ b. set (set b (length rest) 1) 135 128) copied
+        ∙ last_block_more rest free
+  ]
+
+-- Before the first block the state is empty and the whole message is left.
+pub keccak256-loop-done-init : goal.keccak256-loop-done-init-goal
+keccak256-loop-done-init known = (refl, empty_is)
+
+-- A turn of the loop absorbs the next block. There is one, since `done` blocks are not all of them.
+pub keccak256-loop-done-preserved : goal.keccak256-loop-done-preserved-goal
+keccak256-loop-done-preserved known =
+  let message = known.args.data.now in
+  let size : known.len.result ≡ length message = known.len.ensures.value in
+  let more = known.loop-done-test.is in
+  let wide = known.wide_words.address_space in
+  let bound = known.len.range in
+  let index : (known.loop-done.done + 1) % address_space known.target ≡ suc known.loop-done.done = rw (wide) omega in
+  elim known.match-split_first_chunk.branch [
+    | inl way ↦
+        let got = rw (way.in-Some.is) at (known.split_first_chunk.ensures.value) in
+        let step = block_step message known.loop-done.rest.now way.in-Some.field-0.0.now way.in-Some.field-0.1.now
+          known.loop-done.state way.borrow-absorb.new way.borrow-keccak_f.new known.loop-done.done
+          ((known.loop-done.done + 1) % address_space known.target)
+          known.loop-done.invariant.0 known.loop-done.invariant.1 got.1.0 got.1.1
+          way.absorb.ensures.value way.keccak_f.ensures.value index in
+        (ap (λ r. r.now) way.rest-is ∙ step.0, way.state-is ∙ step.1)
+    | inr way ↦
+        let none = rw (way.in-None.is) at (known.split_first_chunk.ensures.value) in
+        let left : length known.loop-done.rest.now ≡ length message - 136 * known.loop-done.done =
+          ap length known.loop-done.invariant.0 ∙ length-drop (136 * known.loop-done.done) message in
+        let fits : 136 ≤ length known.loop-done.rest.now = omega in
+        absurd (none fits)
+  ]
+
+-- After the loop, `done` is the number of whole blocks, and the last block is absorbed.
+pub keccak256-returns-clause-digest : goal.keccak256-returns-clause-digest-goal
+keccak256-returns-clause-digest known =
+  let message = known.args.data.now in
+  let size : known.len.result ≡ length message = known.len.ensures.value in
+  let most = known.loop-done.is-between in
+  let all = known.loop-done-test.is in
+  let count : known.loop-done.done ≡ length message / 136 = omega in
+  rw (known.squeeze.ensures.value, known.keccak_f-2.ensures.value, known.absorb-2.ensures.value,
+      known.last_block-block.ensures.value, known.loop-done.invariant.1)
+    (sym (sponge_last message known.loop-done.rest.now known.loop-done.done count known.loop-done.invariant.0))

@@ -1,0 +1,23 @@
+-- What the loops keep.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.keccak.crate.given use keccak256-given, keccak_f-given
+from Rattle.keccak.specs.Keccak use EMPTY, absorbed, keccak_f as f, rounds
+from native.List use drop, length
+from std.Path use ◌≡◌
+
+-- The rounds that are left take the state to that of the whole permutation.
+abbrev pub keccak_f {𝓁} : keccak_f-given {𝓁, _}
+keccak_f = record {
+  loop-constant = λ now. rounds now.constant-iterator now.state.old ≡ f now.args.state.old;
+}
+
+-- After `done` blocks the state has absorbed them, and `rest` is the message after them.
+abbrev pub keccak256 {𝓁} : keccak256-given {𝓁, _}
+keccak256 = record {
+  loop-done = λ now.
+    (now.rest.now ≡ drop (136 * now.done) now.data.now)
+    × (now.state ≡ absorbed now.done EMPTY now.data.now);
+}
