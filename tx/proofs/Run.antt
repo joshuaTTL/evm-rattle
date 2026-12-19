@@ -75,8 +75,8 @@ wraps_of (Started sender coinbase start message host) prepared began mid it outc
 pub run-returns-clause-wraps : goal.run-returns-clause-wraps-goal
 run-returns-clause-wraps known =
   wraps_of (begin known.args.host.old known.args.prepared.now known.args.tx.now) known.args.prepared.now
-    known.begin.result known.borrow-begin.new known.in-Ok.field-0 known.process_message_call-outcome.result
-    known.borrow-process_message_call.new known.finish.result known.args.host.new
+    known.begin.result known.borrow-begin.new known.in-Ok.field-0 known.engine_call-outcome.result
+    known.borrow-engine_call.new known.finish.result known.args.host.new
     known.begin.ensures.rule known.in-Ok.is known.finish.ensures.rule
 
 -- ---- `run` with the meaning of the engine (what the contract of `process_message_call` will give)

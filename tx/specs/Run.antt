@@ -321,3 +321,10 @@ Wraps start prepared result left =
       (outcome : Result FrameResult Fault) × (world : Host)
       × Runs (finish world prepared sender coinbase checkpoint outcome) result left
   ]
+
+-- EXPERIMENT (not committed): a stand-in for the specification of the engine.
+abbrev pub Answer : Type 0
+Answer = Result FrameResult Fault × Host
+
+pub stand_in : ℕ → Engine
+stand_in fuel env h m = None
