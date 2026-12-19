@@ -26,6 +26,16 @@ Times are UTC, read with `date` on the server.
 - 16:39 L2, second part: DIV, MOD, ADDMOD, MULMOD, EXP and the 512-bit product and remainder
   proved. `bazel build //cli:evm-rattle` exits 0. Proved binary: pass 11,990, fail 0,
   unsupported 2,674, harness-error 0.
+- 16:42 a third helper agent starts on L5 (Keccak-256 and SHA-256 against a plain specification)
+  in a copy, `~/work/evm-rattle-hash`. The order of work puts L5 after L3 and L4, but it touches
+  only `keccak` and `precompiles`, which nothing else is changing, so it costs the climb nothing.
+- 16:46 **L2**: the signed opcodes (SDIV, SMOD, SLT, SGT, SAR, SIGNEXTEND), CLZ, `bit_length`,
+  the checked operations, `to_be_bytes` and `to_address_bytes` are proved too (the signed ones by
+  the second helper, merged from its copy). `bazel build //cli:evm-rattle` exits 0 with every
+  contract in place. Proved binary (sha256 `00a0b135e560639f…`): pass 11,990, fail 0,
+  unsupported 2,674, harness-error 0. The helper broke nine bodies on purpose and the build
+  refused each.
+
 
 ## Decisions made without asking
 

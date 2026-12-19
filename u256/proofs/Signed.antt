@@ -1,0 +1,142 @@
+-- The bit length, SAR and SIGNEXTEND: the goals that need a lemma on powers of two.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Signed {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.u256.crate.needs {𝓁} as goal
+from Rattle.u256.specs.Lemmas.Signed use
+    extend_sign, length_w0, length_w1, length_w2, length_w3, sar_far, sar_far_negative
+from Rattle.u256.specs.Words use M, W, value_lt, word
+from std.Path use ◌≡◌
+
+-- The bit length is found in the highest limb that is not zero.
+pub bits-impl-U256-bit_length-returns-then-w3-ne0-clause-above : goal.bits-impl-U256-bit_length-returns-then-w3-ne0-clause-above-goal
+bits-impl-U256-bit_length-returns-then-w3-ne0-clause-above known =
+  let a = known.args.self in
+  let r = known.ranges in
+  (length_w3 a.w0 a.w1 a.w2 a.w3 known.leading_zeros.result r.self-w0 r.self-w1 r.self-w2
+    known.if-w3-ne0.is known.leading_zeros.ensures.value.above_one).0
+
+pub bits-impl-U256-bit_length-returns-then-w3-ne0-clause-reached : goal.bits-impl-U256-bit_length-returns-then-w3-ne0-clause-reached-goal
+bits-impl-U256-bit_length-returns-then-w3-ne0-clause-reached known some =
+  let a = known.args.self in
+  let r = known.ranges in
+  (length_w3 a.w0 a.w1 a.w2 a.w3 known.leading_zeros.result r.self-w0 r.self-w1 r.self-w2
+    known.if-w3-ne0.is known.leading_zeros.ensures.value.above_one).1
+
+pub bits-impl-U256-bit_length-returns-then-w2-ne0-clause-above : goal.bits-impl-U256-bit_length-returns-then-w2-ne0-clause-above-goal
+bits-impl-U256-bit_length-returns-then-w2-ne0-clause-above known =
+  let a = known.args.self in
+  let r = known.ranges in
+  let count = known.leading_zeros-then-w2-ne0 in
+  (length_w2 a.w0 a.w1 a.w2 a.w3 count.result r.self-w0 r.self-w1
+    known.if-w3-ne0.is known.if-w2-ne0.is count.ensures.value.above_one).0
+
+pub bits-impl-U256-bit_length-returns-then-w2-ne0-clause-reached : goal.bits-impl-U256-bit_length-returns-then-w2-ne0-clause-reached-goal
+bits-impl-U256-bit_length-returns-then-w2-ne0-clause-reached known some =
+  let a = known.args.self in
+  let r = known.ranges in
+  let count = known.leading_zeros-then-w2-ne0 in
+  (length_w2 a.w0 a.w1 a.w2 a.w3 count.result r.self-w0 r.self-w1
+    known.if-w3-ne0.is known.if-w2-ne0.is count.ensures.value.above_one).1
+
+pub bits-impl-U256-bit_length-returns-then-w1-ne0-clause-above : goal.bits-impl-U256-bit_length-returns-then-w1-ne0-clause-above-goal
+bits-impl-U256-bit_length-returns-then-w1-ne0-clause-above known =
+  let a = known.args.self in
+  let r = known.ranges in
+  let count = known.leading_zeros-then-w1-ne0 in
+  (length_w1 a.w0 a.w1 a.w2 a.w3 count.result r.self-w0
+    known.if-w3-ne0.is known.if-w2-ne0.is known.if-w1-ne0.is count.ensures.value.above_one).0
+
+pub bits-impl-U256-bit_length-returns-then-w1-ne0-clause-reached : goal.bits-impl-U256-bit_length-returns-then-w1-ne0-clause-reached-goal
+bits-impl-U256-bit_length-returns-then-w1-ne0-clause-reached known some =
+  let a = known.args.self in
+  let r = known.ranges in
+  let count = known.leading_zeros-then-w1-ne0 in
+  (length_w1 a.w0 a.w1 a.w2 a.w3 count.result r.self-w0
+    known.if-w3-ne0.is known.if-w2-ne0.is known.if-w1-ne0.is count.ensures.value.above_one).1
+
+pub bits-impl-U256-bit_length-returns-clause-above : goal.bits-impl-U256-bit_length-returns-clause-above-goal
+bits-impl-U256-bit_length-returns-clause-above known =
+  let a = known.args.self in
+  let count = known.leading_zeros-2 in
+  (length_w0 a.w0 a.w1 a.w2 a.w3 count.result known.if-w3-ne0.is known.if-w2-ne0.is known.if-w1-ne0.is
+    count.ensures.value.of_zero count.ensures.value.above_one).0
+
+pub bits-impl-U256-bit_length-returns-clause-reached : goal.bits-impl-U256-bit_length-returns-clause-reached-goal
+bits-impl-U256-bit_length-returns-clause-reached known some =
+  let a = known.args.self in
+  let count = known.leading_zeros-2 in
+  (length_w0 a.w0 a.w1 a.w2 a.w3 count.result known.if-w3-ne0.is known.if-w2-ne0.is known.if-w1-ne0.is
+    count.ensures.value.of_zero count.ensures.value.above_one).1 some
+
+-- SAR by 256 bits or more: every bit of the result is the sign bit, as for a shift by 256.
+pub signed-impl-U256-sar-returns-then-not-fits_u64-clause-positive : goal.signed-impl-U256-sar-returns-then-not-fits_u64-clause-positive-goal
+signed-impl-U256-sar-returns-then-not-fits_u64-clause-positive known small =
+  let v = known.args.value in
+  let r = known.ranges in
+  let large : W ≤ word known.args.shift = known.fits_u64.ensures.when_false known.if-not-fits_u64.is in
+  let far : 256 ≤ word known.args.shift = omega in
+  let lt : word v < M = value_lt v.w0 v.w1 v.w2 v.w3 r.value-w0 r.value-w1 r.value-w2 r.value-w3 in
+  sar_far (word v) (word known.args.shift) (word known.sar_bits.result) lt far
+    (known.sar_bits.ensures.positive small)
+
+pub signed-impl-U256-sar-returns-then-not-fits_u64-clause-negative : goal.signed-impl-U256-sar-returns-then-not-fits_u64-clause-negative-goal
+signed-impl-U256-sar-returns-then-not-fits_u64-clause-negative known large_value =
+  let v = known.args.value in
+  let r = known.ranges in
+  let large : W ≤ word known.args.shift = known.fits_u64.ensures.when_false known.if-not-fits_u64.is in
+  let far : 256 ≤ word known.args.shift = omega in
+  let lt : word v < M = value_lt v.w0 v.w1 v.w2 v.w3 r.value-w0 r.value-w1 r.value-w2 r.value-w3 in
+  sar_far_negative (word v) (word known.args.shift) (word known.sar_bits.result) lt far
+    (known.sar_bits.ensures.negative large_value)
+
+pub signed-impl-U256-sar-returns-then-w0-ge256-clause-positive : goal.signed-impl-U256-sar-returns-then-w0-ge256-clause-positive-goal
+signed-impl-U256-sar-returns-then-w0-ge256-clause-positive known small =
+  let v = known.args.value in
+  let r = known.ranges in
+  let low : word known.args.shift ≡ known.args.shift.w0 = known.fits_u64.ensures.when_true known.if-not-fits_u64.is in
+  let ge : 256 ≤ known.args.shift.w0 = known.if-w0-ge256.is in
+  let far : 256 ≤ word known.args.shift = omega in
+  let lt : word v < M = value_lt v.w0 v.w1 v.w2 v.w3 r.value-w0 r.value-w1 r.value-w2 r.value-w3 in
+  sar_far (word v) (word known.args.shift) (word known.sar_bits-then-w0-ge256.result) lt far
+    (known.sar_bits-then-w0-ge256.ensures.positive small)
+
+pub signed-impl-U256-sar-returns-then-w0-ge256-clause-negative : goal.signed-impl-U256-sar-returns-then-w0-ge256-clause-negative-goal
+signed-impl-U256-sar-returns-then-w0-ge256-clause-negative known large_value =
+  let v = known.args.value in
+  let r = known.ranges in
+  let low : word known.args.shift ≡ known.args.shift.w0 = known.fits_u64.ensures.when_true known.if-not-fits_u64.is in
+  let ge : 256 ≤ known.args.shift.w0 = known.if-w0-ge256.is in
+  let far : 256 ≤ word known.args.shift = omega in
+  let lt : word v < M = value_lt v.w0 v.w1 v.w2 v.w3 r.value-w0 r.value-w1 r.value-w2 r.value-w3 in
+  sar_far_negative (word v) (word known.args.shift) (word known.sar_bits-then-w0-ge256.result) lt far
+    (known.sar_bits-then-w0-ge256.ensures.negative large_value)
+
+-- SIGNEXTEND: the low k = 8 * (byte_num + 1) bits go to the top of the word and come back with
+-- their sign.
+pub signed-impl-U256-signextend-returns-clause-positive : goal.signed-impl-U256-signextend-returns-clause-positive-goal
+signed-impl-U256-signextend-returns-clause-positive known inside small =
+  let b = known.args.byte_num in
+  let s = known.shift.result in
+  let limb : word b ≡ b.w0 = known.fits_u64.ensures.when_true known.if-not-fits_u64.is in
+  let few = known.if-w0-ge31.is in
+  let is_shift = known.shift.is in
+  let some : 0 < 8 * (word b + 1) = omega in
+  let whole : 8 * (word b + 1) + s ≡ 256 = omega in
+  (extend_sign (word known.args.value) (8 * (word b + 1)) s (word known.shl_bits.result)
+    (word known.sar_bits.result) some whole known.shl_bits.ensures.value
+    known.sar_bits.ensures.positive known.sar_bits.ensures.negative).0 small
+
+pub signed-impl-U256-signextend-returns-clause-negative : goal.signed-impl-U256-signextend-returns-clause-negative-goal
+signed-impl-U256-signextend-returns-clause-negative known inside large =
+  let b = known.args.byte_num in
+  let s = known.shift.result in
+  let limb : word b ≡ b.w0 = known.fits_u64.ensures.when_true known.if-not-fits_u64.is in
+  let few = known.if-w0-ge31.is in
+  let is_shift = known.shift.is in
+  let some : 0 < 8 * (word b + 1) = omega in
+  let whole : 8 * (word b + 1) + s ≡ 256 = omega in
+  (extend_sign (word known.args.value) (8 * (word b + 1)) s (word known.shl_bits.result)
+    (word known.sar_bits.result) some whole known.shl_bits.ensures.value
+    known.sar_bits.ensures.positive known.sar_bits.ensures.negative).1 large

@@ -29,50 +29,149 @@ impl U256 {
     }
 
     /// SDIV: signed division that truncates toward zero. Zero when `other` is zero.
-    pub fn sdiv(self, other: U256) -> U256 {
+    /// A word `x` stands for `x` below 2^255 and for `x - 2^256` from there on.
+    pub fn sdiv(self, other: U256) -> U256
+        ensures by_zero { specs.word other ≡ 0 → specs.word result ≡ 0 }
+        ensures both_positive {
+            specs.word self < specs.HALF → specs.word other < specs.HALF
+            → specs.word result ≡ specs.word self / specs.word other
+        }
+        ensures negative_divisor {
+            specs.word self < specs.HALF → specs.HALF ≤ specs.word other
+            → specs.word result ≡ (specs.M - specs.word self / (specs.M - specs.word other)) % specs.M
+        }
+        ensures negative_dividend {
+            specs.HALF ≤ specs.word self → specs.word other < specs.HALF
+            → specs.word result ≡ (specs.M - (specs.M - specs.word self) / specs.word other) % specs.M
+        }
+        ensures both_negative {
+            specs.HALF ≤ specs.word self → specs.HALF ≤ specs.word other
+            → specs.word result ≡ (specs.M - specs.word self) / (specs.M - specs.word other)
+        }
+    {
         if other.is_zero() {
             return U256::ZERO;
         }
         let quotient = self.abs().div(other.abs());
-        if self.is_negative() != other.is_negative() { quotient.neg() } else { quotient }
+        if self.is_negative() != other.is_negative() {
+            return quotient.neg();
+        }
+        quotient
     }
 
     /// SMOD: the remainder with the sign of `self`. Zero when `other` is zero.
-    pub fn smod(self, other: U256) -> U256 {
+    pub fn smod(self, other: U256) -> U256
+        ensures by_zero { specs.word other ≡ 0 → specs.word result ≡ 0 }
+        ensures both_positive {
+            specs.word self < specs.HALF → 0 < specs.word other → specs.word other < specs.HALF
+            → specs.word result ≡ specs.word self % specs.word other
+        }
+        ensures negative_divisor {
+            specs.word self < specs.HALF → specs.HALF ≤ specs.word other
+            → specs.word result ≡ specs.word self % (specs.M - specs.word other)
+        }
+        ensures negative_dividend {
+            specs.HALF ≤ specs.word self → 0 < specs.word other → specs.word other < specs.HALF
+            → specs.word result ≡ (specs.M - (specs.M - specs.word self) % specs.word other) % specs.M
+        }
+        ensures both_negative {
+            specs.HALF ≤ specs.word self → specs.HALF ≤ specs.word other
+            → specs.word result ≡ (specs.M - (specs.M - specs.word self) % (specs.M - specs.word other)) % specs.M
+        }
+    {
         if other.is_zero() {
             return U256::ZERO;
         }
         let remainder = self.abs().rem(other.abs());
-        if self.is_negative() { remainder.neg() } else { remainder }
+        if self.is_negative() {
+            return remainder.neg();
+        }
+        remainder
     }
 
-    /// SLT
-    pub fn slt(self, other: U256) -> bool {
+    /// SLT. Adding 2^255 modulo 2^256 turns the signed order into the unsigned one.
+    pub fn slt(self, other: U256) -> bool
+        ensures when_true {
+            result ≡ true → (specs.word self + specs.HALF) % specs.M < (specs.word other + specs.HALF) % specs.M
+        }
+        ensures when_false {
+            result ≡ false → (specs.word other + specs.HALF) % specs.M ≤ (specs.word self + specs.HALF) % specs.M
+        }
+    {
         let negative = self.is_negative();
-        if negative != other.is_negative() { negative } else { self.lt(other) }
+        if negative != other.is_negative() {
+            return negative;
+        }
+        self.lt(other)
     }
 
     /// SGT
     #[inline]
-    pub fn sgt(self, other: U256) -> bool {
+    pub fn sgt(self, other: U256) -> bool
+        ensures when_true {
+            result ≡ true → (specs.word other + specs.HALF) % specs.M < (specs.word self + specs.HALF) % specs.M
+        }
+        ensures when_false {
+            result ≡ false → (specs.word self + specs.HALF) % specs.M ≤ (specs.word other + specs.HALF) % specs.M
+        }
+    {
         other.slt(self)
     }
 
     /// The signed value divided by `2^amount`, rounded toward minus infinity.
     /// For a negative value that is `!(!value >> amount)`.
-    pub fn sar_bits(self, amount: u32) -> U256 {
-        if self.is_negative() { self.not().shr_bits(amount).not() } else { self.shr_bits(amount) }
+    pub fn sar_bits(self, amount: u32) -> U256
+        ensures positive { specs.word self < specs.HALF → specs.word result ≡ specs.word self / 2 ^ amount }
+        ensures negative {
+            specs.HALF ≤ specs.word self
+            → specs.word result ≡ specs.M - 1 - (specs.M - 1 - specs.word self) / 2 ^ amount
+        }
+    {
+        if self.is_negative() {
+            return self.not().shr_bits(amount).not();
+        }
+        self.shr_bits(amount)
     }
 
     /// SAR: `value / 2^shift`, rounded toward minus infinity.
-    pub fn sar(shift: U256, value: U256) -> U256 {
-        if shift.fits_u64() && shift.w0 < 256 { value.sar_bits(shift.w0 as u32) } else { value.sar_bits(256) }
+    pub fn sar(shift: U256, value: U256) -> U256
+        ensures positive {
+            specs.word value < specs.HALF → specs.word result ≡ specs.word value / 2 ^ specs.word shift
+        }
+        ensures negative {
+            specs.HALF ≤ specs.word value
+            → specs.word result ≡ specs.M - 1 - (specs.M - 1 - specs.word value) / 2 ^ specs.word shift
+        }
+    {
+        if !shift.fits_u64() {
+            return value.sar_bits(256);
+        }
+        if shift.w0 >= 256 {
+            return value.sar_bits(256);
+        }
+        value.sar_bits(shift.w0 as u32)
     }
 
     /// SIGNEXTEND: extends the sign bit of the low `byte_num + 1` bytes. `value` itself from 31 on.
     /// The low bytes are moved to the top of the word, and brought back by a signed shift.
-    pub fn signextend(byte_num: U256, value: U256) -> U256 {
-        if !(byte_num.fits_u64() && byte_num.w0 < 31) {
+    pub fn signextend(byte_num: U256, value: U256) -> U256
+        ensures whole { 31 ≤ specs.word byte_num → specs.word result ≡ specs.word value }
+        ensures positive {
+            specs.word byte_num < 31
+            → specs.word value % 2 ^ (8 * (specs.word byte_num + 1)) < 2 ^ (8 * (specs.word byte_num + 1) - 1)
+            → specs.word result ≡ specs.word value % 2 ^ (8 * (specs.word byte_num + 1))
+        }
+        ensures negative {
+            specs.word byte_num < 31
+            → 2 ^ (8 * (specs.word byte_num + 1) - 1) ≤ specs.word value % 2 ^ (8 * (specs.word byte_num + 1))
+            → specs.word result
+                ≡ specs.word value % 2 ^ (8 * (specs.word byte_num + 1)) + specs.M - 2 ^ (8 * (specs.word byte_num + 1))
+        }
+    {
+        if !byte_num.fits_u64() {
+            return value;
+        }
+        if byte_num.w0 >= 31 {
             return value;
         }
         let shift = 248 - (byte_num.w0 as u32) * 8;

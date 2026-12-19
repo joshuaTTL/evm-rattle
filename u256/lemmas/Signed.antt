@@ -1,0 +1,173 @@
+-- The signed opcodes, SIGNEXTEND and the bit length.
+from Prim.Native.Nat use log2, suc, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from native.Bits use log2_self-le, lt-log2_self, mul-two-pow-lt-two-pow, two-pow-pos
+from native.Nat use pow-add, pow-zero
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+from Rattle.u256.specs.Words use W, M, HALF, value
+from Rattle.u256.specs.Lemmas.Products use mod_of_sum
+from Rattle.u256.specs.Lemmas.Quotients use div_unique
+from Rattle.u256.specs.Lemmas.Shifts use shr_far
+
+-- The low k bits and the s bits above them fill a word.
+pub parts_of_word : (k s : ℕ) → k + s ≡ 256 → 2 ^ k * 2 ^ s ≡ M
+parts_of_word k s whole = grind (pow-add 2 k s)
+
+-- The sign bit of the low k bits, moved up by s, is the sign bit of the word.
+pub parts_of_half : (k s : ℕ) → 0 < k → k + s ≡ 256 → 2 ^ (k - 1) * 2 ^ s ≡ HALF
+parts_of_half k s pos whole = let below : (k - 1) + s ≡ 255 = omega in grind (pow-add 2 (k - 1) s)
+
+-- A shift to the left by s keeps the low k bits, at the top of the word.
+pub shl_keeps_low : (v k s : ℕ) → k + s ≡ 256 → (v * 2 ^ s) % M ≡ (v % 2 ^ k) * 2 ^ s
+shl_keeps_low v k s whole =
+  let parts : 2 ^ k * 2 ^ s ≡ M = parts_of_word k s whole in
+  let split : v ≡ (v / 2 ^ k) * 2 ^ k + v % 2 ^ k = grind in
+  let below : v % 2 ^ k < 2 ^ k = grind (two-pow-pos k) in
+  let fits : k + s ≤ 256 = omega in
+  let small : (v % 2 ^ k) * 2 ^ s < M = mul-two-pow-lt-two-pow k s 256 (v % 2 ^ k) below fits in
+  let sum : v * 2 ^ s ≡ (v % 2 ^ k) * 2 ^ s + (v / 2 ^ k) * M = grind in
+  mod_of_sum (v * 2 ^ s) ((v % 2 ^ k) * 2 ^ s) (v / 2 ^ k) M small sum
+
+-- The low bits come back from the top.
+pub shr_of_top : (low s : ℕ) → (low * 2 ^ s) / 2 ^ s ≡ low
+shr_of_top low s =
+  let whole : low * 2 ^ s + 0 ≡ low * 2 ^ s = omega in
+  (div_unique (low * 2 ^ s) (2 ^ s) low 0 whole (two-pow-pos s)).0
+
+-- The sign of the word with the low bits at its top is the sign of the low bits.
+pub sign_of_top : (low k s : ℕ) → 0 < k → k + s ≡ 256
+  → (low < 2 ^ (k - 1) → low * 2 ^ s < HALF) × (2 ^ (k - 1) ≤ low → HALF ≤ low * 2 ^ s)
+sign_of_top low k s pos whole =
+  let parts : 2 ^ (k - 1) * 2 ^ s ≡ HALF = parts_of_half k s pos whole in
+  let some : 0 < 2 ^ s = two-pow-pos s in
+  (λ lt. grind, λ le. grind)
+
+-- The complement of a word whose low s bits are zero, shifted down: the complement of the rest.
+pub shr_of_complement : (low d p q : ℕ) → low + d + 1 ≡ p → 0 < q → (p * q - 1 - low * q) / q ≡ d
+shr_of_complement low d p q whole pos =
+  let sum : d * q + (q - 1) ≡ p * q - 1 - low * q = grind in
+  let room : q - 1 < q = omega in
+  (div_unique (p * q - 1 - low * q) q d (q - 1) sum room).0
+
+-- A signed shift to the right of negative low bits at the top: ones come in above them.
+pub extend_negative : (low k s : ℕ) → k + s ≡ 256 → low < 2 ^ k
+  → M - 1 - (M - 1 - low * 2 ^ s) / 2 ^ s ≡ low + M - 2 ^ k
+extend_negative low k s whole below =
+  let parts : 2 ^ k * 2 ^ s ≡ M = parts_of_word k s whole in
+  let some : 0 < 2 ^ s = two-pow-pos s in
+  let d = 2 ^ k - 1 - low in
+  let sum : low + d + 1 ≡ 2 ^ k = omega in
+  let down : (2 ^ k * 2 ^ s - 1 - low * 2 ^ s) / 2 ^ s ≡ d = shr_of_complement low d (2 ^ k) (2 ^ s) sum some in
+  let most : 2 ^ k ≤ M = grind in
+  grind
+
+-- The bit length of a number whose top limb x is not zero, above j lower bits: the limb has
+-- c leading zeros.
+pub length_of : (low x j c n : ℕ) → low < 2 ^ j → 0 < x → log2 x + 1 + c ≡ 64 → n + c ≡ j + 64
+  → (low + 2 ^ j * x < 2 ^ n) × (2 ^ (n - 1) ≤ low + 2 ^ j * x)
+length_of low x j c n small pos count is_n =
+  let b = log2 x in
+  let least : 2 ^ b ≤ x = log2_self-le x pos in
+  let most : x < 2 ^ suc b = lt-log2_self x in
+  let whole : n ≡ j + suc b = omega in
+  let before : n - 1 ≡ j + b = omega in
+  let upper : 2 ^ (j + suc b) ≡ 2 ^ j * 2 ^ suc b = pow-add 2 j (suc b) in
+  let lower : 2 ^ (j + b) ≡ 2 ^ j * 2 ^ b = pow-add 2 j b in
+  let some : 0 < 2 ^ j = two-pow-pos j in
+  let first : low + 2 ^ j * x < 2 ^ j * 2 ^ suc b = grind in
+  let second : 2 ^ j * 2 ^ b ≤ low + 2 ^ j * x = grind in
+  (grind, grind)
+
+-- The same for a number v that is given as its top limb x above j lower bits.
+pub length_limb : (low x j c top v : ℕ) → low < 2 ^ j → 0 < x → log2 x + 1 + c ≡ 64 → top ≡ j + 64
+  → v ≡ low + 2 ^ j * x → (v < 2 ^ (top - c)) × (2 ^ (top - c - 1) ≤ v)
+length_limb low x j c top v small pos count is_top same =
+  let is_n : (top - c) + c ≡ j + 64 = omega in
+  let both = length_of low x j c (top - c) small pos count is_n in
+  (grind, grind)
+
+-- The bit length of one limb, which may be zero.
+pub length_low : (x c : ℕ) → (x ≡ 0 → c ≡ 64) → (0 < x → log2 x + 1 + c ≡ 64)
+  → (x < 2 ^ (64 - c)) × (0 < 64 - c → 2 ^ (64 - c - 1) ≤ x)
+length_low x c of_zero above_one =
+  let cases : (x ≡ 0) ⊎ (0 < x) = omega in
+  elim cases [
+    inl none ↦
+      let full : c ≡ 64 = of_zero none in
+      let empty : 64 - c ≡ 0 = omega in
+      let one : 2 ^ 0 ≡ 1 = pow-zero 2 in
+      (grind, λ some. omega)
+  | inr some ↦
+      let room : 0 < 2 ^ 0 = two-pow-pos 0 in
+      let one : 2 ^ 0 ≡ 1 = pow-zero 2 in
+      let same : x ≡ 0 + 2 ^ 0 * x = grind in
+      let both = length_limb 0 x 0 c 64 x room some (above_one some) refl same in
+      (both.0, λ any. both.1)
+  ]
+
+-- A signed shift by 256 bits is a signed shift by any larger amount.
+pub sar_far : (x k r : ℕ) → x < M → 256 ≤ k → r ≡ x / 2 ^ 256 → r ≡ x / 2 ^ k
+sar_far x k r lt far eq =
+  let whole : 256 ≤ 256 = omega in
+  grind (shr_far x 256 lt whole, shr_far x k lt far)
+
+pub sar_far_negative : (x k r : ℕ) → x < M → 256 ≤ k
+  → r ≡ M - 1 - (M - 1 - x) / 2 ^ 256 → r ≡ M - 1 - (M - 1 - x) / 2 ^ k
+sar_far_negative x k r lt far eq =
+  let whole : 256 ≤ 256 = omega in
+  let under : M - 1 - x < M = omega in
+  grind (shr_far (M - 1 - x) 256 under whole, shr_far (M - 1 - x) k under far)
+
+-- SIGNEXTEND: the low k bits of v are moved up by s into t, and r is the signed shift of t back
+-- down. Then r is the low bits, with ones above them when their top bit is set.
+pub extend_sign : (v k s t r : ℕ) → 0 < k → k + s ≡ 256 → t ≡ (v * 2 ^ s) % M
+  → (t < HALF → r ≡ t / 2 ^ s) → (HALF ≤ t → r ≡ M - 1 - (M - 1 - t) / 2 ^ s)
+  → (v % 2 ^ k < 2 ^ (k - 1) → r ≡ v % 2 ^ k) × (2 ^ (k - 1) ≤ v % 2 ^ k → r ≡ v % 2 ^ k + M - 2 ^ k)
+extend_sign v k s t r pos whole moved positive negative =
+  let low = v % 2 ^ k in
+  let top : t ≡ low * 2 ^ s = moved ∙ shl_keeps_low v k s whole in
+  let below : low < 2 ^ k = grind (two-pow-pos k) in
+  let sign = sign_of_top low k s pos whole in
+  let back : (low * 2 ^ s) / 2 ^ s ≡ low = shr_of_top low s in
+  let ones : M - 1 - (M - 1 - low * 2 ^ s) / 2 ^ s ≡ low + M - 2 ^ k = extend_negative low k s whole below in
+  ( λ lt. let small : low * 2 ^ s < HALF = sign.0 lt in grind
+  , λ ge. let large : HALF ≤ low * 2 ^ s = sign.1 ge in grind )
+
+-- The bit length of a word, by its highest limb that is not zero: c counts the leading zeros
+-- of that limb.
+pub length_w3 : (a0 a1 a2 a3 c : ℕ) → a0 < W → a1 < W → a2 < W → ¬ (a3 ≡ 0)
+  → (0 < a3 → log2 a3 + 1 + c ≡ 64)
+  → (value a0 a1 a2 a3 < 2 ^ (256 - c)) × (2 ^ (256 - c - 1) ≤ value a0 a1 a2 a3)
+length_w3 a0 a1 a2 a3 c l0 l1 l2 not_zero above_one =
+  let some : 0 < a3 = omega in
+  let low = a0 + W * a1 + W * W * a2 in
+  let small : low < 2 ^ 192 = omega in
+  let same : value a0 a1 a2 a3 ≡ low + 2 ^ 192 * a3 = omega in
+  length_limb low a3 192 c 256 (value a0 a1 a2 a3) small some (above_one some) refl same
+
+pub length_w2 : (a0 a1 a2 a3 c : ℕ) → a0 < W → a1 < W → a3 ≡ 0 → ¬ (a2 ≡ 0)
+  → (0 < a2 → log2 a2 + 1 + c ≡ 64)
+  → (value a0 a1 a2 a3 < 2 ^ (192 - c)) × (2 ^ (192 - c - 1) ≤ value a0 a1 a2 a3)
+length_w2 a0 a1 a2 a3 c l0 l1 z3 not_zero above_one =
+  let some : 0 < a2 = omega in
+  let low = a0 + W * a1 in
+  let small : low < 2 ^ 128 = omega in
+  let same : value a0 a1 a2 a3 ≡ low + 2 ^ 128 * a2 = omega in
+  length_limb low a2 128 c 192 (value a0 a1 a2 a3) small some (above_one some) refl same
+
+pub length_w1 : (a0 a1 a2 a3 c : ℕ) → a0 < W → a3 ≡ 0 → a2 ≡ 0 → ¬ (a1 ≡ 0)
+  → (0 < a1 → log2 a1 + 1 + c ≡ 64)
+  → (value a0 a1 a2 a3 < 2 ^ (128 - c)) × (2 ^ (128 - c - 1) ≤ value a0 a1 a2 a3)
+length_w1 a0 a1 a2 a3 c l0 z3 z2 not_zero above_one =
+  let some : 0 < a1 = omega in
+  let small : a0 < 2 ^ 64 = omega in
+  let same : value a0 a1 a2 a3 ≡ a0 + 2 ^ 64 * a1 = omega in
+  length_limb a0 a1 64 c 128 (value a0 a1 a2 a3) small some (above_one some) refl same
+
+pub length_w0 : (a0 a1 a2 a3 c : ℕ) → a3 ≡ 0 → a2 ≡ 0 → a1 ≡ 0
+  → (a0 ≡ 0 → c ≡ 64) → (0 < a0 → log2 a0 + 1 + c ≡ 64)
+  → (value a0 a1 a2 a3 < 2 ^ (64 - c)) × (0 < 64 - c → 2 ^ (64 - c - 1) ≤ value a0 a1 a2 a3)
+length_w0 a0 a1 a2 a3 c z3 z2 z1 of_zero above_one =
+  let same : value a0 a1 a2 a3 ≡ a0 = omega in
+  let both = length_low a0 c of_zero above_one in
+  (grind, λ some. grind (both.1 some))

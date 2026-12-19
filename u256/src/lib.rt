@@ -176,16 +176,38 @@ impl U256 {
 
     /// The sum, or `None` when it does not fit.
     #[inline]
-    pub fn checked_add(self, other: U256) -> Option<U256> {
+    pub fn checked_add(self, other: U256) -> Option<U256>
+        ensures sum {
+            elim result [
+                Some it ↦ (specs.word self + specs.word other < specs.M)
+                    × (specs.word it ≡ specs.word self + specs.word other)
+              | None ↦ specs.M ≤ specs.word self + specs.word other
+            ]
+        }
+    {
         let (sum, carry) = self.overflowing_add(other);
-        if carry { None } else { Some(sum) }
+        if carry {
+            return None;
+        }
+        Some(sum)
     }
 
     /// The difference, or `None` when `other` is larger.
     #[inline]
-    pub fn checked_sub(self, other: U256) -> Option<U256> {
+    pub fn checked_sub(self, other: U256) -> Option<U256>
+        ensures difference {
+            elim result [
+                Some it ↦ (specs.word other ≤ specs.word self)
+                    × (specs.word it ≡ specs.word self - specs.word other)
+              | None ↦ specs.word self < specs.word other
+            ]
+        }
+    {
         let (difference, borrow) = self.overflowing_sub(other);
-        if borrow { None } else { Some(difference) }
+        if borrow {
+            return None;
+        }
+        Some(difference)
     }
 
     /// MUL: the product modulo 2^256.
@@ -209,8 +231,19 @@ impl U256 {
     }
 
     /// The product, or `None` when it does not fit.
-    pub fn checked_mul(self, other: U256) -> Option<U256> {
+    pub fn checked_mul(self, other: U256) -> Option<U256>
+        ensures product {
+            elim result [
+                Some it ↦ (specs.word self * specs.word other < specs.M)
+                    × (specs.word it ≡ specs.word self * specs.word other)
+              | None ↦ specs.M ≤ specs.word self * specs.word other
+            ]
+        }
+    {
         let product = self.mul_wide(other);
-        if product.hi.is_zero() { Some(product.lo) } else { None }
+        if product.hi.is_zero() {
+            return Some(product.lo);
+        }
+        None
     }
 }

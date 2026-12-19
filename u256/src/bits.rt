@@ -48,20 +48,27 @@ impl U256 {
     /// How many bits the value needs: 0 for zero, 256 for a value with the top bit set.
     pub fn bit_length(self) -> u32
         ensures { result ≤ 256 }
+        ensures above { specs.word self < 2 ^ result }
+        ensures reached { 0 < result → 2 ^ (result - 1) ≤ specs.word self }
     {
         if self.w3 != 0 {
-            256 - self.w3.leading_zeros()
-        } else if self.w2 != 0 {
-            192 - self.w2.leading_zeros()
-        } else if self.w1 != 0 {
-            128 - self.w1.leading_zeros()
-        } else {
-            64 - self.w0.leading_zeros()
+            return 256 - self.w3.leading_zeros();
         }
+        if self.w2 != 0 {
+            return 192 - self.w2.leading_zeros();
+        }
+        if self.w1 != 0 {
+            return 128 - self.w1.leading_zeros();
+        }
+        64 - self.w0.leading_zeros()
     }
 
     /// CLZ: the number of leading zero bits, 256 for zero.
-    pub fn clz(self) -> U256 {
+    pub fn clz(self) -> U256
+        ensures at_most { specs.word result ≤ 256 }
+        ensures above { specs.word self < 2 ^ (256 - specs.word result) }
+        ensures reached { specs.word result < 256 → 2 ^ (255 - specs.word result) ≤ specs.word self }
+    {
         U256::from_u64((256 - self.bit_length()) as u64)
     }
 

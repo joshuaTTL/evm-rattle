@@ -4,3 +4,4 @@ pub mod Quotients
 pub mod Shifts
 pub mod Powers
 pub mod Bitwise
+pub mod Signed
