@@ -1,0 +1,47 @@
+{
+ "default": true,
+ "description": "Tight loop of EXP with a full 32-byte exponent (1610 gas each): b <- b ** e, e <- b | 2^255, 4 times per iteration.",
+ "details": {
+  "bodies_per_iteration": 4,
+  "body_instruction_counts": {
+   "DUP": 2,
+   "EXP": 1,
+   "OR": 1,
+   "SWAP": 1
+  },
+  "code_sha256": "b3c55dd7ac068033d848a09c778cbb42b1add707613f58dfc11ff9bfeda9342a",
+  "code_size": 141,
+  "constants": {
+   "H": "0x8000000000000000000000000000000000000000000000000000000000000000",
+   "b0": "0xcb96a412d91fbb7ee96d0474b6079507292b97d598e0156b397dfa97ab6a32dd",
+   "e0": "0x90c3d0761d9dd2f447a75abd6f7cfd6a51db2d7934a07222f9a440e6ae4c410d"
+  },
+  "iterations": 1530,
+  "kind": "hand-assembled loop (bench/workloads/evmasm.py)",
+  "loop_body": [
+   "        SWAP1       ; i H e b",
+   "        EXP         ; i H b'             b' = b ** e mod 2^256   (b odd, so b' is odd)",
+   "        DUP1        ; i H b' b'",
+   "        DUP3        ; i H b' b' H",
+   "        OR          ; i H b' e'          e' = b' | 2^255         (a 32-byte exponent)"
+  ],
+  "loop_overhead": "JUMPDEST SWAP3 PUSH1 1 SWAP1 SUB SWAP3 DUP4 PUSH loop JUMPI",
+  "python_model": "output equals the Python model of the loop",
+  "returns": "b",
+  "stack_at_loop_head": "i H b e (H = 2^255 constant; b odd 256-bit; e 256-bit with the top bit set)"
+ },
+ "expected": {
+  "gas_used": 9996627,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x366412e1f35eb6fe404f7d983cf50a6975b10b05ac8d3e2a24aa816a57884d1d",
+  "output_sha256": "9448d2fe4712be6b91ba337e7e7e4f51a1d82540f7b1baa2ebe789d3555993f7",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "loop_exp.job",
+ "job_sha256": "248e461f2ff6fecb3a0d0246991ef223363b4f12118875d7d12411866e16e080",
+ "name": "loop_exp",
+ "suite": "main"
+}

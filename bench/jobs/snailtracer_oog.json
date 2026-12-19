@@ -1,0 +1,24 @@
+{
+ "default": false,
+ "description": "Exactly the bytecode and calldata of `revme bench snailtracer` (Benchmark(), 0x30627b7c, empty storage) in a valid Osaka transaction: gas limit 16,777,216. Benchmark() needs about 161 million gas, so this executes its first 16.8 million gas and halts out of gas. Not in the default suite.",
+ "details": {
+  "calldata": "0x30627b7c",
+  "code_sha256": "9c803de85a5a9bbdf21b89690726464f034657a96548d083cb889e75793ee611",
+  "code_size": 17730,
+  "kind": "snailtracer bytecode from revm v120 (bins/revme/src/cmd/bench/snailtracer.hex)"
+ },
+ "expected": {
+  "gas_used": 16777216,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x",
+  "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "output_size": 0,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 2
+ },
+ "gas_limit": 16777216,
+ "job_file": "snailtracer_oog.job",
+ "job_sha256": "366f17be6badcadec03de27b30d6e066ab4e9d1b192dd67b33d1629a2b730b19",
+ "name": "snailtracer_oog",
+ "suite": "main"
+}

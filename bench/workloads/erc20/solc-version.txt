@@ -1,0 +1,4 @@
+solc, the solidity compiler commandline interface
+Version: 0.8.39+commit.ce47f2c8.Linux.g++
+options: --optimize --optimize-runs 200 --evm-version osaka --no-cbor-metadata
+solc sha256: b8b0642d46838575d3177628b685564b52f51f2aee546cb4dce781951d23c666

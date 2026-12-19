@@ -1,0 +1,26 @@
+{
+ "default": true,
+ "description": "Held-out: sha1_shifts of ipsilon/evm-benchmarks (benchmarks/main/sha1_shifts.json), input '5311' (transaction.data[1]).",
+ "details": {
+  "calldata_size": 5379,
+  "code_sha256": "8265fda393709a1d5be88771b900b4cd6d53c34b472f6325b4128d5c737f17bd",
+  "code_size": 1266,
+  "fixture": "benchmarks/main/sha1_shifts.json",
+  "input_label": "5311",
+  "kind": "ipsilon/evm-benchmarks, commit d8b88f4046a87d6b902378cef752591f95427b43"
+ },
+ "expected": {
+  "gas_used": 2941073,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x86c9614de84df44ba01bfd1dd68e869dc730af09000000000000000000000000",
+  "output_sha256": "b7d317dd1a5e7547f96a46521110b141a5e559125d352f2379b6ae0c556c128e",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "sha1_shifts.job",
+ "job_sha256": "ad9ca507a9092d640244897037a0db0e06179da961338f512a61a897e9de901f",
+ "name": "sha1_shifts",
+ "suite": "heldout"
+}

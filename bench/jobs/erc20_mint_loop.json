@@ -1,0 +1,26 @@
+{
+ "default": true,
+ "description": "One mintLoop(3000) on BenchToken: 3000 mints, mint i gives i + 1 units to address(0x1000 + i % 64). The 64 recipients start with a zero balance, so the first 64 mints write a fresh storage slot and the other 2936 update a warm one. 3000 Transfer events; returns the new total supply.",
+ "details": {
+  "calldata": "0x318939af0000000000000000000000000000000000000000000000000000000000000bb8",
+  "code_sha256": "066714f4752deae2f982407e368ddd83819398d0120cdf2c7965affd591ef9fd",
+  "code_size": 1699,
+  "kind": "Solidity (solc 0.8.39, optimizer 200 runs, evm version osaka)",
+  "mints": 3000,
+  "source": "bench/workloads/erc20/BenchToken.sol"
+ },
+ "expected": {
+  "gas_used": 9819038,
+  "logs_hash": "9297d1c6ac5ebc8451dd9eaf6407f2c1dfaabd6c5e722afcc265175eecdc55d3",
+  "output": "0x00000000000000000000000000000000000000000000d3c21bcecceda144affc",
+  "output_sha256": "9ad1c5fb22ded592664d419210c4ef9772a09014a4492f8828cc4bda6bee3519",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "erc20_mint_loop.job",
+ "job_sha256": "f5b30b3127ff9d383effe3c952a43dd7ce1e7c54ec06822ec1bd10855634b5bc",
+ "name": "erc20_mint_loop",
+ "suite": "main"
+}

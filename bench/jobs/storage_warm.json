@@ -1,0 +1,51 @@
+{
+ "default": true,
+ "description": "Loop of warm SLOAD and SSTORE over 4 slots that hold non-zero 256-bit values in the pre-state: storage[s] <- storage[s] + storage[(s+1) % 4] for s = 0..3, i.e. 8 SLOAD and 4 SSTORE per iteration. After the first iteration (cold SLOAD 2100, first SSTORE 2900) every SLOAD costs 100 and every SSTORE 100 (warm, dirty slot).",
+ "details": {
+  "bodies_per_iteration": 4,
+  "body_instruction_counts": {
+   "ADD": 1,
+   "PUSH": 3,
+   "SLOAD": 2,
+   "SSTORE": 1
+  },
+  "code_sha256": "63d83c0f8abc3c3b0124140c59534f8e82d25ed37548786d1be7154cae80adb7",
+  "code_size": 61,
+  "constants": {
+   "slot0": "0x48be7b0b2f19591c425cedace2eb6209c60e4a32c7e373b4298d541fc377fd83",
+   "slot1": "0xfa5b8ee77b180e3d792f016be65cffc73d12add81b5977054d15a54e52b0691b",
+   "slot2": "0x38da4259ff273b7aeabaa208cb1589b83fb0d22e9bab305f644cb10dbccebf3b",
+   "slot3": "0xf9db9890d05b506cf550bcf5f683e0412b67770ca3d576d69d4aae42b7a85927"
+  },
+  "iterations": 7820,
+  "kind": "hand-assembled loop (bench/workloads/evmasm.py)",
+  "loop_body": [
+   "        PUSH1 0 SLOAD PUSH1 1 SLOAD ADD   ; storage[0] + storage[1]",
+   "        PUSH1 0 SSTORE                     ; storage[0] = that sum",
+   "        PUSH1 1 SLOAD PUSH1 2 SLOAD ADD   ; storage[1] + storage[2]",
+   "        PUSH1 1 SSTORE                     ; storage[1] = that sum",
+   "        PUSH1 2 SLOAD PUSH1 3 SLOAD ADD   ; storage[2] + storage[3]",
+   "        PUSH1 2 SSTORE                     ; storage[2] = that sum",
+   "        PUSH1 3 SLOAD PUSH1 0 SLOAD ADD   ; storage[3] + storage[0]",
+   "        PUSH1 3 SSTORE                     ; storage[3] = that sum"
+  ],
+  "loop_overhead": "JUMPDEST PUSH1 1 SWAP1 SUB DUP1 PUSH loop JUMPI",
+  "python_model": "output equals the Python model of the loop",
+  "returns": "storage[0]",
+  "stack_at_loop_head": "i"
+ },
+ "expected": {
+  "gas_used": 10002998,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x0b3aefa65eaac9aae4d8b99e483e38c5d76a5e9cf15bdec6d3effa5407d14dda",
+  "output_sha256": "ac9bbc1af290356f6f8610bbab7efcf0cff5e8dead21e6357a90ba028f365306",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "storage_warm.job",
+ "job_sha256": "b2fc14927e2e2934cf2f66fe3733e5ef234a6282bc8ef81eadad8fc4bcba4d8a",
+ "name": "storage_warm",
+ "suite": "main"
+}

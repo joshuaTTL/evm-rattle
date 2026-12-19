@@ -1,0 +1,51 @@
+{
+ "default": true,
+ "description": "Tight loop of 256-bit ADD / MUL / SUB on full-width values: (a, b) <- (a*b + K, a - (a*b + K)), 8 times per iteration.",
+ "details": {
+  "bodies_per_iteration": 8,
+  "body_instruction_counts": {
+   "ADD": 1,
+   "DUP": 3,
+   "MUL": 1,
+   "SUB": 1,
+   "SWAP": 2
+  },
+  "code_sha256": "d20eba1853a16b8e062215d47f420baeb3ab965cc6b841e5ed2e6f2cb330ce18",
+  "code_size": 184,
+  "constants": {
+   "K": "0xfa34da4d1afecaace75cf3331f6b7bfa17df9f2af5168cc7692eba8cd11ced1d",
+   "a0": "0xa2e5cd4b5bc382288f7abda585636fa515d18374cf203eec98ea6df1cc722456",
+   "b0": "0xfa9c763be5c782175f26b1c73f8b0745a17822400311fcfb614952580390381"
+  },
+  "iterations": 41570,
+  "kind": "hand-assembled loop (bench/workloads/evmasm.py)",
+  "loop_body": [
+   "        DUP2        ; i K a b a",
+   "        MUL         ; i K a (a*b)",
+   "        DUP3        ; i K a (a*b) K",
+   "        ADD         ; i K a b'            b' = a*b + K",
+   "        SWAP1       ; i K b' a",
+   "        DUP2        ; i K b' a b'",
+   "        SWAP1       ; i K b' b' a",
+   "        SUB         ; i K b' (a - b')     new (a, b) = (b', a - b')"
+  ],
+  "loop_overhead": "JUMPDEST SWAP3 PUSH1 1 SWAP1 SUB SWAP3 DUP4 PUSH loop JUMPI",
+  "python_model": "output equals the Python model of the loop",
+  "returns": "b",
+  "stack_at_loop_head": "i K a b (K odd 256-bit constant; a, b 256-bit, change every body)"
+ },
+ "expected": {
+  "gas_used": 9997825,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x9c7d6ac5e4cd67b1f60c675bde2eb6184b3a00048382b71a033a23c099ea93d5",
+  "output_sha256": "86560a9ca260fbcb8b4eab25eb1080b2ff41baeae79aadfcf2f85c9e54587ec4",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "loop_arith.job",
+ "job_sha256": "fb11b274c995f53fa5d241db067e9c2fdc3d4f865100ba674f649fc936d4a5ab",
+ "name": "loop_arith",
+ "suite": "main"
+}

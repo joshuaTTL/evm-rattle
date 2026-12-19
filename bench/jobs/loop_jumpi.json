@@ -1,0 +1,52 @@
+{
+ "default": true,
+ "description": "Tight loop of JUMPI with PUSH / DUP / SWAP: per body one always-taken JUMPI, one never-taken JUMPI and one data-dependent JUMPI (bit j of x) that skips a SWAP1; then x <- x + 1. 8 bodies (j = 0..7) per iteration, 3 JUMPI each.",
+ "details": {
+  "bodies_per_iteration": 8,
+  "body_instruction_counts": {
+   "ADD": 1,
+   "AND": 1,
+   "DUP": 2,
+   "JUMPDEST": 3,
+   "JUMPI": 3,
+   "PUSH": 6,
+   "SWAP": "0 or 1"
+  },
+  "code_sha256": "42b82619a5583158d6147b91f90def409647af2bdb4b26cf6a6a6da00fc238df",
+  "code_size": 288,
+  "constants": {
+   "x0": "0x60c576c47b851cb08aa966323ef47cf719900087bfdf3d30c5916797978e5791",
+   "y0": "0x9b802c0d6bffc8063496fd774f2011d1bf079d21f3e474eb47e29ad3965b3ab3"
+  },
+  "iterations": 18480,
+  "kind": "hand-assembled loop (bench/workloads/evmasm.py)",
+  "loop_body": [
+   "        DUP1 PUSH @a1 JUMPI             ; taken (x is never 0)",
+   "    a1:",
+   "        PUSH0 PUSH @b1 JUMPI            ; never taken",
+   "    b1:",
+   "        DUP1 PUSH1 2 AND PUSH @c1 JUMPI   ; taken when bit 1 of x is set",
+   "        SWAP1                             ; otherwise exchange x and y",
+   "    c1:",
+   "        PUSH1 1 ADD                       ; x = x + 1"
+  ],
+  "loop_overhead": "JUMPDEST SWAP2 PUSH1 1 SWAP1 SUB SWAP2 DUP3 PUSH loop JUMPI",
+  "python_model": "output equals the Python model of the loop",
+  "returns": "x + y",
+  "stack_at_loop_head": "i y x"
+ },
+ "expected": {
+  "gas_used": 10001947,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0xfc45a2d1e784e4b6bf4063a98e148ec8d8979da9b3c3b21c0d74026b2debd3c4",
+  "output_sha256": "c31680f150b1aa736f208588d147570638fc047710d6f8d144a658d6944ae82d",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "loop_jumpi.job",
+ "job_sha256": "ae519e813fa4859d4146f95e05aa88b1f0b18b1e51390e21f3bda0779527c2c7",
+ "name": "loop_jumpi",
+ "suite": "main"
+}

@@ -1,0 +1,27 @@
+{
+ "default": true,
+ "description": "Snailtracer under the Osaka gas cap: the bytecode of `revme bench snailtracer`, calldata TracePixel(600, 600, 8) -- the third of the four pixels that Benchmark() traces, with the same 8 samples -- starting from the scene storage that Benchmark() builds before it traces. NOT revme's workload: Benchmark() itself needs 161088532 gas, far above the 16,777,216 cap, and takes no size argument.",
+ "details": {
+  "calldata": "0x784f1366000000000000000000000000000000000000000000000000000000000000025800000000000000000000000000000000000000000000000000000000000002580000000000000000000000000000000000000000000000000000000000000008",
+  "code_sha256": "9c803de85a5a9bbdf21b89690726464f034657a96548d083cb889e75793ee611",
+  "code_size": 17730,
+  "kind": "snailtracer bytecode from revm v120 (bins/revme/src/cmd/bench/snailtracer.hex)",
+  "revme_benchmark_gas_used": 161088532,
+  "storage_slots": 246,
+  "storage_source": "bench/workloads/snailtracer/scene-storage.json"
+ },
+ "expected": {
+  "gas_used": 16624385,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x55000000000000000000000000000000000000000000000000000000000000005400000000000000000000000000000000000000000000000000000000000000fe00000000000000000000000000000000000000000000000000000000000000",
+  "output_sha256": "6a062765b24991287793d894e77dbce79d21c376cd355e98a9bc71eda57e65c7",
+  "output_size": 96,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "snailtracer_pixel.job",
+ "job_sha256": "b5230abf492fd72ad634db34de9e0b14719b2e3a65e07f4e2745e8e19317fa4c",
+ "name": "snailtracer_pixel",
+ "suite": "main"
+}

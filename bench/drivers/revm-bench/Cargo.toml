@@ -1,0 +1,37 @@
+[package]
+name = "revm-bench"
+description = "Times the execution of an evm-rattle job (docs/FORMAT.md) with revm (Osaka)"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Not part of any workspace: this crate sits outside the revm checkout and
+# depends on it by path (tag v120, ~/work/baselines/revm).
+[workspace]
+
+[dependencies]
+# Same feature set as bench/revm-job, which is revme's set minus the features
+# that only revme's own code uses (serde, tracer, parse, test-types).
+revm = { path = "../../../../baselines/revm/crates/revm", default-features = false, features = [
+    "std",
+    "c-kzg",
+    "blst",
+    "map-foldhash",
+] }
+
+# Off by default, so that the driver has revme's feature set. With it,
+# KECCAK256 uses the assembly implementation (keccak-asm) instead of the
+# portable one: `build.sh 8 --features asm-keccak --target-dir <dir>`.
+[features]
+asm-keccak = ["revm/asm-keccak"]
+
+# revm's own [profile.release] (opt-level 3, panic abort, line tables) with
+# the overrides the baseline revme was built with: lto fat, codegen-units 1.
+# RUSTFLAGS="-C target-cpu=native" is set by build.sh.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"
+strip = false

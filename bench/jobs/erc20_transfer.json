@@ -1,0 +1,25 @@
+{
+ "default": true,
+ "description": "One transfer(to, 1e18) on BenchToken (bench/workloads/erc20). Sender and recipient both hold a non-zero balance before and after, so both balance writes are non-zero to non-zero. Emits one Transfer event; returns true.",
+ "details": {
+  "calldata": "0xa9059cbb00000000000000000000000000000000000000000000000000000000000b0b010000000000000000000000000000000000000000000000000de0b6b3a7640000",
+  "code_sha256": "066714f4752deae2f982407e368ddd83819398d0120cdf2c7965affd591ef9fd",
+  "code_size": 1699,
+  "kind": "Solidity (solc 0.8.39, optimizer 200 runs, evm version osaka)",
+  "source": "bench/workloads/erc20/BenchToken.sol"
+ },
+ "expected": {
+  "gas_used": 34217,
+  "logs_hash": "8ee6614abce5173ec3e33dc974700e894fb1364271d4ad0bbe58533f92fa08ef",
+  "output": "0x0000000000000000000000000000000000000000000000000000000000000001",
+  "output_sha256": "ec4916dd28fc4c10d78e287ca5d9cc51ee1ae73cbfde08c6b37324cbfaac8bc5",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 200000,
+ "job_file": "erc20_transfer.job",
+ "job_sha256": "2aa62404222f3f7c45eb6e3a197a429134c9809a053f56b3866fdd88bb95c734",
+ "name": "erc20_transfer",
+ "suite": "main"
+}

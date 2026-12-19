@@ -1,0 +1,25 @@
+{
+ "default": true,
+ "description": "Held-out: blake2b_shifts of ipsilon/evm-benchmarks (benchmarks/main/blake2b_shifts.json), input '8415nulls' (transaction.data[0]).",
+ "details": {
+  "calldata_size": 8547,
+  "code_sha256": "634d51e6ea35280aa8e02e62d1723258f965e93b574f19908e8949ef196ad2fc",
+  "code_size": 5712,
+  "fixture": "benchmarks/main/blake2b_shifts.json",
+  "input_label": "8415nulls",
+  "kind": "ipsilon/evm-benchmarks, commit d8b88f4046a87d6b902378cef752591f95427b43"
+ },
+ "expected": {
+  "gas_used": 12098401,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output_sha256": "a2644504fa88620ee8049cfb481b92aa811e288e881c78f8e14d813276f53a18",
+  "output_size": 256,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "blake2b_shifts.job",
+ "job_sha256": "4ccc2f5d2ec1003e28c21a8cf106c3faa10143a1d5e8143c91b71a0b01264317",
+ "name": "blake2b_shifts",
+ "suite": "heldout"
+}

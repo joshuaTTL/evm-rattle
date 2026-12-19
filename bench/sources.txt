@@ -97,3 +97,73 @@ Repository   https://github.com/ethereum/execution-specs
 Tag          tests@v21.0.3
 Commit       391d8a05d5cb182542ac7e7330c858b6ee03f990  (2026-11-20)
 Fork used    src/ethereum/forks/osaka
+
+Benchmark tooling (appended by the benchmark-tooling agent; see bench/NOTES-bench.md)
+====================================================================================
+Recorded on the build server on 2026-12-19. Read from the tools and checkouts.
+
+solc (compiles bench/workloads/erc20/BenchToken.sol)
+----------------------------------------------------
+Release      Solidity v0.8.39, static Linux binary from the official GitHub release
+URL          https://github.com/ethereum/solidity/releases/download/v0.8.39/solc-static-linux
+             (the repository redirects to github.com/argotorg/solidity)
+SHA-256      b8b0642d46838575d3177628b685564b52f51f2aee546cb4dce781951d23c666  solc-static-linux
+             (equals the sha256 that https://binaries.soliditylang.org/linux-amd64/list.json
+             lists for solc-linux-amd64-v0.8.39+commit.ce47f2c8)
+Size         15843152 bytes
+Version      0.8.39+commit.ce47f2c8.Linux.g++
+Local path   ~/work/baselines/solc-0.8.39/solc-static-linux
+Options      --optimize --optimize-runs 200 --evm-version osaka --no-cbor-metadata
+             (bench/workloads/erc20/compile.sh; it checks the SHA-256 before compiling)
+Output       bench/workloads/erc20/BenchToken.bin-runtime (1699 bytes of runtime code),
+             committed; the jobs are generated from it without the compiler
+
+evm-benchmarks (held-out workloads, bench/jobs-heldout)
+-------------------------------------------------------
+Repository   https://github.com/ipsilon/evm-benchmarks
+Commit       d8b88f4046a87d6b902378cef752591f95427b43  (2022-11-22), HEAD of the default
+             branch when cloned; the same commit as evmone's test/evm-benchmarks submodule
+Checkout     ~/work/baselines/evm-benchmarks (clean working tree)
+Used         benchmarks/main/sha1_shifts.json, transaction.data[1] (label "5311")
+             benchmarks/main/blake2b_shifts.json, transaction.data[0] (label "8415nulls")
+             Only the contract code and the calldata; the transaction frame is
+             bench/workloads/make_workloads.py's (type 2, gas limit 16,777,216).
+
+snailtracer bytecode (bench/jobs/snailtracer_pixel, snailtracer_oog)
+--------------------------------------------------------------------
+File         ~/work/baselines/revm/bins/revme/src/cmd/bench/snailtracer.hex (revm v120)
+SHA-256      2bd26e153c7c023a45b359f68a5ff7afa7b150d88d2cd1dd06b41a2c7c26210d
+             17,730 bytes of runtime code; byte-identical to the code in
+             evm-benchmarks benchmarks/main/snailtracer.json
+Scene        bench/workloads/snailtracer/scene-storage.json, derived from that code
+             (evmone trace, checked with revm; see NOTES-bench.md)
+
+revm-bench (bench/drivers/revm-bench, the revm timing driver)
+-------------------------------------------------------------
+Depends on   ~/work/baselines/revm/crates/revm by path (tag v120, commit 6b2e655b),
+             default-features off, features std, c-kzg, blst, map-foldhash: the same
+             set as bench/revm-job. Optional cargo feature asm-keccak (off).
+Lock file    bench/drivers/revm-bench/Cargo.lock, started from the revm checkout's:
+             288 packages, all but revm-bench itself at the versions of that lock file
+Build        bench/drivers/revm-bench/build.sh:
+             RUSTFLAGS="-C target-cpu=native" cargo build -j 8 --release
+             [profile.release] opt-level 3, lto "fat", codegen-units 1, panic "abort",
+             debug "line-tables-only", strip false
+Binary       bench/drivers/revm-bench/target/release/revm-bench (not committed)
+             sha256 0f3853111f22177505e58c4b3f0dc45da3b7dec3fe843073609c81dae7420173
+
+evmone-bench (bench/drivers/evmone-bench, the evmone timing driver)
+-------------------------------------------------------------------
+Links        the libraries of the baseline build tree ~/work/baselines/evmone/build
+             (tag v0.26.0, commit ec946179): lib/libevmone.so.0.26.0,
+             lib/libevmone-state.a, lib/evmone_precompiles/libevmone_precompiles.a,
+             deps/src/blst/libblst.a; headers from the checkout and from the Hunter
+             prefix of that build (intx). Nothing of evmone is recompiled.
+Build        bench/drivers/evmone-bench/build.sh (CMake 3.28.3, Ninja); compiler and
+             flags read from the evmone CMakeCache.txt:
+             /usr/bin/c++ (g++ 13.3.0) -O3 -march=native -O3 -DNDEBUG -std=c++20
+             -Wall -Wextra -march=x86-64-v2
+Binary       bench/drivers/evmone-bench/build/evmone-bench (not committed)
+Note         The evmone libraries are effectively compiled for x86-64-v2, not for the
+             native CPU: evmone appends -march=x86-64-v2 after CMAKE_CXX_FLAGS and the
+             last -march wins. Details and measurements in bench/machine.txt.

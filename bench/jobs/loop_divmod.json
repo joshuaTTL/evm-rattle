@@ -1,0 +1,71 @@
+{
+ "default": true,
+ "description": "Tight loop of DIV / MOD / MULMOD with non-trivial operands that change every time: a ~256-bit dividend x and a 150-bit divisor d; q = x / d, r = x % d, x <- (K*x mod M) + r, d <- q + D0; 4 times per iteration.",
+ "details": {
+  "bodies_per_iteration": 4,
+  "body_instruction_counts": {
+   "ADD": 2,
+   "DIV": 1,
+   "DUP": 5,
+   "MOD": 1,
+   "MULMOD": 1,
+   "SWAP": 6
+  },
+  "code_sha256": "9499d02ebd1af4b3381dc20b5dee4282907d57f422543d1ae1812bda4a6dc0a7",
+  "code_size": 229,
+  "constants": {
+   "D0": "0x2e72f13ee05e21a6d3a6d24e337d8826167f81",
+   "K": "0x218e916d17d6ecd75e3a8ae7174419cbc96d60382946de7df515e19119f7a0dd",
+   "M": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff43",
+   "d0": "0x2e72f13ee05e21a6d3a6d24e337d882616afba",
+   "x0": "0x917814776e64f8aca550e2747b83d50476a7bc4ac923afca98079cf6246b430e"
+  },
+  "iterations": 36680,
+  "kind": "hand-assembled loop (bench/workloads/evmasm.py)",
+  "loop_body": [
+   "        DUP1        ; .. x d d",
+   "        DUP3        ; .. x d d x",
+   "        DIV         ; .. x d q           q = x / d",
+   "        SWAP1       ; .. x q d",
+   "        DUP3        ; .. x q d x",
+   "        MOD         ; .. x q r           r = x % d",
+   "        SWAP2       ; .. r q x",
+   "        DUP6        ; .. r q x M",
+   "        SWAP1       ; .. r q M x",
+   "        DUP6        ; .. r q M x K",
+   "        MULMOD      ; .. r q x1          x1 = (K * x) % M",
+   "        SWAP1       ; .. r x1 q",
+   "        DUP4        ; .. r x1 q D0",
+   "        ADD         ; .. r x1 d'         d' = q + D0",
+   "        SWAP2       ; .. d' x1 r",
+   "        ADD         ; .. d' x'           x' = x1 + r",
+   "        SWAP1       ; .. x' d'"
+  ],
+  "loop_overhead": "JUMPDEST SWAP5 PUSH1 1 SWAP1 SUB SWAP5 DUP6 PUSH loop JUMPI",
+  "operand_stats": {
+   "dividend_bits_median": 255,
+   "dividend_bits_min": 238,
+   "divisor_bits_max": 150,
+   "divisor_bits_min": 150,
+   "quotient_bits_median": 106,
+   "quotient_bits_min": 88
+  },
+  "python_model": "output equals the Python model of the loop",
+  "returns": "x XOR d",
+  "stack_at_loop_head": "i M K D0 x d (M = 2^256 - 189, K odd 256-bit, D0 150-bit: constants)"
+ },
+ "expected": {
+  "gas_used": 9997994,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x7904f1d285ba51a08591696af6f9dd69ea28e39bc05e6064ff20fb31f2004631",
+  "output_sha256": "48d8f1785b8de675a07b8efa68927d7145d7cf4541bb158e1d2d4b7cd6e97213",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "loop_divmod.job",
+ "job_sha256": "57983ae658925cff3ab7385578334524760ad0263cb97aa9e260aca103872d4a",
+ "name": "loop_divmod",
+ "suite": "main"
+}

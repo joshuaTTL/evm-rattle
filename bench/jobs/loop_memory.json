@@ -1,0 +1,125 @@
+{
+ "default": true,
+ "description": "Tight loop of MSTORE / MCOPY / MLOAD over a 4096-byte memory: each of the 8 bodies stores v, copies 32..320 bytes (unaligned, two of them overlapping) and loads a word 5 bytes off the copy; v <- loaded word + K.",
+ "details": {
+  "bodies_per_iteration": 8,
+  "body_instruction_counts": {
+   "ADD": 1,
+   "DUP": 1,
+   "MCOPY": 1,
+   "MLOAD": 1,
+   "MSTORE": 1,
+   "PUSH": 5
+  },
+  "code_sha256": "3ecf08427230d364d51359dc5510bd431c5f074675e2586a881f7a611b665ae2",
+  "code_size": 252,
+  "constants": {
+   "K": "0xb302f5ff9e6a429c02cae59e2e21fc1e9eb3b2953d5341ede726a83f730c0961",
+   "v0": "0x18ca10dbfbc9e465c203dc3c70712143b6af47efe29fcbada9cd7d61dc2df95b"
+  },
+  "iterations": 25450,
+  "kind": "hand-assembled loop (bench/workloads/evmasm.py)",
+  "loop_body": [
+   "        PUSH2 64 MSTORE                       ; memory[64..+32] = v",
+   "        PUSH2 32 PUSH2 64 PUSH2 1024 MCOPY      ; memory[1024..+32] = memory[64..+32]",
+   "        PUSH2 1029 MLOAD                        ; w = memory[1029..+32]",
+   "        DUP2 ADD                              ; v' = w + K",
+   "        PUSH2 1100 MSTORE                       ; memory[1100..+32] = v",
+   "        PUSH2 64 PUSH2 1088 PUSH2 2048 MCOPY      ; memory[2048..+64] = memory[1088..+64]",
+   "        PUSH2 2065 MLOAD                        ; w = memory[2065..+32]",
+   "        DUP2 ADD                              ; v' = w + K",
+   "        PUSH2 2100 MSTORE                       ; memory[2100..+32] = v",
+   "        PUSH2 96 PUSH2 2080 PUSH2 2100 MCOPY      ; memory[2100..+96] = memory[2080..+96]",
+   "        PUSH2 2125 MLOAD                        ; w = memory[2125..+32]",
+   "        DUP2 ADD                              ; v' = w + K",
+   "        PUSH2 2200 MSTORE                       ; memory[2200..+32] = v",
+   "        PUSH2 128 PUSH2 2190 PUSH2 2170 MCOPY      ; memory[2170..+128] = memory[2190..+128]",
+   "        PUSH2 2185 MLOAD                        ; w = memory[2185..+32]",
+   "        DUP2 ADD                              ; v' = w + K",
+   "        PUSH2 3000 MSTORE                       ; memory[3000..+32] = v",
+   "        PUSH2 160 PUSH2 2990 PUSH2 300 MCOPY      ; memory[300..+160] = memory[2990..+160]",
+   "        PUSH2 315 MLOAD                        ; w = memory[315..+32]",
+   "        DUP2 ADD                              ; v' = w + K",
+   "        PUSH2 400 MSTORE                       ; memory[400..+32] = v",
+   "        PUSH2 224 PUSH2 333 PUSH2 3333 MCOPY      ; memory[3333..+224] = memory[333..+224]",
+   "        PUSH2 3405 MLOAD                        ; w = memory[3405..+32]",
+   "        DUP2 ADD                              ; v' = w + K",
+   "        PUSH2 3500 MSTORE                       ; memory[3500..+32] = v",
+   "        PUSH2 256 PUSH2 3401 PUSH2 501 MCOPY      ; memory[501..+256] = memory[3401..+256]",
+   "        PUSH2 605 MLOAD                        ; w = memory[605..+32]",
+   "        DUP2 ADD                              ; v' = w + K",
+   "        PUSH2 700 MSTORE                       ; memory[700..+32] = v",
+   "        PUSH2 320 PUSH2 611 PUSH2 1211 MCOPY      ; memory[1211..+320] = memory[611..+320]",
+   "        PUSH2 1305 MLOAD                        ; w = memory[1305..+32]",
+   "        DUP2 ADD                              ; v' = w + K"
+  ],
+  "loop_overhead": "JUMPDEST SWAP2 PUSH1 1 SWAP1 SUB SWAP2 DUP3 PUSH loop JUMPI",
+  "mcopy_table_a_src_dst_len": [
+   [
+    64,
+    64,
+    1024,
+    32
+   ],
+   [
+    1100,
+    1088,
+    2048,
+    64
+   ],
+   [
+    2100,
+    2080,
+    2100,
+    96
+   ],
+   [
+    2200,
+    2190,
+    2170,
+    128
+   ],
+   [
+    3000,
+    2990,
+    300,
+    160
+   ],
+   [
+    400,
+    333,
+    3333,
+    224
+   ],
+   [
+    3500,
+    3401,
+    501,
+    256
+   ],
+   [
+    700,
+    611,
+    1211,
+    320
+   ]
+  ],
+  "python_model": "output equals the Python model of the loop",
+  "returns": "v",
+  "stack_at_loop_head": "i K v (K odd 256-bit constant); memory pre-expanded to 4096 bytes"
+ },
+ "expected": {
+  "gas_used": 9997843,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x8edf586d7267d6ff384f71996335848bfb3513886d5c8160f330093f730c0961",
+  "output_sha256": "6e6f1094b050cf564c603276e060f3fbebeee7754ad06ccdf51472b773a5e24c",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "loop_memory.job",
+ "job_sha256": "4e93da40a6fc9654e39bcc49234a45b200a30732a0cc807c046fd430b3d46150",
+ "name": "loop_memory",
+ "suite": "main"
+}

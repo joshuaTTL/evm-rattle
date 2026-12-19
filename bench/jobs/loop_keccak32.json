@@ -1,0 +1,41 @@
+{
+ "default": true,
+ "description": "Tight loop of KECCAK256 over 32 bytes: a hash chain h <- keccak256(h), 8 times per iteration.",
+ "details": {
+  "bodies_per_iteration": 8,
+  "body_instruction_counts": {
+   "KECCAK256": 1,
+   "MSTORE": 1,
+   "PUSH": 3
+  },
+  "code_sha256": "06ec93e87cd2e67cb0bb6e979b7c549458d854394b321d5b7eee6cf5c5eded2a",
+  "code_size": 102,
+  "constants": {
+   "h0": "0xf948f70e3c58df81f15bbc15c95583ef53553544fc9842170643152b67a57c10"
+  },
+  "iterations": 24940,
+  "kind": "hand-assembled loop (bench/workloads/evmasm.py)",
+  "loop_body": [
+   "        PUSH0 MSTORE            ; memory[0..32] = h",
+   "        PUSH1 32 PUSH0 KECCAK256 ; h' = keccak256(memory[0..32])"
+  ],
+  "loop_overhead": "JUMPDEST SWAP1 PUSH1 1 SWAP1 SUB SWAP1 DUP2 PUSH loop JUMPI",
+  "python_model": "output equals the Python model of the loop",
+  "returns": "h",
+  "stack_at_loop_head": "i h"
+ },
+ "expected": {
+  "gas_used": 9997019,
+  "logs_hash": "e8e77626586f73b955364c7b4bbf0bb7f7685ebd40e852b164633a4acbd3244c",
+  "output": "0x5859a401aabe12721b2234f8119e51d8e46cb04697236852335ba8d1ce348d8d",
+  "output_sha256": "df5688ad81a2c570f0d6149533df77df89cb42a02f30049f2fcd6cd40409fc75",
+  "output_size": 32,
+  "source": "revm v120 (bench/drivers/revm-bench)",
+  "status": 0
+ },
+ "gas_limit": 16777216,
+ "job_file": "loop_keccak32.job",
+ "job_sha256": "ed4a1275984d646283a7dfa868cad33c870f6310b73eb86a1feca019406bd9e6",
+ "name": "loop_keccak32",
+ "suite": "main"
+}

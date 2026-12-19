@@ -1,0 +1,135 @@
+evm-rattle benchmark machine
+============================
+Recorded on the build server on 2026-12-19 (UTC). Every value below was read on the
+machine (lscpu, /proc, /sys, --version output, git, CMakeCache.txt, build.ninja,
+cargo build -v), not assumed.
+
+Hardware and OS
+---------------
+Instance          AWS EC2 c7i.8xlarge (DMI product name), KVM guest, full virtualisation
+Processor         Intel(R) Xeon(R) Platinum 8488C (family 6, model 143, stepping 8)
+Logical CPUs      32 = 1 socket x 16 cores x 2 threads; SMT active (smt/control = on)
+                  hyperthread pairs are (k, k+16): cpu0/cpu16, ..., cpu12/cpu28, ...
+Caches            L1d 48 KiB and L1i 32 KiB per core, L2 2 MiB per core, L3 105 MiB shared
+NUMA              1 node
+RAM               61 GiB (MemTotal 64765880 kB)
+OS                Ubuntu 24.04, kernel 7.0.0-1021-aws #22~24.04.1-Ubuntu SMP PREEMPT
+Kernel cmdline    ro console=tty1 console=ttyS0 nvme_core.io_timeout=4294967295 panic=-1
+                  (no isolcpus, no nohz_full, no mitigations= option)
+Clock source      tsc (constant_tsc, nonstop_tsc)
+Spectre v2        Mitigation: Enhanced / Automatic IBRS; IBPB: conditional (kernel default)
+
+CPU frequency, turbo, idle
+--------------------------
+Frequency governor  NOT AVAILABLE. The cpufreq sysfs files do not exist on this EC2
+                    instance: /sys/devices/system/cpu/cpu0/cpufreq does not exist,
+                    /sys/devices/system/cpu/cpufreq exists and is empty, and there is no
+                    /sys/devices/system/cpu/intel_pstate. The guest cannot read or set a
+                    governor; frequency is managed by the hypervisor.
+Turbo               Not readable: no intel_pstate/no_turbo and no cpufreq/boost file.
+                    /proc/cpuinfo "cpu MHz" shows 2400.000 on idle CPUs and about 3200
+                    on busy ones (the CPU flag `ida` is present), so the frequency does
+                    vary with load; the guest has no control over it.
+Idle                cpuidle driver intel_idle, governor menu (available: ladder menu teo
+                    haltpoll). States on cpu12: POLL, C1 (1 us), C1E (2 us), C6 (190 us),
+                    none disabled.
+
+Core used for pinning
+---------------------
+Default           core 12 (run_bench.py --core, DEFAULT_CORE): every engine process is
+                  started with `taskset -c 12`. Core 12 is far from core 0; its
+                  hyperthread sibling is cpu28. run_bench.py moves itself off both.
+Not isolated      The core is not reserved (no isolcpus, no cpuset). Any other load on
+                  the machine can land on cpu12 or on its sibling cpu28. run_bench.py
+                  measures how busy the pair was before and after the run, and how busy
+                  the sibling was while each workload was timed (the "sibling busy"
+                  column of table.md). Measured on 2026-12-19, revm, loop_arith, ms per
+                  execution: 8.7 on a quiet machine (load average 2); 9.6-9.8 while
+                  the compiler bootstrap ran 14 processes and cpu28 was idle; 12.7-13.6
+                  while cpu28 was busy. Numbers taken with a busy sibling, or on a
+                  loaded machine, are not valid.
+                  `--core auto` picks the least busy physical core at start instead.
+
+Toolchains
+----------
+rustc             1.100.1 (20ddd0171 2026-11-25), LLVM 23.1.5, host x86_64-unknown-linux-gnu
+cargo             1.100.1 (3acc79c0c 2026-11-05)
+gcc / g++         13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.2)   /usr/bin/cc, /usr/bin/c++
+clang             Ubuntu clang 18.1.3 (1ubuntu1)   (installed, not used by any build here)
+cmake             3.28.3
+ninja             1.11.1
+GNU ld            2.42 (GNU Binutils for Ubuntu)
+Python            3.12.3 (venv ~/work/venv, pycryptodome 4.8.0)
+taskset           util-linux 2.39.3
+solc              0.8.39+commit.ce47f2c8.Linux.g++ (static binary; see bench/sources.txt)
+
+revm (as timed: bench/drivers/revm-bench)
+-----------------------------------------
+Source            ~/work/baselines/revm, tag v120,
+                  commit 6b2e655b91f21c3a21770bed78def5b379ed1d17, clean working tree
+Crate             revm 43.0.3 as a path dependency; features std, c-kzg, blst,
+                  map-foldhash (default features off); all 287 dependencies at the
+                  versions of the revm checkout's Cargo.lock (checked: no package in
+                  bench/drivers/revm-bench/Cargo.lock is absent from it)
+Build             bench/drivers/revm-bench/build.sh:
+                  RUSTFLAGS="-C target-cpu=native" cargo build -j 8 --release
+                  [profile.release] opt-level 3, lto "fat", codegen-units 1,
+                  panic "abort", debug "line-tables-only", strip false
+Flags as run      (from `cargo build --release -v`, the rustc line of revm-bench)
+                  -C opt-level=3 -C panic=abort -C lto=fat -C codegen-units=1
+                  -C debuginfo=line-tables-only -C target-cpu=native
+Binary            sha256 0f3853111f22177505e58c4b3f0dc45da3b7dec3fe843073609c81dae7420173
+                  (rebuilding gives the same bytes)
+KECCAK256         revm's feature `asm-keccak` is OFF, as in revme's default feature set,
+                  so keccak256 is alloy-primitives' portable implementation. A trial
+                  build with the feature (build.sh 8 --features asm-keccak --target-dir
+                  ~/work/scratch/revm-bench-asm-keccak) is 2.3 times faster on the
+                  keccak loops: loop_keccak32 132.3 -> 58.0 ms, loop_keccak1k 219.7 ->
+                  97.5 ms per execution (evmone: 50.0 and 88.0 ms).
+Note              revm's own Cargo.toml profile is lto "thin", codegen-units 16,
+                  strip true; the baseline revme (~/baselines.sh) and this driver both
+                  override that with fat LTO and one codegen unit.
+
+evmone (as timed: bench/drivers/evmone-bench)
+---------------------------------------------
+Source            ~/work/baselines/evmone, tag v0.26.0,
+                  commit ec946179872b3b9827b855e52b0840c4ea4cb165, clean working tree
+Build tree        ~/work/baselines/evmone/build (CMake 3.28.3, Ninja, Release).
+                  The driver links the libraries of that tree and compiles nothing of
+                  evmone again:
+                    lib/libevmone.so.0.26.0   (the interpreters; BUILD_SHARED_LIBS=ON)
+                      sha256 82441df785af1dbcaf078a266885f8b4ab29e26cc9ad119b2a62dcfa22f21d87
+                    lib/libevmone-state.a     (test/state: validate_transaction, transition)
+                      sha256 6e0cf5bf35166cbcdcd403645f65d63614bcdb4f4f1a244ef2afcfa202c94625
+                    lib/evmone_precompiles/libevmone_precompiles.a, deps/src/blst/libblst.a
+CMakeCache.txt    CMAKE_BUILD_TYPE=Release, CMAKE_CXX_COMPILER=/usr/bin/c++ (g++ 13.3.0),
+                  CMAKE_CXX_FLAGS="-O3 -march=native", CMAKE_C_FLAGS="-O3 -march=native",
+                  CMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG", EVMONE_TESTING=ON,
+                  BUILD_SHARED_LIBS=ON, EVMONE_X86_64_ARCH_LEVEL=2,
+                  no interprocedural optimisation (LTO) option set
+Flags as compiled (build.ninja, lib/evmone/baseline_execution.cpp)
+                  -O3 -march=native -O3 -DNDEBUG -std=c++20 -fPIC -fvisibility=hidden
+                  -fvisibility-inlines-hidden ... -fno-stack-protector ...
+                  -march=x86-64-v2 -fno-exceptions -fno-rtti -fcf-protection=return
+                  --param=inline-unit-growth=100 --param=large-function-growth=200
+Effective arch    x86-64-v2, NOT native. evmone's CMakeLists.txt appends
+                  -march=x86-64-v${EVMONE_X86_64_ARCH_LEVEL} (level 2 by default) to
+                  every target, AFTER the user's CMAKE_CXX_FLAGS. With GCC the last
+                  -march wins: `gcc -march=native -march=x86-64-v2 -Q --help=target`
+                  reports -march=x86-64-v2, -mtune=generic, -mavx2 and -mbmi2 disabled,
+                  and the disassembly of libevmone.so.0.26.0 contains no mulx, adcx,
+                  ymm or zmm instruction. So the evmone baseline does not use BMI2, ADX
+                  or AVX, while revm is built with target-cpu=native.
+                  This is evmone's own default, and on this machine it is the faster
+                  choice: a trial build with -DEVMONE_X86_64_ARCH_LEVEL=1 (then
+                  -march=native takes effect; tree ~/work/scratch/evmone-build-native,
+                  not part of the baseline) was measured against it, best of 9 runs on
+                  an idle core pair, ms per execution, x86-64-v2 / native:
+                    loop_arith baseline 5.16 / 8.86, advanced 6.54 / 8.87
+                    loop_divmod 17.83 / 17.57   loop_exp 14.22 / 13.85
+                    loop_keccak32 49.99 / 50.34 loop_keccak1k 88.03 / 89.75
+                  The baseline build was therefore left as it is.
+Driver            bench/drivers/evmone-bench (CMake project, one source file), compiled
+                  with the compiler and flags read from the evmone CMakeCache.txt:
+                  /usr/bin/c++ -O3 -march=native -O3 -DNDEBUG -std=c++20 -Wall -Wextra
+                  -march=x86-64-v2
