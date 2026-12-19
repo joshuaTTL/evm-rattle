@@ -1,8 +1,91 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
 # The fast interpreter. Its crate is named `engine`, like the plain one's. See //:engine.
+#
+# It is the plain interpreter's crate with another loop. Its own files are in `fast/`:
+#   fast/run.rt            the loop
+#   fast/Invariants.antt   the plain crate's proofs/Invariants.antt, with the record for that loop
+# Every other source, spec and proof file is //reference's, copied when the crate is built, so
+# that there is one text of each. `src/frame.rt` is made from the plain one by one edit: the
+# stack has its room from the start.
+#
+# A package can't list another one's files, so the names are here. A file that is added to
+# //reference and not here fails the build of this crate.
+
+SHARED_SOURCES = [
+    "address.rt",
+    "lib.rt",
+    "ops.rt",
+    "system.rt",
+]
+
+SHARED_SPECS = [
+    "Arithmetic.antt",
+    "Comparison.antt",
+    "Environment.antt",
+    "Flow.antt",
+    "Lib.antt",
+    "Machine.antt",
+]
+
+SHARED_PROOFS = [
+    "Arithmetic.antt",
+    "Comparison.antt",
+    "Environment.antt",
+    "EnvironmentLists.antt",
+    "Flow.antt",
+    "FlowLists.antt",
+    "Frame.antt",
+    "Lib.antt",
+    "Lists.antt",
+    "Ops.antt",
+]
+
+[
+    genrule(
+        name = "shared_%s_%s" % (folder, name.replace(".", "_")),
+        srcs = ["//reference:%s/%s" % (folder, name)],
+        outs = ["%s/%s" % (folder, name)],
+        cmd = "cp $< $@",
+    )
+    for folder, names in [
+        ("src", SHARED_SOURCES),
+        ("specs", SHARED_SPECS),
+        ("proofs", SHARED_PROOFS),
+    ]
+    for name in names
+]
+
+genrule(
+    name = "frame",
+    srcs = ["//reference:src/frame.rt"],
+    outs = ["src/frame.rt"],
+    cmd = "sed 's|stack: Vec::new(),|stack: Vec::with_capacity(1024),|' $< > $@ && grep -q 'Vec::with_capacity(1024)' $@",
+)
+
+genrule(
+    name = "run",
+    srcs = ["fast/run.rt"],
+    outs = ["src/run.rt"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "invariants",
+    srcs = ["fast/Invariants.antt"],
+    outs = ["proofs/Invariants.antt"],
+    cmd = "cp $< $@",
+)
+
 rattle_library(
     name = "engine",
+    srcs = ["src/" + name for name in SHARED_SOURCES] + [
+        "src/frame.rt",
+        "src/run.rt",
+    ],
+    proofs = ["proofs/" + name for name in SHARED_PROOFS] + ["proofs/Invariants.antt"],
+    root = "src/lib.rt",
+    specs = ["specs/" + name for name in SHARED_SPECS],
     visibility = ["//visibility:public"],
     deps = [
         "//common",

@@ -14,3 +14,10 @@ rattle_library(
         "@rattle//library/std",
     ],
 )
+
+# The fast interpreter is built from these files too: see //interp.
+exports_files(glob([
+    "src/**",
+    "specs/**",
+    "proofs/**",
+]))
