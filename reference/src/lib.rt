@@ -196,21 +196,12 @@ pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> 
     Ok(result)
 }
 
-/// `precompiles::is_precompile`, with its meaning: whether the address is a precompiled
-/// contract: 0x01 to 0x11 and 0x100.
-#[inline]
-fn is_precompile(address: U256) -> bool
-    ensures rule { result ≡ specs.is_precompile address }
-{
-    address.fits_u64() && ((address.w0 >= 1 && address.w0 <= 0x11) || address.w0 == 0x100)
-}
-
 /// The body of `process_message`: a precompiled contract, or the instructions one by one.
 fn execute(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit>
     ensures meaning { (fuel depth : ℕ) (act : specs.Act) → specs.execute fuel (specs.process_message depth env.now) env.now message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
 {
     if let Some(code_address) = message.code_address {
-        if is_precompile(code_address) {
+        if precompiles::is_precompile(code_address) {
             if !message.disable_precompiles {
                 let (gas_left, outcome) = precompiles::run(code_address.w0, &message.data, frame.gas_left);
                 match outcome {

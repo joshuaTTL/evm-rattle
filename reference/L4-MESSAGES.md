@@ -68,7 +68,7 @@ Read `L3-RECIPE.md` and `L3-LOOP.md` first: this page uses their vocabulary (`Ac
 | `create_operands salted f`, `create child message salted f h` | `system::create_operands`, `system::create` | pops, `saturated_create_gas`, memory, init code; the address; `generic_create`; counter + 1 |
 | `host_step child message op f h : Option Act` | `ops::host_step` | the 21 opcodes that ask the host; any other is `Aborts (Unsupported 10) h` |
 | `after_host rest start before it`, `turns fuel child env message f h` | `run::run` | `run_frame`, then the host instruction, and again; the check on the gas is mirrored: a frame that goes on with no less gas than before the instruction, or than at the start of the turn, is `Aborts (Unsupported 10)` |
-| `is_precompile address`, `precompiled address input f h`, `precompile_ended`, `execute fuel child env message f h` | `lib.rt` | a precompile whose message has precompiles disabled does nothing; SHA-256 (2) and the identity (4) leave their gas and output, or halt (10); **the other precompiles are `None` (waiting, see below)**; else `turns` |
+| `is_precompile address`, `precompiled address input f h`, `precompile_ended`, `execute fuel child env message f h` | `lib.rt` | a precompile whose message has precompiles disabled does nothing; SHA-256 (2), RIPEMD-160 (3), the identity (4) and BLAKE2 F (9) leave their gas and output, or halt (10); the ones out of scope halt or end with their reason (`unsupported_run`); **MODEXP (5) is `None` (waiting, see below)**; else `turns` |
 | `entered h m`, `ended mark act : Option Answer` | the start and the end of `process_message` | target found, value moved; success, revert (host rolled back), halt (rolled back, gas 0), out of scope (host as left). `Aborts Revert` is `None`: it never happens |
 | `process_message fuel env h m`, `process_create_message fuel env h m` | the same | above; `process_create_message fuel env h m = created (process_message fuel env) h m` |
 | `delegation_code address` | `lib::delegation_code` | 0xef0100 and the 20 bytes, or nothing for the zero address |
@@ -128,8 +128,6 @@ pub fn is_valid_delegation(code: &[u8]) -> bool
     ensures rule { result ≡ specs.is_valid_delegation code.now }
 pub fn delegated_address(code: &[u8]) -> Option<U256>
     ensures rule { result ≡ specs.delegated_address code.now }
-fn is_precompile(address: U256) -> bool                     // the text of `precompiles::is_precompile`, which has no contract
-    ensures rule { result ≡ specs.is_precompile address }
 fn execute(frame, host, env, message) -> Result<(), Exit>
     ensures meaning { (fuel depth : ℕ) (act : specs.Act) → specs.execute fuel (specs.process_message depth env.now) env.now message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
 pub fn process_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported>
@@ -173,9 +171,9 @@ loop-auth = λ now.
 
 ## Changes to the code (same behaviour)
 
-- `system::address_of`, `plain_address`, `salted_address`, `succeeded`, `lib::is_precompile`: small
+- `system::address_of`, `plain_address`, `salted_address`, `succeeded`: small
   `#[inline]` functions with a contract around a call whose own contract is about the word only, or
-  that has none (`Status::is_success` in `common`, `precompiles::is_precompile`).
+  that has none (`Status::is_success` in `common`).
 - `generic_call` pushes `flag` after one `if` (it pushed in both branches).
 - `create` is `create_operands` (the part that touches only the frame, `#[inline]`) and the rest.
 - The body of the loop of `set_delegation` is `apply_authorization` (`continue` became
@@ -230,9 +228,10 @@ From `process_message_call(host, env, message)`:
 
 ## What is not said (the specification is `None`, the contract is silent)
 
-1. **A precompiled contract other than SHA-256 and the identity that runs** (`precompiled`): the
-   contract of `precompiles::run` gives the whole result for the addresses 2 and 4 only. When it
-   has more, add an arm to `specs.precompiled`; `execute` is proved by the default tactic.
+1. **MODEXP (address 5) that runs** (`precompiled`): the contract of `precompiles::run` gives its
+   gas only, not its output. When it has `address ≡ 5 → result ≡ specs.modexp_run input.now gas`,
+   replace the `None` of the arm for 5 in `specs.precompiled`, and add the hypothesis to
+   `dispatched` and `precompile_ran` in `proofs/Messages.antt`.
 2. **Fuel that runs out.** No statement without fuel is proved. "For every input there are a
    fuel and an answer" needs 1, and a bound on the fuel: each turn of the loop lowers the gas of
    the frame (the specification mirrors the check of the loop, so this holds by its text) and no

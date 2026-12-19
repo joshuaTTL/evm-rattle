@@ -21,7 +21,12 @@ from Rattle.engine.specs.World use Aborts, Act, Acts, Proceeds, Unwinds
 from Rattle.engine.specs.World use
     balance, extcodecopy, extcodehash, extcodesize, log_end, log_n, selfbalance, sload, sstore, tload, topics_from,
     tstore, under
-from Rattle.engine.specs.Messages use precompile_ended, precompiled, selfdestruct
+from Rattle.engine.specs.Messages use
+    is_precompile, precompile_ended, precompiled, selfdestruct, with_precompile_output
+from Rattle.precompiles.types use Outcome as Gave
+from Rattle.precompiles.types use Success as Returned
+from Rattle.precompiles.specs.Gas use identity_run, sha256_run
+from Rattle.precompiles.specs.Runs use blake2f_run, ripemd160_run, unsupported_run
 from Rattle.engine.specs.Messages use
     Answer, Child, after_host, beneath, ended, entered, execute, generic_create, host_step, moved_on, process_message,
     turns
@@ -685,3 +690,54 @@ message_ends k env h m act ran =
    bound_is
      (execute k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target)) (entered h m))
      (λ end. ended (checkpoint h) end) act it.0 ran it.1)
+
+-- ---- A precompiled contract
+
+-- The code address is of a precompiled contract that is not disabled: the message is its run.
+pub chosen : (code_address : Option U256) (address : U256) (disabled : Bool) (turned other : Option Act)
+  (pre : U256 → Option Act) (act : Act)
+  → code_address ≡ Some address → is_precompile address ≡ true → disabled ≡ false
+  → elim code_address [ None ↦ turned | Some a ↦ cond (is_precompile a) (cond disabled other (pre a)) turned ]
+      ≡ Some act
+  → pre address ≡ Some act
+chosen None address disabled turned other pre act code is_pre enabled is = absurd (grind (code))
+chosen (Some a) address true turned other pre act code is_pre enabled is = absurd (grind (enabled))
+chosen (Some a) address false turned other pre act code is_pre enabled is = grind (code, is_pre, is)
+
+-- The run that the address selects is the one that the clauses of `precompiles::run` name.
+pub dispatched : (address : ℕ) (end : ℕ × Gave → Act) (a b c d e result : ℕ × Gave) (act : Act)
+  → (address ≡ 2 → result ≡ a) → (address ≡ 3 → result ≡ b) → (address ≡ 4 → result ≡ c)
+  → (address ≡ 9 → result ≡ d)
+  → (address ≢ 2 → address ≢ 3 → address ≢ 4 → address ≢ 5 → address ≢ 9 → result ≡ e)
+  → cond (eqb address 2) (Some (end a)) (
+    cond (eqb address 3) (Some (end b)) (
+    cond (eqb address 4) (Some (end c)) (
+    cond (eqb address 5) None (
+    cond (eqb address 9) (Some (end d)) (
+    Some (end e)))))) ≡ Some act
+  → act ≡ end result
+dispatched address end a b c d e result act two three four nine rest is = grind (is, two, three, four, nine, rest)
+
+-- A message to a precompiled contract that is not disabled, whose run gave `result`: the end of
+-- the message is made of that result.
+pub precompile_ran : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h : Host) (act : Act)
+  (address : U256) (input : List ℕ) (result : ℕ × Gave)
+  → m.code_address ≡ Some address → is_precompile address ≡ true → m.disable_precompiles ≡ false
+  → input ≡ m.«data»
+  → (address.w0 ≡ 2 → result ≡ sha256_run input f.gas_left)
+  → (address.w0 ≡ 3 → result ≡ ripemd160_run input f.gas_left)
+  → (address.w0 ≡ 4 → result ≡ identity_run input f.gas_left)
+  → (address.w0 ≡ 9 → result ≡ blake2f_run input f.gas_left)
+  → (address.w0 ≢ 2 → address.w0 ≢ 3 → address.w0 ≢ 4 → address.w0 ≢ 5 → address.w0 ≢ 9
+      → result ≡ unsupported_run address.w0 f.gas_left)
+  → execute fuel child env m f h ≡ Some act
+  → act ≡ precompile_ended result f h
+precompile_ran fuel child env m f h act address input result code is_pre enabled same two three four nine rest is =
+  let pre : precompiled address.w0 m.«data» f h ≡ Some act =
+    chosen m.code_address address m.disable_precompiles (turns fuel child env m f h) (Some (Proceeds f h))
+      (λ a. precompiled a.w0 m.«data» f h) act code is_pre enabled is in
+  let here : precompiled address.w0 input f h ≡ Some act =
+    subst (λ x. precompiled address.w0 x f h ≡ Some act) (sym same) pre in
+  dispatched address.w0 (λ it. precompile_ended it f h) (sha256_run input f.gas_left)
+    (ripemd160_run input f.gas_left) (identity_run input f.gas_left) (blake2f_run input f.gas_left)
+    (unsupported_run address.w0 f.gas_left) result act two three four nine rest here
