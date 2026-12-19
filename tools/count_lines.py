@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Counts the lines of code, specification and proof of each crate, for RESULTS.md.
 
-  code   non-blank lines of src/*.rt that are not contract clauses
+  code   non-blank lines of src/*.rt that are not contract clauses (nor a lone `{`, which a
+         body has on a line of its own only after a contract)
   spec   contract clauses in src/*.rt (requires, ensures, always, ghost fields) and the
          non-blank lines of specs/*.antt, leaving out specs/Lemmas.antt
   proof  non-blank lines of proofs/*.antt, lemmas/*.antt and specs/Lemmas.antt
@@ -30,7 +31,8 @@ def split_source(path):
             spec += 1
             depth += text.count("{") - text.count("}")
             depth = max(depth, 0)
-        else:
+        elif text != "{":
+            # A body's brace has a line of its own only after a contract: not counted.
             code += 1
     return code, spec
 

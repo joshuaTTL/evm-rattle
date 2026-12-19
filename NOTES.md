@@ -82,6 +82,25 @@ Times are UTC, read with `date` on the server.
   of its family (operands swapped, wrong cost, wrong dispatch, MULMOD reducing early, SAR
   filling with zeros, and so on) and the build refused each. A dispatcher with host
   instructions says nothing for those (`None`) and says that the host is unchanged for the rest.
+- 17:46 the fourth family is merged (stack, memory, jumps, PUSH, DUP, SWAP, RETURN, REVERT).
+  Every instruction that does not ask the host now has a complete contract in `reference`,
+  except KECCAK256, which the next helper does with the loop. Proved build exit 0, 11,990 pass.
+- 17:47 a helper starts on stage 3 in `~/work/evm-rattle-loop`: the dispatcher `step` and the
+  loop `run` of the reference against a specification `specs.run` by fuel.
+- 17:50 **Change of plan for the fast variant.** Its helper had a faster design (the program
+  counter and the gas in locals inside one loop, "v2") and dropped it for a plainer one ("v3",
+  15 to 30 % slower) because I had asked that the frame match the reference's at every
+  instruction boundary. The theorem on `run` as a whole does not need that, and the spec's
+  order is speed first, then proof, with the plainer style as the fallback. So: v2 is the
+  design again, v3 is kept as the fallback, and the helper rebases on the main repository and
+  shares the reference's contracts, specs and proofs for `frame.rt` and `ops.rt`. Hand-back
+  moved to about 19:15.
+- The instructions that ask the host (BALANCE, EXTCODE*, SELFBALANCE, SLOAD, SSTORE, TLOAD,
+  TSTORE, LOG, CREATE*, CALL*, SELFDESTRUCT) get no contract in this plan. Both variants run
+  the same source text for them. A statement about them needs a model of the host (accounts,
+  storage, journal), and for calls a model of the whole recursion, which is L4. Decided to
+  finish the frame-local theorem for both variants first and to look at the host after that.
+
 
 
 
