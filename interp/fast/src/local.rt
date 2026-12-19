@@ -55,7 +55,12 @@ fn limbs(word: &U256) -> U256
     ensures { result ≡ word.now }
 {
     let zero = core::hint::black_box(0u64);
-    word.add(U256::from_u64(zero))
+    U256 {
+        w0: word.w0.wrapping_add(zero),
+        w1: word.w1.wrapping_sub(zero),
+        w2: word.w2.wrapping_add(zero),
+        w3: word.w3.wrapping_sub(zero),
+    }
 }
 
 /// The item at a place that the stack has.
@@ -65,6 +70,16 @@ fn item(stack: &Vec<U256>, at: usize) -> U256
     ensures { result ≡ get_or stack.now at specs.zero }
 {
     stack[at]
+}
+
+/// The item at a place that the stack has, read a limb at a time (see `limbs`): for a copy of
+/// an item that an arithmetic instruction may have just left there.
+#[inline(always)]
+fn item_apart(stack: &Vec<U256>, at: usize) -> U256
+    requires { at < length stack.now }
+    ensures { result ≡ get_or stack.now at specs.zero }
+{
+    limbs(&stack[at])
 }
 
 /// Puts the result where the operand of an instruction that takes one was: on a stack of `len`
@@ -754,7 +769,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
                     }
                 }
             }
-            // MSTORE, when the memory already has the room
+            // MSTORE, when the memory already has the room or the frame can pay for it
             0x52 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 {
@@ -769,6 +784,22 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
                             gas -= VERY_LOW;
                             pc += 1;
                             continue;
+                        }
+                        // MSTORE that grows the memory, when the frame can pay for it. (A memory of 2^36
+                        // bytes is more than any frame can pay for.)
+                        let grown = frame.size_with(size, start, 32);
+                        if size <= 0x1000000000 && grown >= 32 && start <= grown - 32 {
+                            let cost = frame.extension_cost(grown);
+                            if gas - VERY_LOW >= cost {
+                                let value = item(&frame.stack, len - 2);
+                                frame.extend(grown);
+                                write_word(&mut frame.memory, start, value);
+                                frame.stack.pop();
+                                frame.stack.pop();
+                                gas = gas - VERY_LOW - cost;
+                                pc += 1;
+                                continue;
+                            }
                         }
                     }
                 }
@@ -1306,7 +1337,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x80 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 0 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 0);
+                    let value = item_apart(&frame.stack, len - 1 - 0);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1316,7 +1347,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x81 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 1 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 1);
+                    let value = item_apart(&frame.stack, len - 1 - 1);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1326,7 +1357,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x82 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 2 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 2);
+                    let value = item_apart(&frame.stack, len - 1 - 2);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1336,7 +1367,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x83 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 3 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 3);
+                    let value = item_apart(&frame.stack, len - 1 - 3);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1346,7 +1377,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x84 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 4 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 4);
+                    let value = item_apart(&frame.stack, len - 1 - 4);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1356,7 +1387,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x85 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 5 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 5);
+                    let value = item_apart(&frame.stack, len - 1 - 5);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1366,7 +1397,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x86 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 6 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 6);
+                    let value = item_apart(&frame.stack, len - 1 - 6);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1376,7 +1407,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x87 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 7 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 7);
+                    let value = item_apart(&frame.stack, len - 1 - 7);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1386,7 +1417,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x88 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 8 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 8);
+                    let value = item_apart(&frame.stack, len - 1 - 8);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1396,7 +1427,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x89 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 9 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 9);
+                    let value = item_apart(&frame.stack, len - 1 - 9);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1406,7 +1437,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x8a => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 10 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 10);
+                    let value = item_apart(&frame.stack, len - 1 - 10);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1416,7 +1447,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x8b => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 11 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 11);
+                    let value = item_apart(&frame.stack, len - 1 - 11);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1426,7 +1457,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x8c => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 12 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 12);
+                    let value = item_apart(&frame.stack, len - 1 - 12);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1436,7 +1467,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x8d => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 13 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 13);
+                    let value = item_apart(&frame.stack, len - 1 - 13);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1446,7 +1477,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x8e => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 14 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 14);
+                    let value = item_apart(&frame.stack, len - 1 - 14);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
@@ -1456,7 +1487,7 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x8f => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && 15 < len && len < LIMIT {
-                    let value = item(&frame.stack, len - 1 - 15);
+                    let value = item_apart(&frame.stack, len - 1 - 15);
                     frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;

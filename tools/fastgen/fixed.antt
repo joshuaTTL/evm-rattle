@@ -29,7 +29,7 @@ from Rattle.engine.crate.proofs.FastLemmas use
     At, binary_goes, dup_goes, fresh_goes, gas_goes, held, jump_goes, jumpdest_goes, jumpi_goes, jumpi_stays,
     made, next, pop_goes, push0_goes, swap_goes, ternary_goes, unary_goes
 from Rattle.engine.crate.proofs.FastLemmas use
-    bytes_copied, calldata_value, mcopy_goes, mload_goes, mstore8_goes, mstore_goes, push1_goes, push_goes, stored,
+    bytes_copied, calldata_value, grown_runs, mcopy_goes, mload_goes, mstore8_goes, mstore_goes, mstore_grows, push1_goes, push_goes, stored,
     word_written
 from native.List use
     drop-drop, elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
@@ -42,6 +42,12 @@ use Rattle.engine.crate.needs {𝓁} as goal
 pub local-item-returns : goal.local-item-returns-goal
 local-item-returns known =
   grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value)
+
+-- The same item, read a limb at a time.
+pub local-item_apart-returns : goal.local-item_apart-returns-goal
+local-item_apart-returns known =
+  grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value,
+    known.limbs.ensures.value)
 
 -- The two writes of a swap.
 pub local-swap_items-returns : goal.local-swap_items-returns-goal
