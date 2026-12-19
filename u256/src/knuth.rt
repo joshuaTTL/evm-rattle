@@ -1,0 +1,177 @@
+//! Knuth's algorithm D: a guess at a quotient and a remainder.
+//!
+//! Nothing is claimed about the guess: `division.rt` checks it by multiplying back, and divides
+//! again in the plain way when the check fails. So this module only has to be safe and to end.
+//! Its arithmetic wraps, an index outside an array reads zero or writes nothing, and no loop is
+//! open-ended, which leaves nothing to prove.
+
+#![dialect(Rust)]
+
+#[inline]
+fn at4(a: &[u64; 4], i: usize) -> u64 {
+    if i < 4 { a[i] } else { 0 }
+}
+
+#[inline]
+fn at8(a: &[u64; 8], i: usize) -> u64 {
+    if i < 8 { a[i] } else { 0 }
+}
+
+#[inline]
+fn at9(a: &[u64; 9], i: usize) -> u64 {
+    if i < 9 { a[i] } else { 0 }
+}
+
+#[inline]
+fn put4(a: &mut [u64; 4], i: usize, x: u64) {
+    if i < 4 {
+        a[i] = x;
+    }
+}
+
+#[inline]
+fn put8(a: &mut [u64; 8], i: usize, x: u64) {
+    if i < 8 {
+        a[i] = x;
+    }
+}
+
+#[inline]
+fn put9(a: &mut [u64; 9], i: usize, x: u64) {
+    if i < 9 {
+        a[i] = x;
+    }
+}
+
+/// How many of the limbs are in use: the index of the highest non-zero limb, plus one.
+fn significant(v: &[u64; 4]) -> usize {
+    if v[3] != 0 {
+        4
+    } else if v[2] != 0 {
+        3
+    } else if v[1] != 0 {
+        2
+    } else if v[0] != 0 {
+        1
+    } else {
+        0
+    }
+}
+
+const BASE: u128 = 1 << 64;
+
+/// `high * 2^64 + low`
+#[inline]
+fn join(high: u64, low: u64) -> u128 {
+    ((high as u128) << 64) | (low as u128)
+}
+
+/// A guess at `(u / v, u % v)`, in little-endian limbs. Zeros when `v` is zero.
+pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
+    let mut q = [0u64; 8];
+    let mut r = [0u64; 4];
+    let n = significant(v);
+    if n == 0 {
+        return (q, r);
+    }
+    if n == 1 {
+        let d = v[0] as u128;
+        if d == 0 {
+            return (q, r);
+        }
+        let mut rem: u64 = 0;
+        for k in 0..8usize {
+            let i = 7usize.wrapping_sub(k);
+            let cur = join(rem, at8(u, i));
+            put8(&mut q, i, (cur / d) as u64);
+            rem = (cur % d) as u64;
+        }
+        r[0] = rem;
+        return (q, r);
+    }
+
+    // Normalize, so that the divisor's top bit is set.
+    let s = at4(v, n.wrapping_sub(1)).leading_zeros();
+    let mut vn = [0u64; 4];
+    let mut un = [0u64; 9];
+    if s == 0 || s >= 64 {
+        for i in 0..4usize {
+            put4(&mut vn, i, at4(v, i));
+        }
+        for i in 0..8usize {
+            put9(&mut un, i, at8(u, i));
+        }
+    } else {
+        let back = 64 - s;
+        vn[0] = v[0] << s;
+        for i in 1..4usize {
+            put4(&mut vn, i, (at4(v, i) << s) | (at4(v, i.wrapping_sub(1)) >> back));
+        }
+        un[0] = u[0] << s;
+        for i in 1..8usize {
+            put9(&mut un, i, (at8(u, i) << s) | (at8(u, i.wrapping_sub(1)) >> back));
+        }
+        un[8] = u[7] >> back;
+    }
+
+    let top = at4(&vn, n.wrapping_sub(1)) as u128;
+    let second = at4(&vn, n.wrapping_sub(2)) as u128;
+    if top == 0 {
+        return (q, r);
+    }
+    let digits = 9usize.wrapping_sub(n);
+    for k in 0..digits {
+        let j = digits.wrapping_sub(1).wrapping_sub(k);
+        let num = join(at9(&un, j.wrapping_add(n)), at9(&un, j.wrapping_add(n).wrapping_sub(1)));
+        let third = at9(&un, j.wrapping_add(n).wrapping_sub(2)) as u128;
+        let mut qhat = num / top;
+        let mut rhat = num % top;
+        // The estimate is at most two too large, and each correction takes one off.
+        for _ in 0..2u32 {
+            if rhat < BASE && (qhat >= BASE || qhat.wrapping_mul(second) > ((rhat << 64) | third)) {
+                qhat = qhat.wrapping_sub(1);
+                rhat = rhat.wrapping_add(top);
+            }
+        }
+        let mut digit = if qhat >= BASE { 0xffff_ffff_ffff_ffff } else { qhat as u64 };
+
+        // Subtract digit * vn from the window un[j ..= j + n].
+        let mut carry = 0u64;
+        let mut borrow = false;
+        for i in 0..n {
+            let (low, high) = digit.carrying_mul(at4(&vn, i), carry);
+            carry = high;
+            let (difference, b) = at9(&un, i.wrapping_add(j)).borrowing_sub(low, borrow);
+            put9(&mut un, i.wrapping_add(j), difference);
+            borrow = b;
+        }
+        let (difference, b) = at9(&un, j.wrapping_add(n)).borrowing_sub(carry, borrow);
+        put9(&mut un, j.wrapping_add(n), difference);
+        if b {
+            // The digit was one too large: add the divisor back.
+            digit = digit.wrapping_sub(1);
+            let mut c = false;
+            for i in 0..n {
+                let (sum, c2) = at9(&un, i.wrapping_add(j)).carrying_add(at4(&vn, i), c);
+                put9(&mut un, i.wrapping_add(j), sum);
+                c = c2;
+            }
+            let last = at9(&un, j.wrapping_add(n)).wrapping_add(if c { 1 } else { 0 });
+            put9(&mut un, j.wrapping_add(n), last);
+        }
+        put8(&mut q, j, digit);
+    }
+
+    // The remainder is the low n limbs, shifted back.
+    if s == 0 || s >= 64 {
+        for i in 0..n {
+            put4(&mut r, i, at9(&un, i));
+        }
+    } else {
+        let back = 64 - s;
+        for i in 0..n {
+            put4(&mut r, i, (at9(&un, i) >> s) | (at9(&un, i.wrapping_add(1)) << back));
+        }
+    }
+    (q, r)
+}

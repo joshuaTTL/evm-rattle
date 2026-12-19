@@ -5,7 +5,7 @@ use crate::U256;
 impl U256 {
     #[inline]
     pub fn is_negative(self) -> bool {
-        self.w3 >> 63 == 1
+        self.w3 >= 0x8000_0000_0000_0000
     }
 
     /// Two's complement negation: `2^256 - self` modulo 2^256.
@@ -50,31 +50,24 @@ impl U256 {
         other.slt(self)
     }
 
+    /// The signed value divided by `2^amount`, rounded toward minus infinity.
+    /// For a negative value that is `!(!value >> amount)`.
+    pub fn sar_bits(self, amount: u32) -> U256 {
+        if self.is_negative() { self.not().shr_bits(amount).not() } else { self.shr_bits(amount) }
+    }
+
     /// SAR: `value / 2^shift`, rounded toward minus infinity.
     pub fn sar(shift: U256, value: U256) -> U256 {
-        let negative = value.is_negative();
-        if shift.fits_u64() && shift.w0 < 256 {
-            let amount = shift.w0 as u32;
-            let logical = value.shr_bits(amount);
-            if negative && amount != 0 {
-                logical.or(U256::MAX.shl_bits(256 - amount))
-            } else {
-                logical
-            }
-        } else if negative {
-            U256::MAX
-        } else {
-            U256::ZERO
-        }
+        if shift.fits_u64() && shift.w0 < 256 { value.sar_bits(shift.w0 as u32) } else { value.sar_bits(256) }
     }
 
     /// SIGNEXTEND: extends the sign bit of the low `byte_num + 1` bytes. `value` itself from 31 on.
+    /// The low bytes are moved to the top of the word, and brought back by a signed shift.
     pub fn signextend(byte_num: U256, value: U256) -> U256 {
         if !(byte_num.fits_u64() && byte_num.w0 < 31) {
             return value;
         }
-        let sign_bit = byte_num.w0 as u32 * 8 + 7;
-        let upper = U256::MAX.shl_bits(sign_bit + 1);
-        if value.bit(sign_bit) { value.or(upper) } else { value.and(upper.not()) }
+        let shift = 248 - (byte_num.w0 as u32) * 8;
+        value.shl_bits(shift).sar_bits(shift)
     }
 }

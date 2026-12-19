@@ -26,17 +26,23 @@ impl U256 {
     }
 
     /// EXP: `base ^ exponent` modulo 2^256.
+    ///
+    /// The exponent's bits are taken from the top, as the carries of doubling it 256 times. Before
+    /// the first set bit the result is 1, and squaring it is skipped.
     pub fn exp(base: U256, exponent: U256) -> U256 {
         let mut result = U256::ONE;
-        let mut power = base;
-        let bits = exponent.bit_length();
-        let mut i = 0;
-        while i < bits {
-            if exponent.bit(i) {
-                result = result.mul(power);
+        let mut rest = exponent;
+        let mut started = false;
+        for _ in 0..256 {
+            let (doubled, top) = rest.overflowing_add(rest);
+            rest = doubled;
+            if started {
+                result = result.mul(result);
             }
-            power = power.mul(power);
-            i += 1;
+            if top {
+                result = result.mul(base);
+                started = true;
+            }
         }
         result
     }

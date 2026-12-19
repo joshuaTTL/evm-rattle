@@ -48,7 +48,7 @@ def main():
     engine_dir = sys.argv[3] if len(sys.argv) > 3 else "reference"
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "Cargo.toml"), "w") as f:
-        f.write('[workspace]\nresolver = "2"\nmembers = [%s]\n\n' % ", ".join('"%s"' % c for c in CRATES))
+        f.write('[workspace]\nresolver = "2"\nmembers = [%s]\n\n' % ", ".join('"%s"' % c for c in list(CRATES) + ["u256test"]))
         f.write("[profile.release]\noverflow-checks = true\ndebug-assertions = true\nopt-level = 2\n")
     for crate, deps in CRATES.items():
         source = os.path.join(repo, engine_dir if crate == "engine" else crate, "src")
@@ -72,6 +72,16 @@ def main():
             f.write("[dependencies]\n")
             for dep in deps:
                 f.write('%s = { path = "../%s" }\n' % (dep, dep))
+
+
+    # The vector test of u256.
+    os.makedirs(os.path.join(out, "u256test", "src"), exist_ok=True)
+    with open(os.path.join(repo, "tools", "u256test", "main.rs")) as f:
+        text = f.read()
+    with open(os.path.join(out, "u256test", "src", "main.rs"), "w") as f:
+        f.write(text)
+    with open(os.path.join(out, "u256test", "Cargo.toml"), "w") as f:
+        f.write('[package]\nname = "u256test"\nversion = "0.0.0"\nedition = "2021"\n\n[dependencies]\nu256 = { path = "../u256" }\n')
 
 
 main()

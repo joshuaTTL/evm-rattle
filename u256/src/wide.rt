@@ -38,9 +38,3 @@ impl U256 {
         }
     }
 }
-
-impl U512 {
-    pub fn limbs(self) -> [u64; 8] {
-        [self.lo.w0, self.lo.w1, self.lo.w2, self.lo.w3, self.hi.w0, self.hi.w1, self.hi.w2, self.hi.w3]
-    }
-}

@@ -55,55 +55,68 @@ impl U256 {
         U256::from_u64((256 - self.bit_length()) as u64)
     }
 
-    /// Whether bit `index` is set, for `index < 256`.
-    #[inline]
-    pub fn bit(self, index: u32) -> bool {
-        let limb = if index < 64 {
-            self.w0
-        } else if index < 128 {
-            self.w1
-        } else if index < 192 {
-            self.w2
+    /// The value times `2^(64 * count)` modulo 2^256.
+    pub fn shl_limbs(self, count: u32) -> U256 {
+        if count == 0 {
+            self
+        } else if count == 1 {
+            U256 { w0: 0, w1: self.w0, w2: self.w1, w3: self.w2 }
+        } else if count == 2 {
+            U256 { w0: 0, w1: 0, w2: self.w0, w3: self.w1 }
+        } else if count == 3 {
+            U256 { w0: 0, w1: 0, w2: 0, w3: self.w0 }
         } else {
-            self.w3
-        };
-        (limb >> (index % 64)) & 1 == 1
+            U256::ZERO
+        }
     }
 
-    /// The value times `2^shift` modulo 2^256, for `shift < 256`.
+    /// The value divided by `2^(64 * count)`.
+    pub fn shr_limbs(self, count: u32) -> U256 {
+        if count == 0 {
+            self
+        } else if count == 1 {
+            U256 { w0: self.w1, w1: self.w2, w2: self.w3, w3: 0 }
+        } else if count == 2 {
+            U256 { w0: self.w2, w1: self.w3, w2: 0, w3: 0 }
+        } else if count == 3 {
+            U256 { w0: self.w3, w1: 0, w2: 0, w3: 0 }
+        } else {
+            U256::ZERO
+        }
+    }
+
+    /// The value times `2^bits` modulo 2^256, for `bits < 64`: a product with one limb.
+    pub fn shl_small(self, bits: u32) -> U256 {
+        let factor = 1u64 << bits;
+        let (w0, c) = self.w0.carrying_mul(factor, 0);
+        let (w1, c) = self.w1.carrying_mul(factor, c);
+        let (w2, c) = self.w2.carrying_mul(factor, c);
+        let (w3, _) = self.w3.carrying_mul(factor, c);
+        U256 { w0, w1, w2, w3 }
+    }
+
+    /// The value divided by `2^bits`, for `bits < 64`: the upper limbs of the product with
+    /// `2^(64 - bits)`.
+    pub fn shr_small(self, bits: u32) -> U256 {
+        if bits == 0 {
+            return self;
+        }
+        let factor = 1u64 << (64 - bits);
+        let (_, c) = self.w0.carrying_mul(factor, 0);
+        let (w0, c) = self.w1.carrying_mul(factor, c);
+        let (w1, c) = self.w2.carrying_mul(factor, c);
+        let (w2, w3) = self.w3.carrying_mul(factor, c);
+        U256 { w0, w1, w2, w3 }
+    }
+
+    /// The value times `2^shift` modulo 2^256.
     pub fn shl_bits(self, shift: u32) -> U256 {
-        let w = self.limbs();
-        let limbs = (shift / 64) as usize;
-        let bits = shift % 64;
-        let mut r = [0u64; 4];
-        let mut i = limbs;
-        while i < 4 {
-            let mut x = w[i - limbs] << bits;
-            if bits != 0 && i > limbs {
-                x |= w[i - limbs - 1] >> (64 - bits);
-            }
-            r[i] = x;
-            i += 1;
-        }
-        U256::from_limbs(r)
+        self.shl_limbs(shift / 64).shl_small(shift % 64)
     }
 
-    /// The value divided by `2^shift`, for `shift < 256`.
+    /// The value divided by `2^shift`.
     pub fn shr_bits(self, shift: u32) -> U256 {
-        let w = self.limbs();
-        let limbs = (shift / 64) as usize;
-        let bits = shift % 64;
-        let mut r = [0u64; 4];
-        let mut i = 0;
-        while i + limbs < 4 {
-            let mut x = w[i + limbs] >> bits;
-            if bits != 0 && i + limbs + 1 < 4 {
-                x |= w[i + limbs + 1] << (64 - bits);
-            }
-            r[i] = x;
-            i += 1;
-        }
-        U256::from_limbs(r)
+        self.shr_limbs(shift / 64).shr_small(shift % 64)
     }
 
     /// SHL: `value * 2^shift` modulo 2^256.
@@ -128,7 +141,7 @@ impl U256 {
     pub fn byte(index: U256, word: U256) -> U256 {
         if index.fits_u64() && index.w0 < 32 {
             let shift = (31 - index.w0 as u32) * 8;
-            U256::from_u64(word.shr_bits(shift).w0 & 0xff)
+            U256::from_u64(word.shr_bits(shift).w0 % 256)
         } else {
             U256::ZERO
         }

@@ -8,10 +8,12 @@
 mod bits;
 mod bytes;
 mod division;
+mod knuth;
 mod modular;
 mod signed;
 mod wide;
 
+pub use division::{long_division, long_remainder};
 pub use wide::U512;
 
 #[derive(Clone, Copy)]
@@ -49,13 +51,13 @@ impl U256 {
 
     #[inline]
     pub fn is_zero(self) -> bool {
-        (self.w0 | self.w1 | self.w2 | self.w3) == 0
+        self.w0 == 0 && self.w1 == 0 && self.w2 == 0 && self.w3 == 0
     }
 
     /// Whether the value is below 2^64.
     #[inline]
     pub fn fits_u64(self) -> bool {
-        (self.w1 | self.w2 | self.w3) == 0
+        self.w1 == 0 && self.w2 == 0 && self.w3 == 0
     }
 
     /// The low limb, or `u64::MAX` when the value does not fit in one.
@@ -98,14 +100,20 @@ impl U256 {
         !self.lt(other)
     }
 
-    /// The sum modulo 2^256, and whether it wrapped.
+    /// The sum with a carry in, modulo 2^256, and the carry out.
     #[inline]
-    pub fn overflowing_add(self, other: U256) -> (U256, bool) {
-        let (w0, c0) = self.w0.carrying_add(other.w0, false);
+    pub fn carrying_add(self, other: U256, carry: bool) -> (U256, bool) {
+        let (w0, c0) = self.w0.carrying_add(other.w0, carry);
         let (w1, c1) = self.w1.carrying_add(other.w1, c0);
         let (w2, c2) = self.w2.carrying_add(other.w2, c1);
         let (w3, c3) = self.w3.carrying_add(other.w3, c2);
         (U256 { w0, w1, w2, w3 }, c3)
+    }
+
+    /// The sum modulo 2^256, and whether it wrapped.
+    #[inline]
+    pub fn overflowing_add(self, other: U256) -> (U256, bool) {
+        self.carrying_add(other, false)
     }
 
     /// ADD: the sum modulo 2^256.
