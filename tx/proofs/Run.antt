@@ -90,6 +90,14 @@ pub whole_refused : (call : Engine) (start : Start) (prepared : Prepared)
 whole_refused call (Turned why host) prepared began mid reason begins is = grind (begins, is)
 whole_refused call (Started sender coinbase start message host) prepared began mid reason begins is = grind (begins, is)
 
+-- The contract of the engine, for one fuel, says what `Calls` asks for: when the specification
+-- has an answer, the engine returned it and left its host.
+pub called : (answer : Option (Result FrameResult Fault × Host)) (outcome : Result FrameResult Fault) (world : Host)
+  → ((it : Result FrameResult Fault × Host) → answer ≡ Some it → (outcome ≡ it.0) × (world ≡ it.1))
+  → Calls answer outcome world
+called (Some it) outcome world gives = gives it refl
+called None outcome world gives = tt
+
 -- `begin` started, the engine did on its message what `call` says, and `finish` ran on that:
 -- `run` did what `run` of the specification says for `call`.
 pub whole_from : (call : Engine) (start : Start) (prepared : Prepared)
@@ -97,7 +105,7 @@ pub whole_from : (call : Engine) (start : Start) (prepared : Prepared)
   (it : ℕ × ℕ × Checkpoint × Message) (outcome : Result FrameResult Fault) (world : Host)
   (result : Result Receipt Failure) (left : Host)
   → Begins start began mid → began ≡ Ok it
-  → Calls (call mid prepared.env it.3) outcome world
+  → Calls (call prepared.env mid it.3) outcome world
   → Runs (finish world prepared it.0 it.1 it.2 outcome) result left
   → Whole (after call start prepared) result left
 whole_from call (Turned reason host) prepared began mid it outcome world result left begins is calls runs =

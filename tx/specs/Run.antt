@@ -275,11 +275,12 @@ Runs ran result left =
 
 -- ---- `run`: `begin`, the engine, `finish`
 
--- What the engine makes of a message (`process_message_call`), as `run` takes it: from the host,
--- the environment and the message, what it returns and the host that it leaves; or nothing, when
--- its fuel runs out.
+-- What the engine makes of a message (`process_message_call`), as `run` takes it: from the
+-- environment, the host and the message, what it returns and the host that it leaves; or
+-- nothing, when its fuel runs out. (The specification of the engine has this type for each
+-- fuel: `process_message_call fuel : Env → Host → Message → Option Answer`.)
 abbrev pub Engine : Type 0
-Engine = Host → Env → Message → Option (Result FrameResult Fault × Host)
+Engine = Env → Host → Message → Option (Result FrameResult Fault × Host)
 
 -- Phase 4 and `finish`, after a `Start`: a transaction that `begin` refused is rejected, with
 -- the host that `begin` left. Else the engine runs the message on the host that `begin` left,
@@ -290,7 +291,7 @@ after call start prepared =
   elim start [
     Turned reason left ↦ Some (Rejection reason left)
   | Started sender coinbase checkpoint message ready ↦
-      elim (call ready prepared.env message) [
+      elim (call prepared.env ready message) [
         None ↦ None
       | Some answer ↦ Some (finish answer.1 prepared sender coinbase checkpoint answer.0)
       ]
