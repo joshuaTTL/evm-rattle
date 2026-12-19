@@ -279,6 +279,14 @@ Times are UTC, read with `date` on the server.
   calls helper has. Note from the helper, kept for RESULTS.md: EXTCODEHASH pushes zero for a
   blank account (no nonce, no balance, no code) whether or not it exists; the specification
   says what the code does, and the fixtures agree with it.
+- 19:26 Audit of the tree for `requires`, `proved = False`, `unproved`, `axioms`, `unsafe`,
+  `extern`: the only `proved = False` is the target `//cli:evm_rattle.unproved` (never shipped);
+  no axioms, no `unsafe`, no `extern`. Nine functions have a `requires`, all helpers inside
+  their crates; but two of them (`u256::long_division`, `long_remainder`) were re-exported for
+  the test driver `tools/u256test`, so "no public function has a `requires`" was not true as
+  written. Fixed by removing the export and the two cases of the driver; nothing outside `u256`
+  called them.
+
 
 
 
@@ -471,8 +479,12 @@ How L2 is stated. `specs.word x` is the natural number of the four limbs, `M` is
   `M - x`. `SLT` is the unsigned order after adding 2^255 modulo `M`. This is the same function
   as the definition over the integers, written without them.
 - In AnTT `n / 0` is 0, so DIV needs one clause. `n % 0` is `n`, so the others need two.
-- `long_division` and `long_remainder` are private and carry `requires { 0 < word d }`. Their
-  callers prove it. No public function has a `requires`.
+- `long_division` and `long_remainder` carry `requires { 0 < word d }`. Their callers prove it.
+  They are not exported from the crate (until 19:26 UTC on the first day they were, for a test
+  driver; an audit found it and the export and the driver's two cases were removed). No function
+  that another crate can call has a `requires`: the functions with one are `step`,
+  `long_division`, `long_remainder`, `shl_small`, `shr_small` in `u256`, `lane_at`, `last_block`
+  in `keccak`, `word_at`, `next_word` in `precompiles::sha256`.
 - `exp_round` (private) says: for any `h`, if the power so far is `base ^ h` then the result is
   `base ^ (2 * h + bit)`. The loop of `exp` keeps "the result is the base to the part of the
   exponent read so far", with `read m k n = (n * 2^k) / m` for that part.

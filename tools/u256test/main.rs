@@ -1,6 +1,6 @@
 // Development aid, never shipped: checks the u256 crate against test vectors on standard input.
 use std::io::BufRead;
-use u256::{U256, U512};
+use u256::U256;
 
 fn parse(s: &str) -> U256 {
     let mut limbs = [0u64; 4];
@@ -39,11 +39,6 @@ fn main() {
             }
             "div" => vec![a[0].div(a[1])],
             "rem" => vec![a[0].rem(a[1])],
-            "longdiv" => {
-                let (q, r) = u256::long_division(a[0], a[1]);
-                vec![q, r]
-            }
-            "longrem" => vec![u256::long_remainder(U512 { lo: a[0], hi: a[1] }, a[2])],
             "sdiv" => vec![a[0].sdiv(a[1])],
             "smod" => vec![a[0].smod(a[1])],
             "addmod" => vec![U256::addmod(a[0], a[1], a[2])],
