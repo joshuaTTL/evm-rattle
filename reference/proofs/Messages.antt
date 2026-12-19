@@ -11,7 +11,10 @@ from Rattle.common.types use Revert as Undone
 from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
 from Rattle.engine.types use Host as AtHost
 from Rattle.engine.specs.Machine use advanced, fresh, popped
-from Rattle.engine.specs.Run use Ends, Failed, Outcome, Reverted, Stopped, run, run_frame
+from Rattle.engine.specs.Run use Ends, Failed, Goes, Fails, Outcome, Reverted, Reverts, Step, Stopped, run, run_frame
+from Rattle.engine.specs.Run use asks_host, local, opcode
+from Rattle.engine.crate.proofs.RunLemmas use turn
+from Rattle.engine.crate.proofs.RunGas use local_spends, whole
 from Rattle.engine.crate.proofs.RunReverts use run_never_fails_reverted
 from Rattle.host.types use Checkpoint
 from Rattle.host.specs.State use checkpoint
@@ -741,3 +744,189 @@ precompile_ran fuel child env m f h act address input result code is_pre enabled
   dispatched address.w0 (λ it. precompile_ended it f h) (sha256_run input f.gas_left)
     (ripemd160_run input f.gas_left) (identity_run input f.gas_left) (blake2f_run input f.gas_left)
     (unsupported_run address.w0 f.gas_left) result act two three four nine rest here
+
+-- ---- Every instruction of the host has an answer when the messages below have one
+
+-- The messages that the instruction of a frame with `gas` may start, in a message that is not at
+-- the depth limit, all have an answer: they are one deeper and get at most the gas and the stipend.
+abbrev pub Answered : Child → Message → ℕ → Type 0
+Answered child m gas =
+  m.depth < 1024 → (h : Host) (sent : Message) → sent.depth ≡ m.depth + 1 → sent.gas ≤ gas + 2300
+    → child h sent ≢ None
+
+pub call_answers : (child : Child) (message : Message) (f : frame-Frame) (h : Host)
+  → Answered child message f.gas_left → call child message f h ≢ None
+call_answers child message f h below is = grind (is, below)
+
+pub callcode_answers : (child : Child) (message : Message) (f : frame-Frame) (h : Host)
+  → Answered child message f.gas_left → callcode child message f h ≢ None
+callcode_answers child message f h below is = grind (is, below)
+
+pub delegatecall_answers : (child : Child) (message : Message) (f : frame-Frame) (h : Host)
+  → Answered child message f.gas_left → delegatecall child message f h ≢ None
+delegatecall_answers child message f h below is = grind (is, below)
+
+pub staticcall_answers : (child : Child) (message : Message) (f : frame-Frame) (h : Host)
+  → Answered child message f.gas_left → staticcall child message f h ≢ None
+staticcall_answers child message f h below is = grind (is, below)
+
+pub create_answers : (child : Child) (message : Message) (salted : Bool) (f : frame-Frame) (h : Host)
+  → Answered child message f.gas_left → create child message salted f h ≢ None
+create_answers child message salted f h below is = grind (is, below)
+
+pub host_step_answers : (child : Child) (message : Message) (op : ℕ) (f : frame-Frame) (h : Host)
+  → Answered child message f.gas_left → host_step child message op f h ≢ None
+host_step_answers child message op f h below is =
+  grind (is, call_answers child message f h below, callcode_answers child message f h below,
+    delegatecall_answers child message f h below, staticcall_answers child message f h below,
+    create_answers child message false f h below, create_answers child message true f h below)
+
+-- ---- The gas of the frame at an instruction of the host is at most the gas that the run began with
+
+pub turn_keeps : (rest : frame-Frame → Option Outcome) (code : List ℕ) (f : frame-Frame)
+  (asks : Bool) (op : ℕ) (step : Step) (last : frame-Frame) (at : ℕ)
+  → ((next : frame-Frame) → step ≡ Goes next → next.running ≡ true → next.gas_left < f.gas_left)
+  → ((next : frame-Frame) → rest next ≡ Some (Stopped last (AtHost at)) → last.gas_left ≤ next.gas_left)
+  → turn rest code f asks op step ≡ Some (Stopped last (AtHost at)) → last.gas_left ≤ f.gas_left
+turn_keeps rest code f asks op (Goes next) last at spent deeper is = grind (is, spent next refl, deeper next)
+turn_keeps rest code f asks op (Reverts kept) last at spent deeper is = grind (is)
+turn_keeps rest code f asks op (Fails exit) last at spent deeper is = grind (is)
+
+pub run_keeps : (fuel : ℕ) (env : Env) (message : Message) (f last : frame-Frame) (at : ℕ)
+  → run fuel env message f ≡ Some (Stopped last (AtHost at)) → last.gas_left ≤ f.gas_left
+run_keeps zero env message f last at is = absurd (grind (is))
+run_keeps (suc k) env message f last at is =
+  turn_keeps (λ next. run k env message next) message.code f
+    (asks_host (opcode message.code f)) (opcode message.code f) (local env message (opcode message.code f) f)
+    last at
+    (λ next goes runs. local_spends env message (opcode message.code f) f next goes runs)
+    (λ next ran. run_keeps k env message next last at ran) is
+
+pub frame_keeps : (env : Env) (message : Message) (f last : frame-Frame) (at : ℕ)
+  → run_frame env message f ≡ Stopped last (AtHost at) → last.gas_left ≤ f.gas_left
+frame_keeps env message f last at is =
+  run_keeps (suc f.gas_left) env message f last at (grind (whole env message f, is))
+
+-- ---- Every message has an answer with enough fuel
+
+pub some_of : {A : Type 0} (it : Option A) → it ≢ None → (a : A) × (it ≡ Some a)
+some_of None some = absurd (some refl)
+some_of (Some a) some = (a, refl)
+
+pub after_answers : (rest : frame-Frame → Host → Option Act) (start before : ℕ) (it : Option Act)
+  → ((next : frame-Frame) (world : Host) → next.gas_left < start → rest next world ≢ None)
+  → it ≢ None → after_host rest start before it ≢ None
+after_answers rest start before None never some is = some refl
+after_answers rest start before (Some (Proceeds next world)) never some is = grind (is, never next world)
+after_answers rest start before (Some (Unwinds kept world)) never some is = grind (is)
+after_answers rest start before (Some (Aborts exit world)) never some is = grind (is)
+
+pub round_answers : (rest : frame-Frame → Host → Option Act) (f : frame-Frame) (h : Host) (outcome : Outcome)
+  (step : ℕ → frame-Frame → Option Act)
+  → ((next : frame-Frame) (world : Host) → next.gas_left < f.gas_left → rest next world ≢ None)
+  → ((op : ℕ) (last : frame-Frame) → outcome ≡ Stopped last (AtHost op) → step op last ≢ None)
+  → round rest f h outcome step ≢ None
+round_answers rest f h (Stopped last Done) step never some is = grind (is)
+round_answers rest f h (Stopped last (AtHost op)) step never some is =
+  after_answers rest f.gas_left last.gas_left (step op last) never (some op last refl) is
+round_answers rest f h (Reverted kept) step never some is = grind (is)
+round_answers rest f h (Failed exit) step never some is = grind (is)
+
+-- The loop of a frame has an answer with more fuel than the frame has gas: a frame that goes on
+-- after an instruction of the host has less gas than at the start of the turn.
+pub turns_answers : (n : ℕ) (child : Child) (env : Env) (m : Message) (bound : ℕ)
+  → Answered child m bound → (f : frame-Frame) (h : Host) → f.gas_left < n → f.gas_left ≤ bound
+  → turns n child env m f h ≢ None
+turns_answers zero child env m bound below f h small fits is = absurd (omega (small))
+turns_answers (suc k) child env m bound below f h small fits is =
+  round_answers (λ next world. turns k child env m next world) f h (run_frame env m f)
+    (λ op last. host_step child m op last h)
+    (λ next world less. turns_answers k child env m bound below next world (omega (less, small)) (omega (less, fits)))
+    (λ op last stopped. host_step_answers child m op last h
+      (λ shallow world sent deeper within.
+        below shallow world sent deeper (omega (within, fits, frame_keeps env m f last op stopped))))
+    is
+
+-- That every precompiled contract has an answer.
+abbrev pub Precompiled : Type 0
+Precompiled = (address : ℕ) (input : List ℕ) (f : frame-Frame) (h : Host) → precompiled address input f h ≢ None
+
+pub execute_answers : (k : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h : Host)
+  → Precompiled → Answered child m f.gas_left → f.gas_left < k → execute k child env m f h ≢ None
+execute_answers k child env m f h pre below small is =
+  grind (is, turns_answers k child env m f.gas_left below f h small omega,
+    λ (address : ℕ). pre address m.«data» f h)
+
+-- One more fuel than the turns: the message has an answer if the messages below have one.
+pub message_step : (k : ℕ) (env : Env) (h : Host) (m : Message)
+  → Precompiled → Answered (process_message k env) m m.gas → m.gas < k → process_message (suc k) env h m ≢ None
+message_step k env h m pre below small is =
+  let ran = some_of
+    (execute k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target)) (entered h m))
+    (execute_answers k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target))
+      (entered h m) pre below small) in
+  let it = message_ends k env h m ran.0 ran.1 in
+  grind (is, it.1)
+
+-- The fuel for a message `r` levels above the depth limit whose gas is at most `gas` and 2300
+-- for each level of its depth.
+abbrev pub deep_fuel : ℕ → ℕ → ℕ
+deep_fuel gas zero = suc (suc (gas + 2355200))
+deep_fuel gas (suc r) = suc (deep_fuel gas r)
+
+pub deep_fuel_is : (gas r : ℕ) → deep_fuel gas r ≡ gas + 2355202 + r
+deep_fuel_is gas zero = omega
+deep_fuel_is gas (suc r) = omega (deep_fuel_is gas r)
+
+pub deep_answers : (r gas : ℕ) (env : Env) → Precompiled → (h : Host) (m : Message)
+  → m.depth + r ≡ 1024 → m.gas ≤ gas + 2300 * m.depth → process_message (deep_fuel gas r) env h m ≢ None
+deep_answers zero gas env pre h m level fits is =
+  message_step (suc (gas + 2355200)) env h m pre
+    (λ shallow. absurd (omega (shallow, level))) (omega (fits, level)) is
+deep_answers (suc r) gas env pre h m level fits is =
+  message_step (deep_fuel gas r) env h m pre
+    (λ shallow world sent deeper within.
+      deep_answers r gas env pre world sent (omega (deeper, level)) (omega (within, fits, deeper)))
+    (omega (fits, level, deep_fuel_is gas r)) is
+
+pub later_answers : (k more : ℕ) (env : Env) (h : Host) (m : Message)
+  → k ≤ more → process_message k env h m ≢ None → process_message more env h m ≢ None
+later_answers k more env h m least some is =
+  let it = some_of (process_message k env h m) some in
+  let up = later_fuel (more - k) k env h m it.0 it.1 in
+  let same : (more - k) + k ≡ more = omega (least) in
+  grind (up, same, is)
+
+pub by_cases : {C : Type 0} (test : Bool) → (test ≡ true → C) → (test ≡ false → C) → C
+by_cases true one other = one refl
+by_cases false one other = other refl
+
+-- The fuel that is enough for a message with this gas, at any depth.
+abbrev pub call_fuel : ℕ → ℕ
+call_fuel gas = gas + 2356226
+
+pub message_answers : (env : Env) (h : Host) (m : Message) → Precompiled
+  → process_message (call_fuel m.gas) env h m ≢ None
+message_answers env h m pre =
+  by_cases (leb m.depth 1024)
+    (λ under.
+      let small : m.depth ≤ 1024 = grind (under) in
+      later_answers (deep_fuel m.gas (1024 - m.depth)) (call_fuel m.gas) env h m
+        (omega (small, deep_fuel_is m.gas (1024 - m.depth)))
+        (deep_answers (1024 - m.depth) m.gas env pre h m (omega (small)) omega))
+    (λ beyond.
+      let over : 1024 < m.depth = grind (beyond) in
+      later_answers (suc (suc m.gas)) (call_fuel m.gas) env h m omega
+        (message_step (suc m.gas) env h m pre (λ shallow. absurd (omega (shallow, over))) omega))
+
+pub created_answers : (child : Child) (h : Host) (m : Message)
+  → ((world : Host) → child world m ≢ None) → created child h m ≢ None
+created_answers child h m some is = grind (is, some)
+
+pub whole_answers : (env : Env) (h : Host) (m : Message) → Precompiled
+  → process_message_call (call_fuel m.gas) env h m ≢ None
+whole_answers env h m pre is =
+  let all : (world : Host) (sent : Message) → sent.gas ≡ m.gas
+      → process_message (call_fuel m.gas) env world sent ≢ None =
+    λ world sent same none. message_answers env world sent pre (grind (none, same)) in
+  grind (is, all)
