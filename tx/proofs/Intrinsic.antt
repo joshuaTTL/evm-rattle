@@ -6,7 +6,8 @@ from RattleGenerated.Prelude use
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
     ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.tx.specs use zero_bytes
+from Rattle.tx.specs use gas_used, intrinsic_floor, intrinsic_regular, refund, zero_bytes
+from Rattle.u256.types use U256
 use Rattle.tx.crate.needs {𝓁} as goal
 
 -- No more zero bytes than bytes.
@@ -26,3 +27,20 @@ intrinsic_cost-returns-clause-regular known =
   | inr call ↦
       elim known.if-tx_type-eq4.branch [ inl set_code ↦ grind (auto, zeros) | inr other ↦ grind (auto, zeros) ]
   ]
+
+-- ---- The specification on known values
+
+-- A plain transfer costs 21000, and its floor is the same.
+pub transfer_costs : (to : U256) → (intrinsic_regular [] (Some to) [] 2 0 ≡ 21000) × (intrinsic_floor [] ≡ 21000)
+transfer_costs to = (refl, refl)
+
+-- A creation with the two bytes 00 01 as init code: 21000, five tokens at 4, 32000 and one word at 2.
+-- Its floor is 21000 and five tokens at 10.
+pub creation_costs : (intrinsic_regular (0 ∷ 1 ∷ []) None [] 2 0 ≡ 53022) × (intrinsic_floor (0 ∷ 1 ∷ []) ≡ 21050)
+creation_costs = (refl, refl)
+
+-- Of 100000 gas, 40000 are left and the counter is 20000: the refund is a fifth of the 60000
+-- used, and 48000 are paid. With a floor of 50000, that is paid.
+pub refund_is_capped : (refund 100000 40000 20000 ≡ 12000) × (gas_used 100000 40000 20000 21000 ≡ 48000)
+  × (gas_used 100000 40000 20000 50000 ≡ 50000)
+refund_is_capped = (refl, refl, refl)

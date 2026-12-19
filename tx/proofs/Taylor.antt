@@ -8,7 +8,7 @@ from RattleGenerated.Prelude use
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
     ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.tx.specs use TAYLOR_TERMS, taylor_exponential, taylor_loop, word_taylor_exponential, word_taylor_loop, word_taylor_round
+from Rattle.tx.specs use TAYLOR_TERMS, blob_gas_price, taylor_exponential, taylor_loop, word_taylor_exponential, word_taylor_loop, word_taylor_round
 from Rattle.u256.specs.Words use M, word
 from std.Path use ap, subst, sym, ◌∙◌
 use Rattle.tx.crate.needs {𝓁} as goal
@@ -104,3 +104,9 @@ pub word_taylor_is_exact : (factor numerator denominator value : ℕ) →
   taylor_exponential TAYLOR_TERMS factor numerator denominator ≡ Some value
 word_taylor_is_exact factor numerator denominator value same other =
   grind (word_loop_is_exact TAYLOR_TERMS 1 0 (factor * denominator) numerator denominator value)
+
+-- With no excess blob gas the price is the least one, 1: one round adds the first term, the
+-- next term is 0.
+pub blob_gas_price_at_zero : blob_gas_price 0 ≡ Some 1
+unfolding word_taylor_loop
+blob_gas_price_at_zero = refl
