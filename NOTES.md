@@ -300,6 +300,18 @@ Times are UTC, read with `date` on the server.
   both variants. 32 planted bugs refused. The code was restructured into phases with the same
   order of host calls; `admit` uses a local copy of the delegation test until the engine's has
   its contract.
+- 19:57 RIPEMD-160 and BLAKE2 F merged (commit 759fbcc; both proved builds exit 0; reference
+  binary 2a0236f6…, fast 79ba213e…; suite 11,990 pass on each; 0 of 14,664 jobs differ).
+  `ripemd160` equals a plain specification written from the RIPEMD-160 paper, and the BLAKE2
+  precompile equals RFC 7693's function F in EIP-152's wire format; both specifications are
+  evaluated by the checker on known vectors (pycryptodome's digests, EIP-152's vectors).
+  `precompiles::run` now states the whole result for every address except MODEXP (still the gas
+  left only), including what it returns for the out-of-scope precompiles (`UNSUPPORTED` with
+  the reason, or a halt when the gas is below that precompile's least cost). 39 planted bugs
+  refused. RIPEMD's gas is stated with the saturation that the code has (the plain cost
+  whenever the input is under 2^62 bytes). Three new `requires`, on private functions.
+  Speed of the two precompiles unchanged within noise (helper's unproved timings).
+
 
 
 
