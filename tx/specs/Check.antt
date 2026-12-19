@@ -1,0 +1,206 @@
+-- `check` and `prepare` as functions of the block and the transaction: `validate_transaction`
+-- (`transactions.py`, fork osaka) and the part of `check_transaction` (`fork.py`) that reads no
+-- account. The tests are in the order of the code, and each reason is the constant of the code.
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, ltb, max, min, not, true,
+    ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.common.types use
+    Authorization, UNSUPPORTED_INTERNAL_FAULT, UNSUPPORTED_SENDER_RECOVERY
+from Rattle.tx.types use
+    AUTHORIZATION_UNDECODABLE, BLOB_COUNT_EXCEEDED, BLOB_COUNT_ZERO, BLOB_GAS_EXCEEDED, BLOB_HASH_VERSION,
+    BLOB_TX_CREATION, Block, EMPTY_AUTHORIZATION_LIST, Failure, GAS_LIMIT_EXCEEDS_BLOCK, GAS_LIMIT_EXCEEDS_MAXIMUM,
+    INITCODE_TOO_LARGE, INTRINSIC_GAS_TOO_LOW, INVALID_SIGNATURE, MAX_FEE_BELOW_BASE_FEE,
+    MAX_FEE_PER_BLOB_GAS_TOO_LOW, NONCE_IS_MAX, PRIORITY_FEE_ABOVE_MAX_FEE, Prepared, Rejected,
+    SET_CODE_TX_CREATION, Transaction, UNKNOWN_TYPE, Unsupported, WRONG_CHAIN_ID
+from Rattle.tx.specs.Fees use
+    effective_gas_price, gas_limit_too_low, is_fee_market, prepared_fees, total_blob_gas
+from Rattle.tx.specs use LIMIT, blob_gas_price, intrinsic_floor, intrinsic_regular, is_creation
+from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use M, W, word
+
+-- ---- The signature (`recover_sender`, up to the recovery itself)
+
+-- The order of the curve secp256k1, and half of it rounded down.
+abbrev pub SECP256K1N : ℕ
+SECP256K1N = 115792089237316195423570985008687907852837564279074904382605163141518161494337
+
+abbrev pub SECP256K1N_HALF : ℕ
+SECP256K1N_HALF = 57896044618658097711785492504343953926418782139537452191302581570759080747168
+
+-- `v` of a legacy transaction: 27 or 28 (before EIP-155), or `35 + 2 * chain_id` and that plus
+-- one. `(v - 35) / 2` has to be a chain id (below 2^64) and the one of the block.
+abbrev pub legacy_v_fault : ℕ → ℕ → Option ℕ
+legacy_v_fault chain v =
+  cond (eqb v 27 || eqb v 28) None
+    (cond (ltb v 35) (Some INVALID_SIGNATURE)
+      (cond (leb W ((v - 35) / 2)) (Some INVALID_SIGNATURE)
+        (cond (eqb ((v - 35) / 2) chain) None (Some WRONG_CHAIN_ID))))
+
+-- `v` of a transaction: of any other type it is the parity, 0 or 1.
+abbrev pub v_fault : ℕ → ℕ → ℕ → Option ℕ
+v_fault tx_type chain v =
+  cond (eqb tx_type 0) (legacy_v_fault chain v) (cond (eqb v 0 || eqb v 1) None (Some INVALID_SIGNATURE))
+
+-- What is wrong with the signature, if anything: `v` first, then `0 < r < SECP256K1N`, then
+-- `0 < s <= SECP256K1N // 2`.
+abbrev pub signature_fault : Block → Transaction → Option ℕ
+signature_fault block tx =
+  elim (v_fault tx.tx_type (word block.chain_id) (word tx.sig_v)) [
+    Some reason ↦ Some reason
+  | None ↦
+      cond (eqb (word tx.sig_r) 0 || leb SECP256K1N (word tx.sig_r)) (Some INVALID_SIGNATURE)
+        (cond (eqb (word tx.sig_s) 0 || ltb SECP256K1N_HALF (word tx.sig_s)) (Some INVALID_SIGNATURE) None)
+  ]
+
+-- What `check_v` returns.
+abbrev pub v_checked : Block → Transaction → Result ⊤ ℕ
+v_checked block tx =
+  elim (v_fault tx.tx_type (word block.chain_id) (word tx.sig_v)) [ Some reason ↦ Err reason | None ↦ Ok tt ]
+
+-- What `check_signature` returns.
+abbrev pub signature_checked : Block → Transaction → Result ⊤ ℕ
+signature_checked block tx = elim (signature_fault block tx) [ Some reason ↦ Err reason | None ↦ Ok tt ]
+
+-- ---- The lists
+
+-- Whether some authorization cannot be decoded: its nonce is not below 2^64 or its `y_parity` is
+-- not below 2^8.
+abbrev pub undecodable : List Authorization → Bool
+undecodable [] = false
+undecodable (a ∷ rest) = leb W (word a.nonce) || leb 256 (word a.y_parity) || undecodable rest
+
+-- Whether every blob hash has the version 1 in its first byte (`VERSIONED_HASH_VERSION_KZG`):
+-- the top byte of its top limb.
+abbrev pub versioned : List U256 → Bool
+versioned [] = true
+versioned (hash ∷ rest) = eqb (hash.w3 / 72057594037927936) 1 && versioned rest
+
+-- ---- `check`
+
+-- What `check` finds.
+pub data Verdict : Type 0 where
+  -- The transaction is invalid, for this reason.
+  Invalid : ℕ → Verdict
+  -- The blob gas price has no value after `TAYLOR_TERMS` terms, which cannot be.
+  Faulty : Verdict
+  -- Every test passed.
+  Accepted : Verdict
+
+-- A test: if `bad`, the transaction is invalid for `reason`; else the tests after it decide.
+abbrev pub unless : Bool → ℕ → Verdict → Verdict
+unless bad reason rest = cond bad (Invalid reason) rest
+
+-- The regular intrinsic cost and the calldata floor of the transaction.
+abbrev pub regular_of : Transaction → ℕ
+regular_of tx = intrinsic_regular tx.«data» tx.to tx.access_list tx.tx_type (length tx.authorizations)
+
+abbrev pub floor_of : Transaction → ℕ
+floor_of tx = intrinsic_floor tx.«data»
+
+-- The tests on the blobs of a transaction of type 3, given the blob gas price, and the last
+-- tests of `check_transaction`: no creation of type 3 or 4, and no type 4 without authorizations.
+abbrev pub blob_tests : Transaction → ℕ → Verdict
+blob_tests tx blob_price =
+  unless (eqb tx.tx_type 3 && eqb (length tx.blob_hashes) 0) BLOB_COUNT_ZERO (
+  unless (eqb tx.tx_type 3 && ltb 6 (length tx.blob_hashes)) BLOB_COUNT_EXCEEDED (
+  unless (eqb tx.tx_type 3 && not (versioned tx.blob_hashes)) BLOB_HASH_VERSION (
+  unless (eqb tx.tx_type 3 && ltb (word tx.max_fee_per_blob_gas) blob_price) MAX_FEE_PER_BLOB_GAS_TOO_LOW (
+  unless (is_creation tx.to && eqb tx.tx_type 3) BLOB_TX_CREATION (
+  unless (is_creation tx.to && eqb tx.tx_type 4) SET_CODE_TX_CREATION (
+  unless (eqb tx.tx_type 4 && eqb (length tx.authorizations) 0) EMPTY_AUTHORIZATION_LIST
+  Accepted))))))
+
+-- The tests of `check_transaction` on the fees: the signature if there is one, the effective gas
+-- price (`None`: the maximum fee is below the base fee), the blob gas price, then the blobs.
+abbrev pub fee_tests : Block → Transaction → Verdict
+fee_tests block tx =
+  elim (cond tx.has_signature (signature_fault block tx) None) [
+    Some reason ↦ Invalid reason
+  | None ↦
+      elim (effective_gas_price (is_fee_market tx.tx_type) (word tx.gas_price) (word tx.max_fee_per_gas)
+              (word tx.max_priority_fee_per_gas) (word block.base_fee)) [
+        None ↦ Invalid MAX_FEE_BELOW_BASE_FEE
+      | Some price ↦
+          elim (blob_gas_price (word block.excess_blob_gas)) [
+            None ↦ Faulty
+          | Some blob_price ↦ blob_tests tx blob_price
+          ]
+      ]
+  ]
+
+-- `check`: the first test that fails gives the reason. The type is known (0 to 4); every
+-- authorization can be decoded; `validate_transaction`: the gas limit covers the intrinsic cost
+-- and the calldata floor, the init code of a creation is at most 49152 bytes
+-- (`MAX_INIT_CODE_SIZE`), the gas limit is at most 2^24 (`TX_MAX_GAS_LIMIT`), the nonce is below
+-- 2^64 - 1, the priority fee of a fee-market transaction is at most its maximum fee;
+-- `check_transaction`: the gas limit is at most that of the block, the blob gas is at most
+-- 1179648 (`MAX_BLOB_GAS_PER_BLOCK`), the chain id (of a transaction that is not legacy) is that
+-- of the block; then the tests on the fees.
+abbrev pub check : Block → Transaction → Verdict
+check block tx =
+  unless (ltb 4 tx.tx_type) UNKNOWN_TYPE (
+  unless (undecodable tx.authorizations) AUTHORIZATION_UNDECODABLE (
+  unless (gas_limit_too_low (word tx.gas_limit) (min (regular_of tx) LIMIT) (min (floor_of tx) LIMIT)) INTRINSIC_GAS_TOO_LOW (
+  unless (is_creation tx.to && ltb 49152 (length tx.«data»)) INITCODE_TOO_LARGE (
+  unless (ltb 16777216 (word tx.gas_limit)) GAS_LIMIT_EXCEEDS_MAXIMUM (
+  unless (leb 18446744073709551615 (word tx.nonce)) NONCE_IS_MAX (
+  unless (is_fee_market tx.tx_type && ltb (word tx.max_fee_per_gas) (word tx.max_priority_fee_per_gas)) PRIORITY_FEE_ABOVE_MAX_FEE (
+  unless (ltb (word block.gas_limit) (word tx.gas_limit)) GAS_LIMIT_EXCEEDS_BLOCK (
+  unless (ltb 1179648 (total_blob_gas tx.tx_type (length tx.blob_hashes))) BLOB_GAS_EXCEEDED (
+  unless (not (eqb tx.tx_type 0) && not (eqb (word tx.chain_id) (word block.chain_id))) WRONG_CHAIN_ID
+  (fee_tests block tx))))))))))
+
+-- What `check` hands on of a transaction that it accepts: the fees (`prepared_fees`), the
+-- intrinsic cost and the calldata floor, and the environment: the block, the blob gas price of
+-- the block, the sender as the origin, and the blob hashes and the authorizations as they are.
+-- (The effective gas price of the environment is in `prepared_fees`.)
+abbrev pub prepared : Block → Transaction → Prepared → Type 0
+prepared block tx it =
+  prepared_fees block tx it
+  × (it.intrinsic_regular ≡ regular_of tx)
+  × (it.calldata_floor ≡ floor_of tx)
+  × (blob_gas_price (word block.excess_blob_gas) ≡ Some (word it.env.blob_gas_price))
+  × (it.env.chain_id ≡ block.chain_id)
+  × (it.env.coinbase ≡ block.coinbase)
+  × (it.env.number ≡ block.number)
+  × (it.env.timestamp ≡ block.timestamp)
+  × (it.env.block_gas_limit ≡ block.gas_limit)
+  × (it.env.base_fee ≡ block.base_fee)
+  × (it.env.prev_randao ≡ block.prev_randao)
+  × (it.env.excess_blob_gas ≡ block.excess_blob_gas)
+  × (it.env.block_hashes ≡ block.block_hashes)
+  × (it.env.origin ≡ tx.sender)
+  × (it.env.blob_hashes ≡ tx.blob_hashes)
+  × (it.env.authorizations ≡ tx.authorizations)
+
+-- That `check` returned what the verdict says: the reason, the fault, or a prepared transaction
+-- with every field as above.
+abbrev pub Checks : Verdict → Block → Transaction → Result (Option Prepared) ℕ → Type 0
+Checks verdict block tx result =
+  elim verdict [
+    Invalid reason ↦ result ≡ Err reason
+  | Faulty ↦ result ≡ Ok None
+  | Accepted ↦ elim result [ Ok found ↦ elim found [ Some it ↦ prepared block tx it | None ↦ ⊥ ] | Err reason ↦ ⊥ ]
+  ]
+
+-- ---- `prepare`
+
+-- Why `prepare` fails, if it does: the reason of `check`; the fault (`UNSUPPORTED_INTERNAL_FAULT`);
+-- or, for a transaction that `check` accepts, that the sender is not given and would have to be
+-- recovered from the signature (`UNSUPPORTED_SENDER_RECOVERY`).
+abbrev pub prepare : Block → Transaction → Option Failure
+prepare block tx =
+  elim (check block tx) [
+    Invalid reason ↦ Some (Rejected reason)
+  | Faulty ↦ Some (Unsupported UNSUPPORTED_INTERNAL_FAULT)
+  | Accepted ↦ cond tx.sender_known None (Some (Unsupported UNSUPPORTED_SENDER_RECOVERY))
+  ]
+
+-- That `prepare` returned what `prepare` above says: that failure, or a prepared transaction
+-- with every field as `prepared` says.
+abbrev pub Prepares : Option Failure → Block → Transaction → Result Prepared Failure → Type 0
+Prepares outcome block tx result =
+  elim outcome [
+    Some failure ↦ result ≡ Err failure
+  | None ↦ elim result [ Ok it ↦ prepared block tx it | Err failure ↦ ⊥ ]
+  ]

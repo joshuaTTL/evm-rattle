@@ -9,6 +9,14 @@ from Rattle.tx.specs use LIMIT, access_list_cost as cost_of, word_taylor_exponen
 from Rattle.u256.specs.Words use M, word
 from native.List use length
 from std.Path use ◌≡◌
+from RattleGenerated.Prelude use List, [], ◌++◌
+from Rattle.tx.crate.given use
+    copy_authorizations-given, copy_words-given, destroy_doomed-given, undecodable-given, versioned-given,
+    warm_access_list-given, warm_keys-given, warm_precompiles-given
+from Rattle.tx.specs.Check use undecodable as undecodable_of, versioned as versioned_of
+from Rattle.tx.specs.Run use
+    destroy_each, warm_access_list as warm_list_of, warm_keys as warm_keys_of, warm_range
+from native.List use drop
 
 -- The count and the zero bytes that are left make those of the whole data. The count is no more
 -- than the bytes that are passed, so adding one never stops at the largest `u64`.
@@ -36,4 +44,61 @@ taylor_exponential = record {
     × (word_taylor_loop (4096 - now.terms-counter) (word now.i) (word now.output) (word now.accumulated)
          (word now.numerator) (word now.denominator)
        ≡ word_taylor_exponential (word now.factor) (word now.numerator) (word now.denominator));
+}
+
+-- ---- The loops of `check` and of `run`
+
+-- What is left of the list decides: the tuples that are passed can all be decoded.
+abbrev pub undecodable {𝓁} : undecodable-given {𝓁, _}
+undecodable = record {
+  loop-a = λ now. undecodable_of now.a-iterator ≡ undecodable_of now.list.now;
+}
+
+-- What is left of the list decides: the hashes that are passed all have the version.
+abbrev pub versioned {𝓁} : versioned-given {𝓁, _}
+versioned = record {
+  loop-hash = λ now. versioned_of now.hash-iterator ≡ versioned_of now.hashes.now;
+}
+
+-- The copy so far and what is left make the list.
+abbrev pub copy_words {𝓁} : copy_words-given {𝓁, _}
+copy_words = record {
+  loop-word = λ now. now.copy ++ now.word-iterator ≡ now.list.now;
+}
+
+abbrev pub copy_authorizations {𝓁} : copy_authorizations-given {𝓁, _}
+copy_authorizations = record {
+  loop-a = λ now. now.copy ++ now.a-iterator ≡ now.list.now;
+}
+
+-- Warming what is left, from the host as it is now, gives what warming all gives from the host
+-- at the start.
+abbrev pub warm_keys {𝓁} : warm_keys-given {𝓁, _}
+warm_keys = record {
+  loop-key = λ now. warm_keys_of now.host.old now.index now.key-iterator ≡ warm_keys_of now.args.host.old now.index now.keys.now;
+}
+
+abbrev pub warm_access_list {𝓁} : warm_access_list-given {𝓁, _}
+warm_access_list = record {
+  loop-access = λ now. warm_list_of now.host.old now.access-iterator ≡ warm_list_of now.args.host.old now.list.now;
+}
+
+-- The addresses from the counter to 17, from the host as it is now, give what 1 to 17 give from
+-- the host at the start.
+abbrev pub warm_precompiles {𝓁} : warm_precompiles-given {𝓁, _}
+warm_precompiles = record {
+  loop-precompile = λ now.
+    (1 ≤ now.precompile) × (now.precompile ≤ 18) × (now.precompile-end ≡ 18)
+    × (warm_range now.host.old now.precompile (18 - now.precompile) ≡ warm_range now.args.host.old 1 17);
+}
+
+-- The list of the doomed accounts stays as it is, and destroying those from the counter on,
+-- from the host as it is now, gives what destroying all gives from the host at the start.
+abbrev pub destroy_doomed {𝓁} : destroy_doomed-given {𝓁, _}
+destroy_doomed = record {
+  loop-i = λ now.
+    (now.host.old.doomed ≡ now.args.host.old.doomed)
+    × (now.i-end ≡ length now.args.host.old.doomed)
+    × (now.i ≤ now.i-end)
+    × (destroy_each now.host.old (drop now.i now.host.old.doomed) ≡ destroy_each now.args.host.old now.args.host.old.doomed);
 }
