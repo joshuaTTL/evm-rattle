@@ -1,7 +1,8 @@
 #!/bin/sh
 # Copies the files that `interp` shares with `reference`: every source but `local.rt`, the specs
 # and the proofs. `interp/src/local.rt` (the fast loop) is the one file of its own. Three shared
-# files differ in one place each:
+# files differ in one place each, and `interp` has proof files of its own for the fast loop
+# (`proofs/Fast*.antt`, listed in its `proofs/Lib.antt` after `Run`):
 #   src/frame.rt             the stack has its room from the start (`Vec::with_capacity(1024)`);
 #                            this script writes that line
 #   proofs/Invariants.antt   the records of the loops of `local.rt` (`local-run`, `local-plain`)
@@ -15,6 +16,12 @@ status=0
 # What `interp` holds for the file `reference/$1`.
 shared() {
     case "$1" in
+        proofs/Lib.antt)
+            # The reference's modules, and after `Run` the modules that only the fast loop has
+            # (`proofs/Fast*.antt`), as `interp/proofs/Lib.antt` lists them.
+            own=$(grep "^pub mod Fast" interp/proofs/Lib.antt)
+            awk -v own="$own" '{ print } $0 == "pub mod Run" && own != "" { print own }' "reference/$1"
+            ;;
         src/frame.rt)
             sed 's|^            stack: Vec::new(),$|            // Room for the most items that it can hold, so that pushing never moves it.\n            stack: Vec::with_capacity(1024),|' "reference/$1"
             ;;
@@ -49,6 +56,7 @@ for name in $names; do
 done
 # A file that only `interp` has, apart from `src/local.rt`, is not shared text.
 for name in $(cd interp && find src specs proofs -type f ! -path src/local.rt | sort); do
+    case "$name" in proofs/Fast*.antt) continue ;; esac
     [ -f "reference/$name" ] || { echo "interp/$name is not in reference"; status=1; }
 done
 grep -q "Vec::with_capacity(1024)" interp/src/frame.rt || { echo "interp/src/frame.rt: the stack capacity line is missing"; status=1; }

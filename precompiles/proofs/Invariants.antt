@@ -13,6 +13,19 @@ from Rattle.precompiles.specs.Sha256 use be_words, block_word, extended, hashed,
 from native.List use drop, take
 from std.List use [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
+-- For `bigint.rt` and `modexp.rt`.
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.crate.given use
+    bigint-add-given, bigint-from_be_bytes-given, bigint-is_one-given, bigint-is_zero-given,
+    bigint-long_remainder-given, bigint-mul-given, bigint-same-given, bigint-sub-given,
+    bigint-to_be_bytes-given, bigint-trim-given, modexp-power-given,
+    bigint-add_back-given, bigint-reduce-given, bigint-short-given, bigint-take_multiple-given
+from Rattle.u256.specs.Lemmas.Quotients use read, rest
+from std.Bool use cond, false
+from Rattle.precompiles.specs.Bigint use number
+from Rattle.u256.specs.Words use W
+from native.List use get_or, length
 
 -- The first t words of the array are the schedule as far as it has been extended.
 abbrev pub sha256-schedule {𝓁} : sha256-schedule-given {𝓁, _}
@@ -79,4 +92,152 @@ blake2-compress = record {
 abbrev pub blake2-output_of {𝓁} : blake2-output_of-given {𝓁, _}
 blake2-output_of = record {
   loop-word = λ now. now.output ++ b2.le_words now.word-iterator ≡ b2.le_words now.h.now;
+}
+
+-- ---- Numbers as vectors of limbs (`bigint.rt`)
+-- The limbs that are full, and the one that is being filled, are the bytes that have been read.
+abbrev pub bigint-from_be_bytes {𝓁} : bigint-from_be_bytes-given {𝓁, _}
+bigint-from_be_bytes = record {
+  loop-k = λ now.
+    (now.len ≡ length now.bytes.now)
+    × (length now.limbs ≡ now.k / 8)
+    × (now.weight ≡ 256 ^ (now.k % 8))
+    × (now.limb < now.weight)
+    × (number now.limbs + W ^ (now.k / 8) * now.limb ≡ of_big_endian (drop (length now.bytes.now - now.k) now.bytes.now));
+}
+
+-- The bytes so far, then the low bytes that are left.
+abbrev pub bigint-to_be_bytes {𝓁} : bigint-to_be_bytes-given {𝓁, _}
+bigint-to_be_bytes = record {
+  loop-k = λ now.
+    now.bytes ++ big_endian (now.len - now.k) (number now.limbs.now) ≡ big_endian now.len (number now.limbs.now);
+}
+
+-- The number stays, and each round takes one limb off.
+abbrev pub bigint-trim {𝓁} : bigint-trim-given {𝓁, _}
+bigint-trim = record {
+  loop-round = λ now.
+    (number now.limbs.old ≡ number now.args.limbs.old)
+    × (length now.limbs.old + now.round ≡ length now.args.limbs.old);
+}
+
+-- The rows of `a` that are done, times `b`. The limbs above them are still zero.
+abbrev pub bigint-mul {𝓁} : bigint-mul-given {𝓁, _}
+bigint-mul = record {
+  loop-i = λ now.
+    (length now.product ≡ length now.a.now + length now.b.now)
+    × (number now.product ≡ number (take now.i now.a.now) * number now.b.now)
+    × ((k : ℕ) → now.i + length now.b.now ≤ k → get_or now.product k 0 ≡ 0);
+  loop-j = λ now.
+    (length now.product ≡ length now.a.now + length now.b.now)
+    × (now.x ≡ get_or now.a.now now.i 0)
+    × (number now.product + W ^ (now.i + now.j) * now.carry
+        ≡ number (take now.i now.a.now) * number now.b.now + W ^ now.i * now.x * number (take now.j now.b.now))
+    × ((k : ℕ) → now.i + length now.b.now ≤ k → get_or now.product k 0 ≡ 0);
+}
+
+-- The sum of the limbs so far, with the carry that goes on.
+abbrev pub bigint-add {𝓁} : bigint-add-given {𝓁, _}
+bigint-add = record {
+  loop-i = λ now.
+    (length now.sum ≡ now.i)
+    × (number now.sum + W ^ now.i * cond now.c 1 0
+        ≡ number (take now.i now.a.now) + number (take now.i now.b.now) + cond now.args.carry 1 0);
+}
+
+-- The difference of the limbs so far, with the borrow that goes on. It is below one limb more.
+abbrev pub bigint-sub {𝓁} : bigint-sub-given {𝓁, _}
+bigint-sub = record {
+  loop-i = λ now.
+    (length now.difference ≡ now.i)
+    × (number now.difference + number (take now.i now.b.now)
+        ≡ number (take now.i now.a.now) + W ^ now.i * cond now.borrow 1 0)
+    × (number now.difference < W ^ now.i);
+}
+
+-- The limbs so far are the same number.
+abbrev pub bigint-same {𝓁} : bigint-same-given {𝓁, _}
+bigint-same = record {
+  loop-i = λ now. number (take now.i now.a.now) ≡ number (take now.i now.b.now);
+}
+
+-- The limbs so far are zero.
+abbrev pub bigint-is_zero {𝓁} : bigint-is_zero-given {𝓁, _}
+bigint-is_zero = record {
+  loop-i = λ now. number (take now.i now.limbs.now) ≡ 0;
+}
+
+-- The limbs so far are one.
+abbrev pub bigint-is_one {𝓁} : bigint-is_one-given {𝓁, _}
+bigint-is_one = record {
+  loop-i = λ now. number (take now.i now.limbs.now) ≡ 1;
+}
+
+-- The remainder of the limbs that have been read, from the top; and within a limb, of those
+-- limbs and the bits of it that have been read.
+abbrev pub bigint-long_remainder {𝓁} : bigint-long_remainder-given {𝓁, _}
+bigint-long_remainder = record {
+  loop-k = λ now.
+    (number now.r < number now.v.now)
+    × (number now.r ≡ number (drop (length now.u.now - now.k) now.u.now) % number now.v.now);
+  loop-bit = λ now.
+    (now.bit ≤ 64)
+    × (number now.r < number now.v.now)
+    × (now.rest ≡ rest W now.bit now.x)
+    × (number now.r
+        ≡ (number (drop (length now.u.now - now.k) now.u.now) * 2 ^ now.bit + read W now.bit now.x) % number now.v.now);
+}
+
+-- ---- MODEXP (`modexp.rt`)
+
+-- The result is the base to the bytes of the exponent that have been read, modulo the modulus;
+-- and within a byte, to those bytes and the bits of it that have been read. Before the first set
+-- bit that part of the exponent is zero.
+abbrev pub modexp-power {𝓁} : modexp-power-given {𝓁, _}
+modexp-power = record {
+  loop-i = λ now.
+    (number now.result ≡ number now.b ^ of_big_endian (take now.i now.exponent.now) % number now.m)
+    × (now.started ≡ false → of_big_endian (take now.i now.exponent.now) ≡ 0);
+  loop-bit = λ now.
+    (now.bit ≤ 8)
+    × (now.rest ≡ rest 256 now.bit now.byte)
+    × (number now.result
+        ≡ number now.b ^ (of_big_endian (take now.i now.exponent.now) * 2 ^ now.bit + read 256 now.bit now.byte)
+          % number now.m)
+    × (now.started ≡ false
+        → of_big_endian (take now.i now.exponent.now) * 2 ^ now.bit + read 256 now.bit now.byte ≡ 0);
+}
+
+-- ---- Division by guessed digits (`bigint.rt`)
+
+-- After `i` limbs, the multiple of the low `i` limbs of `vn` is gone from `un`, up to what is
+-- still carried: the carry of the product and the borrow.
+abbrev pub bigint-take_multiple {𝓁} : bigint-take_multiple-given {𝓁, _}
+bigint-take_multiple = record {
+  loop-i = λ now.
+    (length now.un.old ≡ length now.args.un.old)
+    × (number now.un.old + now.digit * number (take now.i now.vn.now) * W ^ now.j
+        ≡ number now.args.un.old + (now.carry + cond now.borrow 1 0) * W ^ (now.j + now.i));
+}
+
+abbrev pub bigint-add_back {𝓁} : bigint-add_back-given {𝓁, _}
+bigint-add_back = record {
+  loop-i = λ now.
+    (length now.un.old ≡ length now.args.un.old)
+    × (number now.un.old + cond now.c 1 0 * W ^ (now.j + now.i)
+        ≡ number now.args.un.old + number (take now.i now.vn.now) * W ^ now.j);
+}
+
+-- What is left differs from the start by a multiple of `v`.
+abbrev pub bigint-reduce {𝓁} : bigint-reduce-given {𝓁, _}
+bigint-reduce = record {
+  loop-k = λ now. number now.left % number now.v.now ≡ number now.args.un % number now.v.now;
+}
+
+-- ---- Division by one limb (`bigint.rt`)
+
+-- What is left is the remainder of the limbs read so far, which are the top ones.
+abbrev pub bigint-short {𝓁} : bigint-short-given {𝓁, _}
+bigint-short = record {
+  loop-k = λ now. now.rest ≡ number (drop (length now.u.now - now.k) now.u.now) % now.d;
 }

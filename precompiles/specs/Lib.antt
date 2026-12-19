@@ -31,3 +31,12 @@ pub mod Runs
 pub mod RunsTests
 pub from Rattle.precompiles.specs.Runs use
     blake2f_run, finished, is_precompile_address, ripemd160_run, unsupported_floor, unsupported_reason, unsupported_run
+-- Numbers as lists of limbs, for MODEXP.
+pub mod Bigint
+
+pub from Rattle.precompiles.specs.Bigint use number
+
+-- MODEXP as a function of the input.
+pub mod Modexp
+
+pub from Rattle.precompiles.specs.Modexp use modexp_output, modexp_result, modexp_run, modexp_value

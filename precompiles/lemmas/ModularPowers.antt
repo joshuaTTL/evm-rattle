@@ -1,0 +1,186 @@
+-- Square and multiply modulo any number, with the exponent read from the top a byte at a time.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.specs.Modexp use modexp_output, modexp_value
+from Rattle.u256.specs.Lemmas.Powers use mod_product
+from Rattle.u256.specs.Lemmas.Quotients use read, read_bit, read_end, read_start, rest
+from Rattle.u256.specs.Lemmas.Shifts use mod_times
+from native.Bits use two-pow-pos
+from native.Bool use leb
+from native.List use get_or, length, length-append, take, take-suc
+from native.Nat use
+    div-add-mod, mod-eq_of_lt, mod-lt, mod-mod, mod-one, mul-add-mod_self_left, mul-le-mul_left, mul-mod, pow-add, pow-suc,
+    pow-zero
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌≡◌
+
+-- Squaring doubles the exponent.
+pub square_step : (base m h result squared : ℕ) → 0 < m
+  → result ≡ base ^ h % m → squared ≡ (result * result) % m → squared ≡ base ^ (2 * h) % m
+square_step base m h result squared pos is_power is_square =
+  let double : base ^ (h + h) ≡ base ^ h * base ^ h = pow-add base h h in
+  let same : 2 * h ≡ h + h = omega in
+  let folded : ((base ^ h % m) * (base ^ h % m)) % m ≡ (base ^ h * base ^ h) % m =
+    mod_product (base ^ h) (base ^ h) m pos in
+  grind
+
+-- Multiplying by the base adds one to the exponent.
+pub multiply_step : (base m k squared final : ℕ) → 0 < m
+  → squared ≡ base ^ k % m → final ≡ (squared * base) % m → final ≡ base ^ (k + 1) % m
+multiply_step base m k squared final pos is_power is_product =
+  let next : base ^ suc k ≡ base ^ k * base = pow-suc base k in
+  let same : k + 1 ≡ suc k = omega in
+  let folded : ((base ^ k % m) * base) % m ≡ (base ^ k * base) % m = mod_times (base ^ k) base m pos in
+  grind
+
+-- A round that squares, for a bit that is not set.
+pub round_square : (b m h p squared : ℕ) (top : Bool) → 0 < m
+  → top ≡ false → p ≡ b ^ h % m → squared ≡ (p * p) % m → squared ≡ b ^ (2 * h + cond top 1 0) % m
+round_square b m h p squared top pos no_bit is_power is_square =
+  let done = square_step b m h p squared pos is_power is_square in
+  grind
+
+-- A round that squares and multiplies, for a bit that is set.
+pub round_multiply : (b m h p squared final : ℕ) (top : Bool) → 0 < m
+  → top ≡ true → p ≡ b ^ h % m → squared ≡ (p * p) % m → final ≡ (squared * b) % m
+  → final ≡ b ^ (2 * h + cond top 1 0) % m
+round_multiply b m h p squared final top pos bit is_power is_square is_product =
+  let squared_is = square_step b m h p squared pos is_power is_square in
+  let done = multiply_step b m (2 * h) squared final pos squared_is is_product in
+  grind
+
+-- The round of the first set bit: the power is the base to 0, and squaring it is skipped.
+pub round_first : (b m h p final : ℕ) (top : Bool) → 0 < m
+  → top ≡ true → h ≡ 0 → p ≡ b ^ h % m → final ≡ (p * b) % m → final ≡ b ^ (2 * h + cond top 1 0) % m
+round_first b m h p final top pos bit none is_power is_product =
+  let done = multiply_step b m h p final pos is_power is_product in
+  grind
+
+-- A round before the first set bit, for a bit that is not set: nothing changes.
+pub round_none : (b m h p : ℕ) (top : Bool)
+  → top ≡ false → h ≡ 0 → p ≡ b ^ h % m → p ≡ b ^ (2 * h + cond top 1 0) % m
+round_none b m h p top no_bit none is_power = grind
+
+-- One round of the loop over the bits of a byte of the exponent. `hi` is the bytes before it,
+-- and `t` bits of the byte have been read: `p` is `b` to those, and `started` says whether they
+-- have a set bit. Doubling what stays of the byte gives the next bit, `top`, as the carry.
+pub power_step : (byte b m hi t t1 now doubled p next : ℕ) (top started any : Bool)
+  → t1 ≡ t + 1
+  → now ≡ rest 256 t byte → p ≡ b ^ (hi * 2 ^ t + read 256 t byte) % m
+  → (started ≡ false → hi * 2 ^ t + read 256 t byte ≡ 0)
+  → now < 2 ^ 8 → doubled < 2 ^ 8 → doubled ≡ (now + now) % 2 ^ 8 → top ≡ leb (2 ^ 8) (now + now)
+  → ((h : ℕ) → p ≡ b ^ h % m → (started ≡ false → h ≡ 0) → next ≡ b ^ (2 * h + cond top 1 0) % m)
+  → (any ≡ false → started ≡ false) → (any ≡ false → top ≡ false)
+  → (doubled ≡ rest 256 t1 byte) × (next ≡ b ^ (hi * 2 ^ t1 + read 256 t1 byte) % m)
+    × (any ≡ false → hi * 2 ^ t1 + read 256 t1 byte ≡ 0)
+power_step byte b m hi t t1 now doubled p next top started any step is_rest is_power none small_now small is_doubled is_top round still no_bit =
+  let same : t1 ≡ suc t = omega in
+  let small_b : doubled < 256 = omega in
+  let cases : (now + now < 2 ^ 8) ⊎ (2 ^ 8 ≤ now + now) = omega in
+  let sum : doubled + cond top 256 0 ≡ now + now =
+    elim cases [ inl lo ↦ grind (is_doubled, is_top, lo) | inr hi ↦ grind (is_doubled, is_top, hi) ] in
+  let bit = read_bit 256 t byte now doubled top is_rest small_b sum in
+  let h = hi * 2 ^ t + read 256 t byte in
+  let powered = round h is_power none in
+  let up : 2 ^ suc t ≡ 2 ^ t * 2 = pow-suc 2 t in
+  let moved : hi * 2 ^ t1 + read 256 t1 byte ≡ 2 * h + cond top 1 0 = grind (same, bit.1, up) in
+  (grind (same, bit.0), grind (moved, powered), λ quiet. grind (moved, none (still quiet), no_bit quiet))
+
+-- A byte after others: they move up by one byte.
+pub big_snoc : (xs : List ℕ) (x : ℕ) → of_big_endian (xs ++ [ x ]) ≡ of_big_endian xs * 256 + x
+big_snoc [] x = grind (pow-zero 256)
+big_snoc (y ∷ ys) x = grind (big_snoc ys x, length-append ys [ x ], pow-add 256 (length ys) 1, pow-suc 256 (length ys))
+
+-- A byte that has been read in full joins the bytes before it.
+pub byte_read : (bytes : List ℕ) (i byte : ℕ) → i < length bytes → byte ≡ get_or bytes i 0
+  → of_big_endian (take (i + 1) bytes) ≡ of_big_endian (take i bytes) * 2 ^ 8 + read 256 8 byte
+byte_read bytes i byte inside is_byte =
+  let next : take (suc i) bytes ≡ take i bytes ++ [ get_or bytes i 0 ] = take-suc bytes i 0 inside in
+  let same : i + 1 ≡ suc i = omega in
+  let all : read 256 8 byte ≡ byte = read_end 8 byte (two-pow-pos 8) in
+  let eight : 2 ^ 8 ≡ 256 = refl in
+  grind (next, same, all, eight, is_byte, big_snoc (take i bytes) (get_or bytes i 0))
+
+-- A power of a remainder is the power, modulo the same number.
+pub power_of_remainder : (a m e : ℕ) → (a % m) ^ e % m ≡ a ^ e % m
+power_of_remainder a m zero = grind (pow-zero (a % m), pow-zero a)
+power_of_remainder a m (suc e) =
+  let l : (a % m) ^ suc e ≡ (a % m) ^ e * (a % m) = pow-suc (a % m) e in
+  let r : a ^ suc e ≡ a ^ e * a = pow-suc a e in
+  let one : (a % m) ^ e * (a % m) % m ≡ ((a % m) ^ e % m) * (a % m % m) % m = mul-mod ((a % m) ^ e) (a % m) m in
+  let two : a ^ e * a % m ≡ (a ^ e % m) * (a % m) % m = mul-mod (a ^ e) a m in
+  grind (l, r, one, two, mod-mod a m, power_of_remainder a m e)
+
+-- ---- What the output is
+
+-- As many bytes as were asked for.
+pub big_length : (count n : ℕ) → length (big_endian count n) ≡ count
+big_length zero n = refl
+big_length (suc count) n = grind (big_length count n)
+
+byte_power : (count : ℕ) → 2 ^ (8 * count) ≡ 256 ^ count
+byte_power zero = grind (pow-zero 2, pow-zero 256)
+byte_power (suc count) =
+  let same : 8 * suc count ≡ 8 * count + 8 = omega in
+  let eight : 2 ^ 8 ≡ 256 = refl in
+  grind (same, eight, pow-add 2 (8 * count) 8, pow-suc 256 count, byte_power count)
+
+-- A number modulo `p * 256`: the byte above `p`, and the number modulo `p`.
+mod_split : (n p : ℕ) → 0 < p → n % (p * 256) ≡ (n / p % 256) * p + n % p
+mod_split n p pos =
+  let q = n / p in
+  let low : p * q + n % p ≡ n = div-add-mod n p in
+  let high : 256 * (q / 256) + q % 256 ≡ q = div-add-mod q 256 in
+  let left = p * (q % 256) + n % p in
+  let byte : q % 256 < 256 = mod-lt q (omega) in
+  let le : q % 256 ≤ 255 = omega in
+  let most : p * (q % 256) ≤ p * 255 = mul-le-mul_left p le in
+  let under : n % p < p = mod-lt n pos in
+  let below : left < p * 256 = omega in
+  let whole : (p * 256) * (q / 256) + left ≡ n = grind (low, high) in
+  let one : ((p * 256) * (q / 256) + left) % (p * 256) ≡ left % (p * 256) = mul-add-mod_self_left (p * 256) (q / 256) left in
+  let small : left % (p * 256) ≡ left = mod-eq_of_lt below in
+  grind (whole, one, small)
+
+power_positive : (count : ℕ) → 0 < 256 ^ count
+power_positive zero = grind (pow-zero 256)
+power_positive (suc count) = omega (power_positive count, pow-suc 256 count)
+
+-- The bytes, read back, are the number modulo what that many bytes can hold.
+pub big_value : (count n : ℕ) → of_big_endian (big_endian count n) ≡ n % 256 ^ count
+big_value zero n = grind (pow-zero 256, mod-one n)
+big_value (suc count) n =
+  let p = 256 ^ count in
+  let split = mod_split n p (power_positive count) in
+  grind (split, byte_power count, big_length count n, big_value count n, pow-suc 256 count)
+
+-- The output has the length of the modulus.
+pub output_length : (base exponent modulus : List ℕ)
+  → length (modexp_output base exponent modulus) ≡ length modulus
+output_length base exponent modulus =
+  big_length (length modulus) (modexp_value (of_big_endian base) (of_big_endian exponent) (of_big_endian modulus))
+
+-- The output, read back, is the power modulo the modulus, and zero for a modulus of zero. The
+-- modulus fits in its bytes, as it does when each of them is below 256.
+pub output_value : (base exponent modulus : List ℕ) → of_big_endian modulus < 256 ^ length modulus
+  → of_big_endian (modexp_output base exponent modulus)
+    ≡ modexp_value (of_big_endian base) (of_big_endian exponent) (of_big_endian modulus)
+output_value base exponent modulus fits =
+  let b = of_big_endian base in
+  let e = of_big_endian exponent in
+  let m = of_big_endian modulus in
+  let v = modexp_value b e m in
+  let cases : (m ≡ 0) ⊎ (0 < m) = omega in
+  let below : v < 256 ^ length modulus =
+    elim cases [
+      inl none ↦ grind (auto, none, fits)
+    | inr some ↦
+        let under : b ^ e % m < m = mod-lt (b ^ e) some in
+        grind (auto, some, under, fits)
+    ] in
+  let read = big_value (length modulus) v in
+  let small : v % 256 ^ length modulus ≡ v = mod-eq_of_lt below in
+  grind (read, small)

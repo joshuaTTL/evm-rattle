@@ -1,0 +1,42 @@
+-- MODEXP (EIP-198, with the size limit of EIP-7823 and the gas of EIP-7883) as one function of
+-- the input and the gas, written from `vm/precompiled_contracts/modexp.py` of the Osaka
+-- specification and not from the code. The gas and the length checks are those of `Gas.antt`.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, length, ℕ, ◌%◌, ◌&&◌, ◌+◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.specs.Gas use buffer_read, modexp_charged, modexp_field
+from Rattle.precompiles.types use Halt, Outcome, Success
+
+-- `pow(base, exp, modulus)`: the power modulo the modulus. For a modulus of zero the output is
+-- zeros (`if modulus == 0: evm.output = Bytes(b"\x00") * modulus_length`), which is the number 0.
+abbrev pub modexp_value : ℕ → ℕ → ℕ → ℕ
+modexp_value base exponent modulus = cond (eqb modulus 0) 0 (base ^ exponent % modulus)
+
+-- The output for a base, an exponent and a modulus that are given as big-endian bytes
+-- (`Uint.from_be_bytes`): the value in as many bytes as the modulus has, the most significant
+-- first (`.to_bytes(Uint(modulus_length), "big")`).
+abbrev pub modexp_output : List ℕ → List ℕ → List ℕ → List ℕ
+modexp_output base exponent modulus =
+  big_endian (length modulus)
+    (modexp_value (of_big_endian base) (of_big_endian exponent) (of_big_endian modulus))
+
+-- The output of a run that the gas covers. The three length fields are at 0, 32 and 64. The base
+-- starts at 96, the exponent follows it and the modulus follows the exponent, each read with
+-- zeros for what the input lacks (`buffer_read`). With a base and a modulus of no bytes the
+-- output is empty (`if base_length == 0 and modulus_length == 0: evm.output = Bytes()`).
+abbrev pub modexp_result : List ℕ → List ℕ
+modexp_result input =
+  cond (eqb (modexp_field input 0) 0 && eqb (modexp_field input 64) 0) []
+    (modexp_output
+      (buffer_read input 96 (modexp_field input 0))
+      (buffer_read input (96 + modexp_field input 0) (modexp_field input 32))
+      (buffer_read input (96 + modexp_field input 0 + modexp_field input 32) (modexp_field input 64)))
+
+-- A whole run: the gas left and the outcome. It is an exceptional halt, which leaves no gas, if
+-- a length field is above 1024 or the gas does not cover the cost (`modexp_charged` is nothing).
+-- Else the gas left is the gas less the cost, and the output is `modexp_result`.
+abbrev pub modexp_run : List ℕ → ℕ → ℕ × Outcome
+modexp_run input gas = elim (modexp_charged input gas) [
+  | Some left ↦ (left, Success (modexp_result input))
+  | None ↦ (0, Halt)
+]
