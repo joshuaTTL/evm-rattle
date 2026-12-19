@@ -16,3 +16,64 @@ from native.List use
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 use Rattle.engine.crate.needs {𝓁} as goal
+from Rattle.engine.specs.Machine use
+    extended, extension_cost, memory_cost, range, size_with, sliced, touched, words, written
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.engine.crate.proofs.FlowLists use
+    cost_small, extended_length, low_byte, size_with_cases, size_with_covers, square_le, touched_area
+
+-- MLOAD. The sum of the cost does not saturate, the grown memory holds the 32 bytes, so `slice`
+-- gives them, and the word that is pushed is the word of their number.
+pub ops-mload-returns-clause-step : goal.ops-mload-returns-clause-step-goal
+ops-mload-returns-clause-step known =
+  let before = known.borrow-pop.new in
+  let start = known.in_ok-start.field-0 in
+  let area = known.in_ok-area.field-0 in
+  let size = known.from_u64 in
+  let value = known.from_be_slice-value in
+  let thirty_two : size.result ≡ of_word 32 =
+    of_word_is size.result 32 size.range-w0 size.range-w1 size.range-w2 size.range-w3 size.ensures.value in
+  let is : touched before start (of_word 32) ≡ inl area =
+    grind only (thirty_two, known.touch-area.ensures.value, known.in_ok-area.is) in
+  let facts = touched_area before start (of_word 32) area is in
+  let long = extended_length known.borrow-charge.new area.grown in
+  let covered : area.start + 32 ≤ length known.borrow-extend.new.memory =
+    grind only (long, known.extend.ensures.step, facts.1, facts.2) in
+  let pushed : value.result ≡ of_word (of_big_endian known.in_ok-slice.field-0.now % M) =
+    of_word_is value.result (of_big_endian known.in_ok-slice.field-0.now % M)
+      value.range-w0 value.range-w1 value.range-w2 value.range-w3 value.ensures.value in
+  grind (thirty_two, is, facts.0, covered, pushed)
+
+-- MSTORE. The sum of the cost does not saturate, and the grown memory holds the 32 bytes.
+pub ops-mstore-returns-clause-step : goal.ops-mstore-returns-clause-step-goal
+ops-mstore-returns-clause-step known =
+  let before = known.borrow-pop-2.new in
+  let start = known.in_ok-start.field-0 in
+  let area = known.in_ok-area.field-0 in
+  let size = known.from_u64 in
+  let thirty_two : size.result ≡ of_word 32 =
+    of_word_is size.result 32 size.range-w0 size.range-w1 size.range-w2 size.range-w3 size.ensures.value in
+  let is : touched before start (of_word 32) ≡ inl area =
+    grind only (thirty_two, known.touch-area.ensures.value, known.in_ok-area.is) in
+  let facts = touched_area before start (of_word 32) area is in
+  let long = extended_length known.borrow-charge.new area.grown in
+  let covered : area.start + 32 ≤ length known.borrow-extend.new.memory =
+    grind only (long, known.extend.ensures.step, facts.1, facts.2) in
+  grind (thirty_two, is, facts.0, covered)
+
+-- MSTORE8. The same for one byte, which is the last of the 32 bytes of the value.
+pub ops-mstore8-returns-clause-step : goal.ops-mstore8-returns-clause-step-goal
+ops-mstore8-returns-clause-step known =
+  let before = known.borrow-pop-2.new in
+  let start = known.in_ok-start.field-0 in
+  let area = known.in_ok-area.field-0 in
+  let is : touched before start (of_word 1) ≡ inl area =
+    grind only (known.touch-area.ensures.value, known.in_ok-area.is) in
+  let facts = touched_area before start (of_word 1) area is in
+  let long = extended_length known.borrow-charge.new area.grown in
+  let covered : area.start + 1 ≤ length known.borrow-extend.new.memory =
+    grind only (long, known.extend.ensures.step, facts.1, facts.2) in
+  let last = low_byte (word known.in_ok-value.field-0) in
+  let byte : known.element-bytes.value ≡ word known.in_ok-value.field-0 % 256 =
+    grind only (last, known.element-bytes.is, known.to_be_bytes-bytes.ensures.bytes) in
+  grind (is, facts.0, covered, byte)
