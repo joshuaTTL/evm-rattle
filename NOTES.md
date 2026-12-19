@@ -73,6 +73,16 @@ Times are UTC, read with `date` on the server.
   4 to 7 % slower with the new sponge code (unproved builds, old against new). L5 is listed
   as proved contracts, and the level stays L2 until L3 and L4 are reached, since the levels
   are climbed in order.
+- 17:44 L3 stage 2, three of four families merged (each from its helper's copy, each with the
+  proved build of the main repository exiting 0 afterwards and the suite at 11,990): arithmetic
+  (0x00 to 0x0b), comparisons and bits (0x10 to 0x1e), environment and block (0x30 to 0x4a
+  without the five instructions that ask the host). Each instruction's contract is
+  `next frame or exit = specs.f (old frame)`, with the pushed word given by the operation's
+  definition over ℕ (`u256/specs/Values.antt`, `BitValues.antt`). Each helper planted the bugs
+  of its family (operands swapped, wrong cost, wrong dispatch, MULMOD reducing early, SAR
+  filling with zeros, and so on) and the build refused each. A dispatcher with host
+  instructions says nothing for those (`None`) and says that the host is unchanged for the rest.
+
 
 
 
