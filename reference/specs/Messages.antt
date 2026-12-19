@@ -13,17 +13,20 @@ from Rattle.common.types use Halt as Halted
 from Rattle.common.types use Revert as Undone
 from Rattle.common.types use Unsupported as Refusal
 from Rattle.core.specs.Numbers.Bits use of_big_endian
-from Rattle.engine.types use Halt, Revert, Unsupported, frame-Exit, frame-Frame, system-Call, system-Ranges
+from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, system-Call, system-Ranges
+from Rattle.engine.types use Host as AtHost
+from Rattle.engine.specs.Run use Failed, Reverted, Stopped, run_frame
 from Rattle.engine.specs.Machine use
     LIMIT, advanced, and_then, charged, extended, extension_cost, gave_back, popped, pushed, range, size_with,
-    sliced, with_gas, written
+    fresh, sliced, with_gas, written
 from Rattle.engine.specs.Machine use zero as zero_word
 from Rattle.engine.specs.Arithmetic use with_running
 from Rattle.engine.specs.Calls use saturated_message_call_gas
 from Rattle.engine.specs.Rules use
     call_extra_gas, callcode_extra_gas, code_deposit, create2_address, create_address, init_code_fits,
     plain_call_extra_gas, saturated_create_gas, selfdestruct_gas
-from Rattle.engine.specs.World use Aborts, Act, Proceeds, Unwinds, access_cost, under, within
+from Rattle.engine.specs.World use
+    Aborts, Act, Proceeds, Unwinds, access_cost, selfbalance, sload, tload, tstore, under, within
 from Rattle.host.types use Checkpoint, Host
 from Rattle.host.specs.State use
     account_warm, balance, checked, checkpoint, increment_nonce, move_ether, nonce, set_balance, warm_account
@@ -134,3 +137,383 @@ ranges f =
     grown = size_with (size_with (length d.1.memory) input.0 input.1) output.0 output.1;
     cost = extension_cost d.1 (size_with (size_with (length d.1.memory) input.0 input.1) output.0 output.1) },
     d.1)))))))
+
+-- ---- The meaning of a message, as a parameter
+
+-- What a message comes to: what `process_message` returns, and the host that it leaves.
+abbrev pub Answer : Type 0
+Answer = Result FrameResult Refusal × Host
+
+-- The meaning of the messages that an instruction starts: `None` where it is not known.
+abbrev pub Child : Type 0
+Child = Host → Message → Option Answer
+
+-- As `under`, for a rest that starts a message and so may not be known.
+abbrev pub beneath : {A : Type 0} → Host → A ⊎ frame-Exit → (A → Option Act) → Option Act
+beneath host first rest = elim first [ inl value ↦ rest value | inr exit ↦ Some (Aborts exit host) ]
+
+-- The end of a call or a create that went on: the counter moves past the instruction.
+abbrev pub moved_on : Option Act → Option Act
+moved_on it =
+  elim it [
+    None ↦ None
+  | Some act ↦
+      Some (elim act [
+        Proceeds next host ↦ Proceeds (advanced next 1) host
+      | Unwinds kept host ↦ Unwinds kept host
+      | Aborts exit host ↦ Aborts exit host ]) ]
+
+-- ---- `generic_call`
+
+-- The message of a call: `input` is the call data, read from the memory.
+abbrev pub call_message : Message → system-Call → List ℕ → Message
+call_message message call input = record {
+  caller = call.caller; is_create = false; current_target = call.to; gas = call.gas; value = call.value;
+  «data» = input; code_address = Some call.code_address; code = call.code; depth = message.depth + 1;
+  should_transfer_value = call.should_transfer_value; is_static = call.is_staticcall || message.is_static;
+  disable_precompiles = call.disable_precompiles }
+
+-- What the caller makes of the answer of the message that it called, in the frame `f` (whose
+-- return data is already empty): out of scope ends the caller too; else the gas that is left comes
+-- back, 1 or 0 is pushed, the start of the output is copied to the memory (as much as the output
+-- range holds), and the whole output is the return data.
+abbrev pub call_returned : system-Call → frame-Frame → Answer → Act
+call_returned call f answer =
+  elim answer.0 [
+    Err refusal ↦ Aborts (Unsupported refusal.reason) answer.1
+  | Ok reply ↦
+      under answer.1 (pushed (gave_back f reply.gas_left) (cond (is_success reply.status) one_word zero_word)) (λ next.
+      Proceeds
+        (with_return_data
+          (written next call.output_start (take (min call.output_size (length reply.output)) reply.output))
+          reply.output)
+        answer.1) ]
+
+-- `generic_call`: the return data is cleared; at depth 1024 the gas comes back and 0 is pushed;
+-- else the message runs and the caller takes its answer.
+abbrev pub generic_call : Child → Message → system-Call → frame-Frame → Host → Option Act
+generic_call child message call f h =
+  cond (leb 1024 message.depth)
+    (Some (within h (pushed (gave_back (with_return_data f []) call.gas) zero_word)))
+    (elim (child h (call_message message call (sliced f call.input_start call.input_size))) [
+      None ↦ None
+    | Some answer ↦ Some (call_returned call (with_return_data f []) answer) ])
+
+-- ---- The four calls
+
+-- What a call does when the caller has less than the value: 0 is pushed, the return data is
+-- cleared, the gas of the call comes back, and the counter moves on.
+abbrev pub call_refused : frame-Frame → ℕ → frame-Frame ⊎ frame-Exit
+call_refused f gas = and_then (pushed f zero_word) (λ next. inl (advanced (gave_back (with_return_data next []) gas) 1))
+
+-- CALL
+abbrev pub call : Child → Message → frame-Frame → Host → Option Act
+call child message f h =
+  beneath h (popped f) (λ a.
+  beneath h (popped a.1) (λ b.
+  beneath h (popped b.1) (λ c.
+  beneath h (ranges c.1) (λ r.
+  let to = address_of b.0 in
+  let index = index_of h to in
+  let found = with_account h to in
+  let warmed = warm_account found index in
+  let d = delegation warmed index to in
+  let looked = delegation_host warmed index to in
+  let extra = min (call_extra_gas (account_warm found index) d.3 (word c.0) (is_alive looked index)) LIMIT in
+  let asked = checked looked index in
+  beneath asked (saturated_message_call_gas (word c.0) (word a.0) r.1.gas_left r.0.cost extra) (λ g.
+  beneath asked (charged r.1 (min (g.0 + r.0.cost) LIMIT)) (λ paid.
+  cond (message.is_static && not (eqb (word c.0) 0)) (Some (Aborts (Halt 6) asked)) (
+  let wide = extended paid r.0.grown in
+  cond (ltb (word (balance asked wide.target)) (word c.0))
+    (Some (within (checked asked wide.target) (call_refused wide g.1)))
+    (moved_on (generic_call child message (record {
+        gas = g.1; value = c.0; caller = message.current_target; to = to; code_address = d.1;
+        should_transfer_value = true; is_staticcall = false;
+        input_start = r.0.input_start; input_size = r.0.input_size;
+        output_start = r.0.output_start; output_size = r.0.output_size;
+        code = d.2; disable_precompiles = d.0 }) wide (checked asked wide.target))))))))))
+
+-- CALLCODE
+abbrev pub callcode : Child → Message → frame-Frame → Host → Option Act
+callcode child message f h =
+  beneath h (popped f) (λ a.
+  beneath h (popped a.1) (λ b.
+  beneath h (popped b.1) (λ c.
+  beneath h (ranges c.1) (λ r.
+  let to = address_of b.0 in
+  let index = index_of h to in
+  let found = with_account h to in
+  let warmed = warm_account found index in
+  let d = delegation warmed index to in
+  let looked = delegation_host warmed index to in
+  let extra = min (callcode_extra_gas (account_warm found index) d.3 (word c.0)) LIMIT in
+  beneath looked (saturated_message_call_gas (word c.0) (word a.0) r.1.gas_left r.0.cost extra) (λ g.
+  beneath looked (charged r.1 (min (g.0 + r.0.cost) LIMIT)) (λ paid.
+  let wide = extended paid r.0.grown in
+  cond (ltb (word (balance looked wide.target)) (word c.0))
+    (Some (within (checked looked wide.target) (call_refused wide g.1)))
+    (moved_on (generic_call child message (record {
+        gas = g.1; value = c.0; caller = message.current_target; to = message.current_target; code_address = d.1;
+        should_transfer_value = true; is_staticcall = false;
+        input_start = r.0.input_start; input_size = r.0.input_size;
+        output_start = r.0.output_start; output_size = r.0.output_size;
+        code = d.2; disable_precompiles = d.0 }) wide (checked looked wide.target)))))))))
+
+-- DELEGATECALL
+abbrev pub delegatecall : Child → Message → frame-Frame → Host → Option Act
+delegatecall child message f h =
+  beneath h (popped f) (λ a.
+  beneath h (popped a.1) (λ b.
+  beneath h (ranges b.1) (λ r.
+  let to = address_of b.0 in
+  let index = index_of h to in
+  let found = with_account h to in
+  let warmed = warm_account found index in
+  let d = delegation warmed index to in
+  let looked = delegation_host warmed index to in
+  let extra = min (plain_call_extra_gas (account_warm found index) d.3) LIMIT in
+  beneath looked (saturated_message_call_gas 0 (word a.0) r.1.gas_left r.0.cost extra) (λ g.
+  beneath looked (charged r.1 (min (g.0 + r.0.cost) LIMIT)) (λ paid.
+  moved_on (generic_call child message (record {
+      gas = g.1; value = message.value; caller = message.caller; to = message.current_target; code_address = d.1;
+      should_transfer_value = false; is_staticcall = false;
+      input_start = r.0.input_start; input_size = r.0.input_size;
+      output_start = r.0.output_start; output_size = r.0.output_size;
+      code = d.2; disable_precompiles = d.0 }) (extended paid r.0.grown) looked))))))
+
+-- STATICCALL
+abbrev pub staticcall : Child → Message → frame-Frame → Host → Option Act
+staticcall child message f h =
+  beneath h (popped f) (λ a.
+  beneath h (popped a.1) (λ b.
+  beneath h (ranges b.1) (λ r.
+  let to = address_of b.0 in
+  let index = index_of h to in
+  let found = with_account h to in
+  let warmed = warm_account found index in
+  let d = delegation warmed index to in
+  let looked = delegation_host warmed index to in
+  let extra = min (plain_call_extra_gas (account_warm found index) d.3) LIMIT in
+  beneath looked (saturated_message_call_gas 0 (word a.0) r.1.gas_left r.0.cost extra) (λ g.
+  beneath looked (charged r.1 (min (g.0 + r.0.cost) LIMIT)) (λ paid.
+  moved_on (generic_call child message (record {
+      gas = g.1; value = zero_word; caller = message.current_target; to = to; code_address = d.1;
+      should_transfer_value = true; is_staticcall = true;
+      input_start = r.0.input_start; input_size = r.0.input_size;
+      output_start = r.0.output_start; output_size = r.0.output_size;
+      code = d.2; disable_precompiles = d.0 }) (extended paid r.0.grown) looked))))))
+
+-- ---- Creates
+
+-- What `process_create_message` makes of the answer of the init code, for the account at
+-- `target` and the checkpoint `mark` from before the message: out of scope stays so; code that
+-- ended well is kept if `code_deposit` allows it, with the gas after the deposit; in every other
+-- case the host goes back to the checkpoint.
+abbrev pub deposited : Checkpoint → ℕ → Answer → Answer
+deposited mark target answer =
+  elim answer.0 [
+    Err refusal ↦ (Err refusal, answer.1)
+  | Ok reply ↦
+      cond (is_success reply.status)
+        (elim (code_deposit reply.output reply.gas_left) [
+          inl left ↦
+            (Ok (record { status = reply.status; gas_left = left; output = reply.output }),
+             set_code answer.1 target reply.output)
+        | inr reason ↦
+            (Ok (record { status = Halted reason; gas_left = 0; output = [] }), reverted answer.1 mark) ])
+        (Ok reply, reverted answer.1 mark) ]
+
+-- `process_create_message`, given the meaning of messages: the account of the new contract is
+-- found, its storage cleared, it is marked as created and its nonce becomes 1; then the init
+-- code runs as a message, and `deposited` ends it.
+abbrev pub created : Child → Host → Message → Option Answer
+created child h m =
+  let target = index_of h m.current_target in
+  elim (child (increment_nonce (mark_created (clear_storage (with_account h m.current_target) target) target) target) m) [
+    None ↦ None
+  | Some answer ↦ Some (deposited (checkpoint h) target answer) ]
+
+-- The message of a create.
+abbrev pub create_message : Message → U256 → U256 → List ℕ → ℕ → Message
+create_message message endowment address init_code gas = record {
+  caller = message.current_target; is_create = true; current_target = address; gas = gas; value = endowment;
+  «data» = []; code_address = None; code = init_code; depth = message.depth + 1;
+  should_transfer_value = true; is_static = false; disable_precompiles = false }
+
+-- What the creator makes of the answer: the gas that is left comes back; a success pushes the
+-- address and clears the return data; a failure pushes 0, with the output as the return data.
+abbrev pub create_returned : U256 → frame-Frame → Answer → Act
+create_returned address f answer =
+  elim answer.0 [
+    Err refusal ↦ Aborts (Unsupported refusal.reason) answer.1
+  | Ok reply ↦
+      cond (is_success reply.status)
+        (within answer.1 (pushed (with_return_data (gave_back f reply.gas_left) []) address))
+        (within answer.1 (pushed (with_return_data (gave_back f reply.gas_left) reply.output) zero_word)) ]
+
+-- `generic_create`: init code that is too long halts (1); all but one 64th of the gas is set
+-- aside for the create; a static frame halts (6); the return data is cleared; a sender that has
+-- less than the endowment, or the largest nonce, or is at depth 1024, gets the gas back and 0;
+-- the new account is found and made warm; the nonce of the sender goes up; an address that is
+-- taken gives 0 (the gas is gone); else the create message runs.
+abbrev pub generic_create : Child → Message → U256 → U256 → List ℕ → frame-Frame → Host → Option Act
+generic_create child message endowment address init_code f h =
+  cond (not (init_code_fits (length init_code))) (Some (Aborts (Halt 1) h)) (
+  cond message.is_static (Some (Aborts (Halt 6) h)) (
+  let held = with_return_data (with_gas f (f.gas_left / 64)) [] in
+  let sent = f.gas_left - f.gas_left / 64 in
+  let poor = ltb (word (balance h f.target)) (word endowment) in
+  let read = cond poor (checked h f.target) (checked (checked h f.target) f.target) in
+  cond (poor || eqb (nonce (checked h f.target) f.target) LIMIT || leb 1024 message.depth)
+    (Some (within read (pushed (gave_back held sent) zero_word)))
+    (let index = index_of read address in
+     let warmed = warm_account (with_account read address) index in
+     let ready = increment_nonce (checked warmed index) f.target in
+     cond (not (is_deployable warmed index))
+       (Some (within ready (pushed held zero_word)))
+       (elim (created child ready (create_message message endowment address init_code sent)) [
+         None ↦ None
+       | Some answer ↦ Some (create_returned address held answer) ]))))
+
+-- The operands of CREATE, and of CREATE2 when `salted`: pop the endowment, the start and the
+-- size of the init code, and the salt for CREATE2; pay for the create and for growing the
+-- memory; grow it. Gives the endowment, the salt (zero for CREATE), the init code and the frame.
+abbrev pub create_operands : Bool → frame-Frame → (U256 × U256 × List ℕ × frame-Frame) ⊎ frame-Exit
+create_operands salted f =
+  and_then (popped f) (λ a.
+  and_then (popped a.1) (λ b.
+  and_then (popped b.1) (λ c.
+  and_then (cond salted (popped c.1) (inl (zero_word, c.1))) (λ s.
+  and_then (range b.0 c.0) (λ r.
+  and_then
+    (charged s.1 (min (saturated_create_gas salted r.1
+      (extension_cost s.1 (size_with (length s.1.memory) r.0 r.1))) LIMIT))
+    (λ paid.
+  inl (a.0, s.0, sliced (extended paid (size_with (length s.1.memory) r.0 r.1)) r.0 r.1,
+       extended paid (size_with (length s.1.memory) r.0 r.1))))))))
+
+-- CREATE, and CREATE2 when `salted`: the operands; the address of the new contract, from the
+-- nonce of the creator (which is read) or from the salt and the init code; the create; the
+-- counter moves on.
+abbrev pub create : Child → Message → Bool → frame-Frame → Host → Option Act
+create child message salted f h =
+  beneath h (create_operands salted f) (λ o.
+  moved_on (generic_create child message o.0
+    (cond salted
+      (of_word (create2_address (word message.current_target) (word o.1) o.2))
+      (of_word (create_address (word message.current_target) (nonce h o.3.target))))
+    o.2 o.3 (cond salted h (checked h o.3.target))))
+
+-- ---- One instruction that asks the host, by its opcode
+
+-- `ops::host_step`. For BALANCE, EXTCODESIZE, EXTCODECOPY, EXTCODEHASH, SSTORE and LOG0 to LOG4
+-- nothing is said yet (`None`): their handlers have no complete contract yet. Another opcode is
+-- the fault, which the loop never asks for.
+abbrev pub host_step : Child → Message → ℕ → frame-Frame → Host → Option Act
+host_step child message op f h =
+  cond (eqb op 71) (Some (selfbalance f h)) (
+  cond (eqb op 84) (Some (sload f h)) (
+  cond (eqb op 92) (Some (tload message.current_target f h)) (
+  cond (eqb op 93) (Some (tstore message.current_target message.is_static f h)) (
+  cond (eqb op 240) (create child message false f h) (
+  cond (eqb op 241) (call child message f h) (
+  cond (eqb op 242) (callcode child message f h) (
+  cond (eqb op 244) (delegatecall child message f h) (
+  cond (eqb op 245) (create child message true f h) (
+  cond (eqb op 250) (staticcall child message f h) (
+  cond (eqb op 255) (Some (selfdestruct message.is_static f h)) (
+  cond (eqb op 49 || eqb op 59 || eqb op 60 || eqb op 63 || eqb op 85 || (leb 160 op && leb op 164)) None
+    (Some (Aborts (Unsupported 10) h)))))))))))))
+
+-- ---- The loop of a frame
+
+-- What the loop makes of an instruction that asked the host: `start` is the gas at the start of
+-- the turn and `before` the gas before the instruction. A frame that stopped is done. A frame
+-- that goes on with no less gas than before is the fault (the code checks that, so that it
+-- ends); else the loop goes round with `rest`.
+abbrev pub after_host : (frame-Frame → Host → Option Act) → ℕ → ℕ → Option Act → Option Act
+after_host rest start before it =
+  elim it [
+    None ↦ None
+  | Some act ↦
+      elim act [
+        Proceeds next world ↦
+          cond next.running
+            (cond (leb before next.gas_left || leb start next.gas_left)
+              (Some (Aborts (Unsupported 10) world))
+              (rest next world))
+            (Some (Proceeds next world))
+      | Unwinds kept world ↦ Some (Unwinds kept world)
+      | Aborts exit world ↦ Some (Aborts exit world) ] ]
+
+-- `run::run`: the instructions that stay in the frame run up to one that asks the host
+-- (`run_frame`), that one runs, and so on, for at most `fuel` turns.
+abbrev pub turns : ℕ → Child → Env → Message → frame-Frame → Host → Option Act
+turns zero child env message f h = None
+turns (suc fuel) child env message f h =
+  elim (run_frame env message f) [
+    Stopped last stop ↦
+      elim stop [
+        Done ↦ Some (Proceeds last h)
+      | AtHost op ↦
+          after_host (λ next world. turns fuel child env message next world) f.gas_left last.gas_left
+            (host_step child message op last h) ]
+  | Reverted kept ↦ Some (Unwinds kept h)
+  | Failed exit ↦ Some (Aborts exit h) ]
+
+-- ---- A message
+
+-- Whether the address is of a precompiled contract: 1 to 0x11, and 0x100.
+abbrev pub is_precompile : U256 → Bool
+is_precompile address = (leb 1 (word address) && leb (word address) 17) || eqb (word address) 256
+
+-- `execute`: the code of the message runs in the frame. Of a precompiled contract that runs,
+-- nothing is said yet (`None`); one whose message has precompiles disabled does nothing.
+abbrev pub execute : ℕ → Child → Env → Message → frame-Frame → Host → Option Act
+execute fuel child env message f h =
+  elim message.code_address [
+    None ↦ turns fuel child env message f h
+  | Some address ↦
+      cond (is_precompile address)
+        (cond message.disable_precompiles (Some (Proceeds f h)) None)
+        (turns fuel child env message f h) ]
+
+-- The host when the code of a message starts: the account of the target is found, and the value
+-- is moved to it from the caller if the message transfers one.
+abbrev pub entered : Host → Message → Host
+entered h m =
+  cond (m.should_transfer_value && not (eqb (word m.value) 0))
+    (move_ether (with_account (with_account h m.current_target) m.caller)
+      (index_of (with_account h m.current_target) m.caller) (index_of h m.current_target) m.value)
+    (with_account h m.current_target)
+
+-- What `process_message` returns for how the frame ended, with the checkpoint `mark` from before
+-- the message: a halt and a revert roll the host back. A failure with the reason `Revert` never
+-- happens (a revert leaves its frame), and nothing is said of it.
+abbrev pub ended : Checkpoint → Act → Option Answer
+ended mark act =
+  elim act [
+    Proceeds last world ↦
+      Some (Ok (record { status = Success; gas_left = last.gas_left; output = last.output }), world)
+  | Unwinds kept world ↦
+      Some (Ok (record { status = Undone; gas_left = kept.gas_left; output = kept.output }), reverted world mark)
+  | Aborts exit world ↦
+      elim exit [
+        Halt reason ↦ Some (Ok (record { status = Halted reason; gas_left = 0; output = [] }), reverted world mark)
+      | Revert ↦ None
+      | Unsupported reason ↦ Some (Err (record { reason = reason }), world) ] ]
+
+-- `process_message`, with `fuel` for the turns of the loop of each frame and for the depth of the
+-- messages below this one. `None` only where the fuel runs out, or at what is not said yet.
+abbrev pub process_message : ℕ → Env → Host → Message → Option Answer
+process_message zero env h m = None
+process_message (suc fuel) env h m =
+  elim (execute fuel (process_message fuel env) env m
+         (fresh m.code m.gas (index_of h m.current_target)) (entered h m)) [
+    None ↦ None
+  | Some act ↦ ended (checkpoint h) act ]
+
+-- `process_create_message`
+abbrev pub process_create_message : ℕ → Env → Host → Message → Option Answer
+process_create_message fuel env h m = created (process_message fuel env) h m

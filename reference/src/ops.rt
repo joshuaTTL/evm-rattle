@@ -966,7 +966,9 @@ pub fn local(frame: &mut Frame, env: &Env, message: &Message, op: u8) -> Result<
 
 /// Runs the instruction `op` at the program counter of the frame, for an instruction that asks
 /// the host (`asks_host`). It is never called with another, and would answer with the fault.
-pub fn host_step(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit> {
+pub fn host_step(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit>
+    ensures meaning { (fuel : ℕ) (act : specs.Act) → specs.host_step (specs.process_message fuel env.now) message.now op frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     match op {
         0x31 => balance(frame, host),
         0x3b => extcodesize(frame, host),

@@ -247,7 +247,9 @@ struct Call {
 }
 
 /// `generic_call`
-fn generic_call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, call: Call) -> Result<(), Exit> {
+fn generic_call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, call: Call) -> Result<(), Exit>
+    ensures meaning { call.input_start + call.input_size ≤ length frame.old.memory → call.output_start + call.output_size ≤ length frame.old.memory → (fuel : ℕ) (act : specs.Act) → specs.generic_call (specs.process_message fuel env.now) message.now call frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     frame.return_data = Vec::new();
     if message.depth >= STACK_DEPTH_LIMIT {
         frame.give_back(call.gas);
@@ -274,11 +276,8 @@ fn generic_call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message
         Err(unsupported) => return Err(Exit::Unsupported(unsupported.reason)),
     };
     frame.give_back(result.gas_left);
-    if result.status.is_success() {
-        frame.push(U256::ONE)?;
-    } else {
-        frame.push(U256::ZERO)?;
-    }
+    let flag = if succeeded(result.status) { U256::ONE } else { U256::ZERO };
+    frame.push(flag)?;
     let copied = if call.output_size < result.output.len() { call.output_size } else { result.output.len() };
     match result.output.get(..copied) {
         Some(part) => frame.write(call.output_start, part)?,
@@ -303,6 +302,7 @@ struct Ranges {
 
 fn pop_ranges(frame: &mut Frame) -> Result<Ranges, Exit>
     ensures step { elim (specs.ranges frame.old) [ inl it ↦ (result ≡ Ok it.0) × (frame.new ≡ it.1) | inr exit ↦ result ≡ Err exit ] }
+    ensures covers { elim result [ Ok it ↦ (it.input_start + it.input_size ≤ it.grown) × (it.output_start + it.output_size ≤ it.grown) | Err exit ↦ ⊤ ] }
 {
     let input_start = frame.pop()?;
     let input_size = frame.pop()?;
@@ -317,9 +317,11 @@ fn pop_ranges(frame: &mut Frame) -> Result<Ranges, Exit>
 }
 
 /// CALL
-pub fn call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
+pub fn call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit>
+    ensures meaning { (fuel : ℕ) (act : specs.Act) → specs.call (specs.process_message fuel env.now) message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     let gas = frame.pop()?;
-    let to = frame.pop()?.low_160();
+    let to = address_of(frame.pop()?);
     let value = frame.pop()?;
     let ranges = pop_ranges(frame)?;
     let to_index = host.index_of(to);
@@ -359,9 +361,11 @@ pub fn call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) ->
 }
 
 /// CALLCODE
-pub fn callcode(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
+pub fn callcode(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit>
+    ensures meaning { (fuel : ℕ) (act : specs.Act) → specs.callcode (specs.process_message fuel env.now) message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     let gas = frame.pop()?;
-    let code_address = frame.pop()?.low_160();
+    let code_address = address_of(frame.pop()?);
     let value = frame.pop()?;
     let ranges = pop_ranges(frame)?;
     let code_index = host.index_of(code_address);
@@ -398,9 +402,11 @@ pub fn callcode(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message
 }
 
 /// DELEGATECALL
-pub fn delegatecall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
+pub fn delegatecall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit>
+    ensures meaning { (fuel : ℕ) (act : specs.Act) → specs.delegatecall (specs.process_message fuel env.now) message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     let gas = frame.pop()?;
-    let code_address = frame.pop()?.low_160();
+    let code_address = address_of(frame.pop()?);
     let ranges = pop_ranges(frame)?;
     let code_index = host.index_of(code_address);
     let warm = host.warm_account(code_index);
@@ -430,9 +436,11 @@ pub fn delegatecall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Mes
 }
 
 /// STATICCALL
-pub fn staticcall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
+pub fn staticcall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit>
+    ensures meaning { (fuel : ℕ) (act : specs.Act) → specs.staticcall (specs.process_message fuel env.now) message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     let gas = frame.pop()?;
-    let to = frame.pop()?.low_160();
+    let to = address_of(frame.pop()?);
     let ranges = pop_ranges(frame)?;
     let to_index = host.index_of(to);
     let warm = host.warm_account(to_index);
@@ -461,6 +469,22 @@ pub fn staticcall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Messa
     Ok(())
 }
 
+/// The address of a contract that CREATE makes, as the word of its number.
+#[inline]
+fn plain_address(creator: U256, nonce: u64) -> U256
+    ensures value { result ≡ u256specs.of_word (specs.create_address (u256specs.word creator) nonce) }
+{
+    create_address(creator, nonce)
+}
+
+/// The address of a contract that CREATE2 makes, as the word of its number.
+#[inline]
+fn salted_address(creator: U256, salt: U256, init_code: &[u8]) -> U256
+    ensures value { result ≡ u256specs.of_word (specs.create2_address (u256specs.word creator) (u256specs.word salt) init_code.now) }
+{
+    create2_address(creator, salt, init_code)
+}
+
 /// `generic_create`
 fn generic_create(
     frame: &mut Frame,
@@ -470,7 +494,9 @@ fn generic_create(
     endowment: U256,
     contract_address: U256,
     init_code: Vec<u8>,
-) -> Result<(), Exit> {
+) -> Result<(), Exit>
+    ensures meaning { (fuel : ℕ) (act : specs.Act) → specs.generic_create (specs.process_message fuel env.now) message.now endowment contract_address init_code frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     if !init_code_fits(init_code.len()) {
         return Err(Exit::Halt(HALT_OUT_OF_GAS));
     }
@@ -517,7 +543,7 @@ fn generic_create(
         Err(unsupported) => return Err(Exit::Unsupported(unsupported.reason)),
     };
     frame.give_back(result.gas_left);
-    if result.status.is_success() {
+    if succeeded(result.status) {
         frame.return_data = Vec::new();
         frame.push(contract_address)?;
     } else {
@@ -527,8 +553,12 @@ fn generic_create(
     Ok(())
 }
 
-/// CREATE, and CREATE2 when `salted`.
-pub fn create(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, salted: bool) -> Result<(), Exit> {
+/// The operands of CREATE, and of CREATE2 when `salted`: the endowment, the salt (zero for
+/// CREATE) and the init code, read from the memory after the gas is paid and the memory grown.
+#[inline]
+fn create_operands(frame: &mut Frame, salted: bool) -> Result<(U256, U256, Vec<u8>), Exit>
+    ensures step { elim (specs.create_operands salted frame.old) [ inl it ↦ (result ≡ Ok (it.0, it.1, it.2)) × (frame.new ≡ it.3) | inr exit ↦ result ≡ Err exit ] }
+{
     let endowment = frame.pop()?;
     let start = frame.pop()?;
     let size = frame.pop()?;
@@ -538,10 +568,18 @@ pub fn create(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, 
     frame.charge(create_gas(salted, size, frame.extension_cost(grown)))?;
     frame.extend(grown);
     let init_code = frame.read(start, size)?;
+    Ok((endowment, salt, init_code))
+}
+
+/// CREATE, and CREATE2 when `salted`.
+pub fn create(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, salted: bool) -> Result<(), Exit>
+    ensures meaning { (fuel : ℕ) (act : specs.Act) → specs.create (specs.process_message fuel env.now) message.now salted frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
+    let (endowment, salt, init_code) = create_operands(frame, salted)?;
     let contract_address = if salted {
-        create2_address(message.current_target, salt, &init_code)
+        salted_address(message.current_target, salt, &init_code)
     } else {
-        create_address(message.current_target, host.nonce(frame.target))
+        plain_address(message.current_target, host.nonce(frame.target))
     };
     generic_create(frame, host, env, message, endowment, contract_address, init_code)?;
     frame.advance(1);

@@ -16,6 +16,8 @@ from Rattle.engine.specs.Rules use minimal_bytes, without_leading_zeros
 from RattleGenerated.Prelude use cond, eqb, ◌≤◌
 from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten
 from Rattle.engine.specs.Run use Outcome, run
+from Rattle.engine.specs.World use Act
+from Rattle.engine.specs.Messages use process_message, turns
 from RattleGenerated.Prelude use Some
 from native.List use length
 from std.List use ◌++◌
@@ -57,8 +59,16 @@ system-generic_call-size frame host env message call = 8 * (1025 - message.now.d
 abbrev pub system-generic_create-size {𝓁} : given.system-generic_create-size-type {𝓁}
 system-generic_create-size frame host env message endowment contract_address init_code = 8 * (1025 - message.now.depth)
 
+-- The loop of a frame. Whatever the specification says of the frame and the host at the start,
+-- with whatever fuel, it says of the frame and the host now with the same fuel: each turn uses
+-- one of the fuel, and more fuel never changes an answer.
 abbrev pub run-run {𝓁} : run-run-given {𝓁, _}
-run-run = record { turns = λ _. Unit {0}; turns-measure = λ now. now.frame.gas_left }
+run-run = record {
+  turns = λ now.
+    (fuel depth : ℕ) (act : Act)
+      → turns fuel (process_message depth now.env.now) now.env.now now.message.now now.args.frame.old now.args.host.old ≡ Some act
+      → turns fuel (process_message depth now.env.now) now.env.now now.message.now now.frame.old now.host.old ≡ Some act;
+  turns-measure = λ now. now.frame.gas_left }
 
 -- The loop inside the frame. Whatever the specification says of the frame at the start, with
 -- whatever fuel, it says of the frame now with the same fuel: each turn uses one instruction of

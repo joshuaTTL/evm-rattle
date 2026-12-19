@@ -1,0 +1,348 @@
+-- Facts about the specification of calls, creates and messages (`specs/Messages.antt`). They
+-- cite no goal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.common.types use Env, FrameResult, Message, Success
+from Rattle.common.types use Halt as Halted
+from Rattle.common.types use Revert as Undone
+from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
+from Rattle.engine.types use Host as AtHost
+from Rattle.engine.specs.Machine use advanced, fresh
+from Rattle.engine.specs.Run use Ends, Failed, Outcome, Reverted, Stopped, run_frame
+from Rattle.host.types use Checkpoint
+from Rattle.host.specs.State use checkpoint
+from Rattle.host.specs.Journal use reverted
+from Rattle.host.specs.Accounts use index_of
+from Rattle.engine.specs.World use Aborts, Act, Acts, Proceeds, Unwinds
+from Rattle.engine.specs.Messages use
+    Answer, Child, after_host, beneath, ended, entered, execute, generic_create, host_step, moved_on, process_message,
+    turns
+from Rattle.u256.types use U256
+from Rattle.host.types use Host
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- The counter moves on after a call or a create
+
+-- A call that moved on and has an answer: the call itself has one.
+pub moved_some : (it : Option Act) (act : Act) → moved_on it ≡ Some act
+  → (inner : Act) × (it ≡ Some inner) × (moved_on (Some inner) ≡ Some act)
+moved_some None act is = absurd (grind (is))
+moved_some (Some inner) act is = (inner, refl, is)
+
+-- The code of the call returned `Err`, and the instruction returns the same.
+pub moved_err : (inner act : Act) (result : Result ⊤ frame-Exit) (exit : frame-Exit) (left final : frame-Frame)
+  (world : Host)
+  → moved_on (Some inner) ≡ Some act → Acts inner result left world → result ≡ Err exit → final ≡ left
+  → Acts act (Err exit) final world
+moved_err (Proceeds next host) act result exit left final world is acts failed same = absurd (grind (acts.0, failed))
+moved_err (Unwinds kept host) act result exit left final world is acts failed same =
+  let answer : Unwinds kept host ≡ act = grind (is) in
+  let ends : Acts (Unwinds kept host) (Err exit) final world = (grind (acts.0, failed), grind (acts.1, same), acts.2) in
+  subst (λ x. Acts x (Err exit) final world) answer ends
+moved_err (Aborts reason host) act result exit left final world is acts failed same =
+  let answer : Aborts reason host ≡ act = grind (is) in
+  let ends : Acts (Aborts reason host) (Err exit) final world = (grind (acts.0, failed), acts.1) in
+  subst (λ x. Acts x (Err exit) final world) answer ends
+
+-- The code of the call returned `Ok`, and the instruction moves the counter on.
+pub moved_ok : (inner act : Act) (result : Result ⊤ frame-Exit) (unit : ⊤) (left final : frame-Frame) (world : Host)
+  → moved_on (Some inner) ≡ Some act → Acts inner result left world → result ≡ Ok unit → final ≡ advanced left 1
+  → Acts act (Ok tt) final world
+moved_ok (Proceeds next host) act result unit left final world is acts fine same =
+  let answer : Proceeds (advanced next 1) host ≡ act = grind (is) in
+  let ends : Acts (Proceeds (advanced next 1) host) (Ok tt) final world = (refl, grind (acts.1, same), acts.2) in
+  subst (λ x. Acts x (Ok tt) final world) answer ends
+moved_ok (Unwinds kept host) act result unit left final world is acts fine same = absurd (grind (acts.0, fine))
+moved_ok (Aborts reason host) act result unit left final world is acts fine same = absurd (grind (acts.0, fine))
+
+-- ---- A call or a create inside its instruction
+
+-- The same two facts with the call left open: `meaning` is the contract of the code of the call.
+pub called_err : (it : Option Act) (act : Act) (result : Result ⊤ frame-Exit) (exit : frame-Exit)
+  (left final : frame-Frame) (world : Host)
+  → ((inner : Act) → it ≡ Some inner → Acts inner result left world)
+  → moved_on it ≡ Some act → result ≡ Err exit → final ≡ left → Acts act (Err exit) final world
+called_err it act result exit left final world meaning is failed same =
+  let found = moved_some it act is in
+  moved_err found.0 act result exit left final world found.2 (meaning found.0 found.1) failed same
+
+pub called_ok : (it : Option Act) (act : Act) (result : Result ⊤ frame-Exit) (unit : ⊤)
+  (left final : frame-Frame) (world : Host)
+  → ((inner : Act) → it ≡ Some inner → Acts inner result left world)
+  → moved_on it ≡ Some act → result ≡ Ok unit → final ≡ advanced left 1 → Acts act (Ok tt) final world
+called_ok it act result unit left final world meaning is fine same =
+  let found = moved_some it act is in
+  moved_ok found.0 act result unit left final world found.2 (meaning found.0 found.1) fine same
+
+-- ---- Parts of an instruction
+
+-- A first part that gave a value: the instruction is the rest of it.
+pub beneath_inl : {A : Type 0} (host : Host) (first : A ⊎ frame-Exit) (rest : A → Option Act) (value : A) (act : Act)
+  → first ≡ inl value → beneath host first rest ≡ Some act → rest value ≡ Some act
+beneath_inl host first rest value act same is = subst (λ x. beneath host x rest ≡ Some act) same is
+
+-- A create with the same address and the same host under other names.
+pub create_with : (child : Child) (message : Message) (endowment address other : U256) (init_code : List ℕ)
+  (f : frame-Frame) (h world : Host) (act : Act)
+  → address ≡ other → h ≡ world
+  → moved_on (generic_create child message endowment address init_code f h) ≡ Some act
+  → moved_on (generic_create child message endowment other init_code f world) ≡ Some act
+create_with child message endowment address other init_code f h world act same_address same_host is =
+  subst (λ x. moved_on (generic_create child message endowment other init_code f x) ≡ Some act) same_host
+    (subst (λ x. moved_on (generic_create child message endowment x init_code f h) ≡ Some act) same_address is)
+
+-- ---- The loop of a frame
+
+-- One turn of the loop on the frame `f` and the host `h`, with what the instructions inside the
+-- frame come to (`outcome`) and the instruction that asks the host (`step`) left open. `turns`
+-- with one more fuel is this, with `run_frame` and `host_step` for them, by computing.
+abbrev pub round : (frame-Frame → Host → Option Act) → frame-Frame → Host → Outcome
+  → (ℕ → frame-Frame → Option Act) → Option Act
+round rest f h outcome step =
+  elim outcome [
+    Stopped last stop ↦
+      elim stop [
+        Done ↦ Some (Proceeds last h)
+      | AtHost op ↦ after_host rest f.gas_left last.gas_left (step op last) ]
+  | Reverted kept ↦ Some (Unwinds kept h)
+  | Failed exit ↦ Some (Aborts exit h) ]
+
+-- A rest that answers wherever another does, with the same answer, gives the same.
+pub after_more : (rest more : frame-Frame → Host → Option Act) (start before : ℕ) (it : Option Act) (act : Act)
+  → ((next : frame-Frame) (world : Host) → rest next world ≡ Some act → more next world ≡ Some act)
+  → after_host rest start before it ≡ Some act → after_host more start before it ≡ Some act
+after_more rest more start before None act grows is = is
+after_more rest more start before (Some (Proceeds next world)) act grows is = grind (is, grows next world)
+after_more rest more start before (Some (Unwinds kept world)) act grows is = is
+after_more rest more start before (Some (Aborts exit world)) act grows is = is
+
+pub round_more : (rest more : frame-Frame → Host → Option Act) (f : frame-Frame) (h : Host) (outcome : Outcome)
+  (step : ℕ → frame-Frame → Option Act) (act : Act)
+  → ((next : frame-Frame) (world : Host) → rest next world ≡ Some act → more next world ≡ Some act)
+  → round rest f h outcome step ≡ Some act → round more f h outcome step ≡ Some act
+round_more rest more f h (Stopped last Done) step act grows is = is
+round_more rest more f h (Stopped last (AtHost op)) step act grows is =
+  after_more rest more f.gas_left last.gas_left (step op last) act grows is
+round_more rest more f h (Reverted kept) step act grows is = is
+round_more rest more f h (Failed exit) step act grows is = is
+
+-- More fuel for the turns never changes an answer.
+pub more_turns : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → turns fuel child env m f h ≡ Some act → turns (suc fuel) child env m f h ≡ Some act
+more_turns zero child env m f h act is = absurd (grind (is))
+more_turns (suc k) child env m f h act is =
+  round_more (λ next world. turns k child env m next world) (λ next world. turns (suc k) child env m next world) f h
+    (run_frame env m f) (λ op last. host_step child m op last h) act
+    (λ next world. more_turns k child env m next world act) is
+
+-- The instructions inside the frame failed or reverted: the loop ends the same way, with the
+-- host as it was.
+pub round_failed : (rest : frame-Frame → Host → Option Act) (f : frame-Frame) (h here : Host) (outcome : Outcome)
+  (step : ℕ → frame-Frame → Option Act) (act : Act) (result : Result ops-Stop frame-Exit) (exit : frame-Exit)
+  (left final : frame-Frame)
+  → round rest f h outcome step ≡ Some act → Ends outcome result left → result ≡ Err exit → final ≡ left → here ≡ h
+  → Acts act (Err exit) final here
+round_failed rest f h here (Stopped last stop) step act result exit left final is ends failed same host =
+  absurd (grind (ends.0, failed))
+round_failed rest f h here (Reverted kept) step act result exit left final is ends failed same host =
+  let answer : Unwinds kept h ≡ act = grind (is) in
+  let it : Acts (Unwinds kept h) (Err exit) final here = (grind (ends.0, failed), grind (ends.1, same), host) in
+  subst (λ x. Acts x (Err exit) final here) answer it
+round_failed rest f h here (Failed reason) step act result exit left final is ends failed same host =
+  let answer : Aborts reason h ≡ act = grind (is) in
+  let it : Acts (Aborts reason h) (Err exit) final here = (grind (ends, failed), host) in
+  subst (λ x. Acts x (Err exit) final here) answer it
+
+pub turns_failed : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h here : Host) (act : Act)
+  (result : Result ops-Stop frame-Exit) (exit : frame-Exit) (left final : frame-Frame)
+  → turns fuel child env m f h ≡ Some act → Ends (run_frame env m f) result left → result ≡ Err exit
+  → final ≡ left → here ≡ h → Acts act (Err exit) final here
+turns_failed zero child env m f h here act result exit left final is ends failed same host = absurd (grind (is))
+turns_failed (suc k) child env m f h here act result exit left final is ends failed same host =
+  round_failed (λ next world. turns k child env m next world) f h here (run_frame env m f)
+    (λ op last. host_step child m op last h) act result exit left final is ends failed same host
+
+-- The instructions inside the frame ended it: the loop is done, with the host as it was.
+pub round_done : (rest : frame-Frame → Host → Option Act) (f : frame-Frame) (h here : Host) (outcome : Outcome)
+  (step : ℕ → frame-Frame → Option Act) (act : Act) (result : Result ops-Stop frame-Exit)
+  (left final : frame-Frame)
+  → round rest f h outcome step ≡ Some act → Ends outcome result left → result ≡ Ok Done → final ≡ left → here ≡ h
+  → Acts act (Ok tt) final here
+round_done rest f h here (Stopped last Done) step act result left final is ends fine same host =
+  let answer : Proceeds last h ≡ act = grind (is) in
+  let it : Acts (Proceeds last h) (Ok tt) final here = (refl, grind (ends.1, same), host) in
+  subst (λ x. Acts x (Ok tt) final here) answer it
+round_done rest f h here (Stopped last (AtHost op)) step act result left final is ends fine same host =
+  absurd (grind (ends.0, fine))
+round_done rest f h here (Reverted kept) step act result left final is ends fine same host =
+  absurd (grind (ends.0, fine))
+round_done rest f h here (Failed reason) step act result left final is ends fine same host =
+  absurd (grind (ends, fine))
+
+pub turns_done : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h here : Host) (act : Act)
+  (result : Result ops-Stop frame-Exit) (left final : frame-Frame)
+  → turns fuel child env m f h ≡ Some act → Ends (run_frame env m f) result left → result ≡ Ok Done
+  → final ≡ left → here ≡ h → Acts act (Ok tt) final here
+turns_done zero child env m f h here act result left final is ends fine same host = absurd (grind (is))
+turns_done (suc k) child env m f h here act result left final is ends fine same host =
+  round_done (λ next world. turns k child env m next world) f h here (run_frame env m f)
+    (λ op last. host_step child m op last h) act result left final is ends fine same host
+
+-- The instructions inside the frame stopped at one that asks the host: the turn is what the
+-- loop makes of that instruction.
+pub round_at_host : (rest : frame-Frame → Host → Option Act) (f : frame-Frame) (h : Host) (outcome : Outcome)
+  (step : ℕ → frame-Frame → Option Act) (act : Act) (result : Result ops-Stop frame-Exit) (op : ℕ)
+  (left : frame-Frame)
+  → round rest f h outcome step ≡ Some act → Ends outcome result left → result ≡ Ok (AtHost op)
+  → after_host rest f.gas_left left.gas_left (step op left) ≡ Some act
+round_at_host rest f h (Stopped last Done) step act result op left is ends at = absurd (grind (ends.0, at))
+round_at_host rest f h (Stopped last (AtHost other)) step act result op left is ends at =
+  let same_op : other ≡ op = grind (ends.0, at) in
+  subst (λ x. after_host rest f.gas_left left.gas_left (step x left) ≡ Some act) same_op
+    (subst (λ x. after_host rest f.gas_left x.gas_left (step other x) ≡ Some act) (sym ends.1) is)
+round_at_host rest f h (Reverted kept) step act result op left is ends at = absurd (grind (ends.0, at))
+round_at_host rest f h (Failed reason) step act result op left is ends at = absurd (grind (ends, at))
+
+pub turns_at_host : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h : Host) (act : Act)
+  (result : Result ops-Stop frame-Exit) (op : ℕ) (left : frame-Frame)
+  → turns fuel child env m f h ≡ Some act → Ends (run_frame env m f) result left → result ≡ Ok (AtHost op)
+  → (k : ℕ) × (fuel ≡ suc k)
+    × (after_host (λ next world. turns k child env m next world) f.gas_left left.gas_left
+        (host_step child m op left h) ≡ Some act)
+turns_at_host zero child env m f h act result op left is ends at = absurd (grind (is))
+turns_at_host (suc k) child env m f h act result op left is ends at =
+  (k, refl, round_at_host (λ next world. turns k child env m next world) f h (run_frame env m f)
+    (λ op last. host_step child m op last h) act result op left is ends at)
+
+-- The instruction that asked the host has an answer.
+pub after_some : (rest : frame-Frame → Host → Option Act) (start before : ℕ) (it : Option Act) (act : Act)
+  → after_host rest start before it ≡ Some act
+  → (inner : Act) × (it ≡ Some inner) × (after_host rest start before (Some inner) ≡ Some act)
+after_some rest start before None act is = absurd (grind (is))
+after_some rest start before (Some inner) act is = (inner, refl, is)
+
+-- It failed or reverted: the loop ends the same way.
+pub after_err : (rest : frame-Frame → Host → Option Act) (start before : ℕ) (inner act : Act)
+  (result : Result ⊤ frame-Exit) (exit : frame-Exit) (left final : frame-Frame) (world here : Host)
+  → after_host rest start before (Some inner) ≡ Some act → Acts inner result left world → result ≡ Err exit
+  → final ≡ left → here ≡ world → Acts act (Err exit) final here
+after_err rest start before (Proceeds next host) act result exit left final world here is acts failed same there =
+  absurd (grind (acts.0, failed))
+after_err rest start before (Unwinds kept host) act result exit left final world here is acts failed same there =
+  let answer : Unwinds kept host ≡ act = grind (is) in
+  let it : Acts (Unwinds kept host) (Err exit) final here =
+    (grind (acts.0, failed), grind (acts.1, same), grind (acts.2, there)) in
+  subst (λ x. Acts x (Err exit) final here) answer it
+after_err rest start before (Aborts reason host) act result exit left final world here is acts failed same there =
+  let answer : Aborts reason host ≡ act = grind (is) in
+  let it : Acts (Aborts reason host) (Err exit) final here = (grind (acts.0, failed), grind (acts.1, there)) in
+  subst (λ x. Acts x (Err exit) final here) answer it
+
+-- It left the frame stopped: the loop is done.
+pub after_done : (rest : frame-Frame → Host → Option Act) (start before : ℕ) (inner act : Act)
+  (result : Result ⊤ frame-Exit) (unit : ⊤) (left final : frame-Frame) (world here : Host)
+  → after_host rest start before (Some inner) ≡ Some act → Acts inner result left world → result ≡ Ok unit
+  → left.running ≡ false → final ≡ left → here ≡ world → Acts act (Ok tt) final here
+after_done rest start before (Proceeds next host) act result unit left final world here is acts fine ended same there =
+  let answer : Proceeds next host ≡ act = grind (is, acts.1, ended) in
+  let it : Acts (Proceeds next host) (Ok tt) final here = (refl, grind (acts.1, same), grind (acts.2, there)) in
+  subst (λ x. Acts x (Ok tt) final here) answer it
+after_done rest start before (Unwinds kept host) act result unit left final world here is acts fine ended same there =
+  absurd (grind (acts.0, fine))
+after_done rest start before (Aborts reason host) act result unit left final world here is acts fine ended same there =
+  absurd (grind (acts.0, fine))
+
+-- It left the frame running with no less gas: the loop ends with the fault.
+pub after_stuck : (rest : frame-Frame → Host → Option Act) (start before : ℕ) (inner act : Act)
+  (result : Result ⊤ frame-Exit) (unit : ⊤) (exit : frame-Exit) (left final : frame-Frame) (world here : Host)
+  → after_host rest start before (Some inner) ≡ Some act → Acts inner result left world → result ≡ Ok unit
+  → left.running ≡ true → (before ≤ left.gas_left) ⊎ (start ≤ left.gas_left) → exit ≡ Unsupported 10
+  → here ≡ world → Acts act (Err exit) final here
+after_stuck rest start before (Proceeds next host) act result unit exit left final world here is acts fine runs stuck fault there =
+  let answer : Aborts (Unsupported 10) host ≡ act =
+    elim stuck [ inl a ↦ grind (is, acts.1, runs, a) | inr b ↦ grind (is, acts.1, runs, b) ] in
+  let it : Acts (Aborts (Unsupported 10) host) (Err exit) final here = (grind (fault), grind (acts.2, there)) in
+  subst (λ x. Acts x (Err exit) final here) answer it
+after_stuck rest start before (Unwinds kept host) act result unit exit left final world here is acts fine runs stuck fault there =
+  absurd (grind (acts.0, fine))
+after_stuck rest start before (Aborts reason host) act result unit exit left final world here is acts fine runs stuck fault there =
+  absurd (grind (acts.0, fine))
+
+-- It left the frame running with less gas: the loop goes round.
+pub after_next : (rest : frame-Frame → Host → Option Act) (start before : ℕ) (inner act : Act)
+  (result : Result ⊤ frame-Exit) (unit : ⊤) (left : frame-Frame) (world : Host)
+  → after_host rest start before (Some inner) ≡ Some act → Acts inner result left world → result ≡ Ok unit
+  → left.running ≡ true → left.gas_left < before → left.gas_left < start → rest left world ≡ Some act
+after_next rest start before (Proceeds next host) act result unit left world is acts fine runs a b =
+  grind (is, acts.1, acts.2, runs, a, b)
+after_next rest start before (Unwinds kept host) act result unit left world is acts fine runs a b =
+  absurd (grind (acts.0, fine))
+after_next rest start before (Aborts reason host) act result unit left world is acts fine runs a b =
+  absurd (grind (acts.0, fine))
+
+-- ---- A message
+
+-- A step that has an answer: its first part has one, and the rest makes the answer of it.
+pub bound_some : {A B : Type 0} (it : Option A) (rest : A → Option B) (b : B)
+  → elim it [ None ↦ None | Some a ↦ rest a ] ≡ Some b → (a : A) × (it ≡ Some a) × (rest a ≡ Some b)
+bound_some None rest b is = absurd (grind (is))
+bound_some (Some a) rest b is = (a, refl, is)
+
+-- A message that has an answer: it had fuel, its code ran to an end, and the answer is made of
+-- that end.
+pub message_some : (fuel : ℕ) (env : Env) (h : Host) (m : Message) (answer : Answer)
+  → process_message fuel env h m ≡ Some answer
+  → (k : ℕ) × (act : Act)
+    × (execute k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target)) (entered h m)
+        ≡ Some act)
+    × (ended (checkpoint h) act ≡ Some answer)
+message_some zero env h m answer is = absurd (grind (is))
+message_some (suc k) env h m answer is =
+  let it = bound_some
+    (execute k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target)) (entered h m))
+    (λ act. ended (checkpoint h) act) answer is in
+  (k, it.0, it.1, it.2)
+
+-- The answer of a message whose code ended well, halted, reverted, or is out of scope.
+pub ended_ok : (mark : Checkpoint) (act : Act) (answer : Answer) (result : Result ⊤ frame-Exit) (unit : ⊤)
+  (left : frame-Frame) (world : Host)
+  → ended mark act ≡ Some answer → Acts act result left world → result ≡ Ok unit
+  → answer ≡ (Ok (record { status = Success; gas_left = left.gas_left; output = left.output }), world)
+ended_ok mark (Proceeds last host) answer result unit left world is acts fine = grind (is, acts.1, acts.2)
+ended_ok mark (Unwinds kept host) answer result unit left world is acts fine = absurd (grind (acts.0, fine))
+ended_ok mark (Aborts exit host) answer result unit left world is acts fine = absurd (grind (acts.0, fine))
+
+pub ended_halt : (mark : Checkpoint) (act : Act) (answer : Answer) (result : Result ⊤ frame-Exit) (reason : ℕ)
+  (left : frame-Frame) (world : Host)
+  → ended mark act ≡ Some answer → Acts act result left world → result ≡ Err (Halt reason)
+  → answer ≡ (Ok (record { status = Halted reason; gas_left = 0; output = [] }), reverted world mark)
+ended_halt mark (Proceeds last host) answer result reason left world is acts failed = absurd (grind (acts.0, failed))
+ended_halt mark (Unwinds kept host) answer result reason left world is acts failed = absurd (grind (acts.0, failed))
+ended_halt mark (Aborts exit host) answer result reason left world is acts failed =
+  let same : exit ≡ Halt reason = grind (acts.0, failed) in
+  grind (is, same, acts.1)
+
+pub ended_revert : (mark : Checkpoint) (act : Act) (answer : Answer) (result : Result ⊤ frame-Exit)
+  (left : frame-Frame) (world : Host)
+  → ended mark act ≡ Some answer → Acts act result left world → result ≡ Err Revert
+  → answer ≡ (Ok (record { status = Undone; gas_left = left.gas_left; output = left.output }), reverted world mark)
+ended_revert mark (Proceeds last host) answer result left world is acts failed = absurd (grind (acts.0, failed))
+ended_revert mark (Unwinds kept host) answer result left world is acts failed = grind (is, acts.1, acts.2)
+ended_revert mark (Aborts exit host) answer result left world is acts failed =
+  let same : exit ≡ Revert = grind (acts.0, failed) in
+  absurd (grind (is, same))
+
+pub ended_unsupported : (mark : Checkpoint) (act : Act) (answer : Answer) (result : Result ⊤ frame-Exit)
+  (reason : ℕ) (left : frame-Frame) (world : Host)
+  → ended mark act ≡ Some answer → Acts act result left world → result ≡ Err (Unsupported reason)
+  → answer ≡ (Err (record { reason = reason }), world)
+ended_unsupported mark (Proceeds last host) answer result reason left world is acts failed =
+  absurd (grind (acts.0, failed))
+ended_unsupported mark (Unwinds kept host) answer result reason left world is acts failed =
+  absurd (grind (acts.0, failed))
+ended_unsupported mark (Aborts exit host) answer result reason left world is acts failed =
+  let same : exit ≡ Unsupported reason = grind (acts.0, failed) in
+  grind (is, same, acts.1)

@@ -144,14 +144,16 @@ pub fn process_message_call(host: &mut Host, env: &Env, message: Message) -> Res
 }
 
 /// `process_create_message`
-pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported> {
+pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported>
+    ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_create_message fuel env.now host.old message.now ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
+{
     let checkpoint = host.checkpoint();
     let target = host.index_of(message.current_target);
     host.clear_storage(target);
     host.mark_created(target);
     host.increment_nonce(target);
     let mut result = process_message(host, env, message)?;
-    if result.status.is_success() {
+    if system::succeeded(result.status) {
         // The checks, in the specification's order, are in `system::code_deposit`.
         match system::code_deposit(&result.output, result.gas_left) {
             Ok(left) => {
@@ -169,10 +171,21 @@ pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> 
     Ok(result)
 }
 
+/// `precompiles::is_precompile`, with its meaning: whether the address is a precompiled
+/// contract: 0x01 to 0x11 and 0x100.
+#[inline]
+fn is_precompile(address: U256) -> bool
+    ensures rule { result ≡ specs.is_precompile address }
+{
+    address.fits_u64() && ((address.w0 >= 1 && address.w0 <= 0x11) || address.w0 == 0x100)
+}
+
 /// The body of `process_message`: a precompiled contract, or the instructions one by one.
-fn execute(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
+fn execute(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit>
+    ensures meaning { (fuel depth : ℕ) (act : specs.Act) → specs.execute fuel (specs.process_message depth env.now) env.now message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     if let Some(code_address) = message.code_address {
-        if precompiles::is_precompile(code_address) {
+        if is_precompile(code_address) {
             if !message.disable_precompiles {
                 let (gas_left, outcome) = precompiles::run(code_address.w0, &message.data, frame.gas_left);
                 match outcome {
@@ -191,7 +204,9 @@ fn execute(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> 
 }
 
 /// `process_message`
-pub fn process_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported> {
+pub fn process_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported>
+    ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_message fuel env.now host.old message.now ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
+{
     let checkpoint = host.checkpoint();
     let target = host.index_of(message.current_target);
     if message.should_transfer_value && !message.value.is_zero() {

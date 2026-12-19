@@ -12,6 +12,21 @@ from native.List use elements, get_elem?, get_or, lengths, replicate, set
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 use Rattle.engine.crate.needs {𝓁} as goal
+from Rattle.engine.types use Halt, Revert, Unsupported, frame-Exit, frame-Frame, system-Call
+from Rattle.engine.specs.Machine use advanced, extended, extension_cost, range, size_with
+from Rattle.engine.crate.proofs.FlowLists use extended_length, range_shape, size_with_covers
+from Rattle.engine.specs.World use Aborts, Act, Acts, Proceeds, Unwinds
+from Rattle.engine.specs.Messages use
+    Answer, Child, call, callcode, create, delegatecall, generic_call, generic_create, moved_on, process_message,
+    staticcall
+from Rattle.engine.crate.proofs.Messages use beneath_inl, create_with, called_err, called_ok, moved_err, moved_ok, moved_some
+from Rattle.host.types use Host
+from Rattle.host.specs.State use checked, nonce
+from Rattle.engine.specs.Messages use beneath, create_operands
+from Rattle.engine.specs.Rules use create2_address, create_address
+from Rattle.u256.types use U256
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use word
 
 -- The memory grows to hold both ranges. Where it is already that large, growing costs nothing;
 -- else both sizes are small, and the cost is the exact one.
@@ -24,3 +39,200 @@ system-pop_ranges-returns-clause-step known =
     inl same ↦ grind (same, known.extension_cost-cost.ensures.none same)
   | inr small ↦ grind (known.extension_cost-cost.ensures.cost small.0 small.1)
   ]
+
+-- The size that the memory grows to covers both ranges.
+pub system-pop_ranges-returns-clause-covers : goal.system-pop_ranges-returns-clause-covers-goal
+system-pop_ranges-returns-clause-covers known =
+  let input = known.in_ok-input_start-2.field-0 in
+  let output = known.in_ok-output_start-2.field-0 in
+  let a = range_shape known.in_ok-input_start.field-0 known.in_ok-input_size.field-0 input
+    (grind only (known.range-input_start.ensures.value, known.in_ok-input_start-2.is)) in
+  let b = range_shape known.in_ok-output_start.field-0 known.in_ok-output_size.field-0 output
+    (grind only (known.range-output_start.ensures.value, known.in_ok-output_start-2.is)) in
+  let first = size_with_covers known.len.result input.0 input.1 a.3 in
+  let second = size_with_covers (size_with known.len.result input.0 input.1) output.0 output.1 b.3 in
+  grind only (first.0, first.1, second.0, second.1, known.size_with-grown.ensures.value,
+    known.size_with-grown-2.ensures.value, a.0, a.1, b.0, b.1)
+
+-- ---- CALL
+
+-- The call itself failed, and CALL fails the same way.
+pub system-call-returns-in_err-generic_call-clause-meaning : goal.system-call-returns-in_err-generic_call-clause-meaning-goal
+system-call-returns-in_err-generic_call-clause-meaning known = λ fuel act is.
+  let covers = rw known.in_ok-ranges.is at known.pop_ranges-ranges.ensures.covers in
+  let long = extended_length known.borrow-charge.new known.in_ok-ranges.field-0.grown in
+  let fits : (known.in_ok-ranges.field-0.input_start + known.in_ok-ranges.field-0.input_size ≤ length known.borrow-extend.new.memory)
+      × (known.in_ok-ranges.field-0.output_start + known.in_ok-ranges.field-0.output_size ≤ length known.borrow-extend.new.memory) =
+    (grind only (covers.0, long, known.extend.ensures.step), grind only (covers.1, long, known.extend.ensures.step)) in
+  called_err _ act known.generic_call.result known.in_err-generic_call.field-0
+    known.borrow-generic_call-else-lt.new known.args.frame.new known.args.host.new
+    (known.generic_call.ensures.meaning fits.0 fits.1 fuel) (grind (is)) known.in_err-generic_call.is known.end-frame
+
+-- A static frame that sends a value halts, with the host as the reads left it.
+pub system-call-returns-then-not-is_zero-clause-meaning : goal.system-call-returns-then-not-is_zero-clause-meaning-goal
+system-call-returns-then-not-is_zero-clause-meaning known = λ fuel act is. grind (is)
+
+-- CALL went on: the caller had too little, or the call ran and the counter moves on.
+pub system-call-returns-clause-meaning : goal.system-call-returns-clause-meaning-goal
+system-call-returns-clause-meaning known = λ fuel act is.
+  elim known.if-lt.branch [
+    inl way ↦ grind (is, way.if-lt.is, way.push.ensures.step, way.in_ok-push.is, way.new-return_data.ensures.value, way.give_back.ensures.step, way.end-host, way.frame-is)
+  | inr way ↦
+      let covers = rw known.in_ok-ranges.is at known.pop_ranges-ranges.ensures.covers in
+      let long = extended_length known.borrow-charge.new known.in_ok-ranges.field-0.grown in
+      let fits : (known.in_ok-ranges.field-0.input_start + known.in_ok-ranges.field-0.input_size ≤ length known.borrow-extend.new.memory)
+          × (known.in_ok-ranges.field-0.output_start + known.in_ok-ranges.field-0.output_size ≤ length known.borrow-extend.new.memory) =
+        (grind only (covers.0, long, known.extend.ensures.step), grind only (covers.1, long, known.extend.ensures.step)) in
+      called_ok _ act way.generic_call.result way.in_ok-generic_call.field-0
+        way.borrow-generic_call-else-lt.new known.args.frame.new known.args.host.new
+        (way.generic_call.ensures.meaning fits.0 fits.1 fuel) (grind (is, way.if-lt.is)) way.in_ok-generic_call.is
+        (grind only (known.advance.ensures.step, way.frame-is))
+  ]
+
+-- ---- CALLCODE
+
+pub system-callcode-returns-in_err-generic_call-clause-meaning : goal.system-callcode-returns-in_err-generic_call-clause-meaning-goal
+system-callcode-returns-in_err-generic_call-clause-meaning known = λ fuel act is.
+  let covers = rw known.in_ok-ranges.is at known.pop_ranges-ranges.ensures.covers in
+  let long = extended_length known.borrow-charge.new known.in_ok-ranges.field-0.grown in
+  let fits : (known.in_ok-ranges.field-0.input_start + known.in_ok-ranges.field-0.input_size ≤ length known.borrow-extend.new.memory)
+      × (known.in_ok-ranges.field-0.output_start + known.in_ok-ranges.field-0.output_size ≤ length known.borrow-extend.new.memory) =
+    (grind only (covers.0, long, known.extend.ensures.step), grind only (covers.1, long, known.extend.ensures.step)) in
+  called_err _ act known.generic_call.result known.in_err-generic_call.field-0
+    known.borrow-generic_call-else-lt.new known.args.frame.new known.args.host.new
+    (known.generic_call.ensures.meaning fits.0 fits.1 fuel) (grind (is)) known.in_err-generic_call.is known.end-frame
+
+pub system-callcode-returns-clause-meaning : goal.system-callcode-returns-clause-meaning-goal
+system-callcode-returns-clause-meaning known = λ fuel act is.
+  elim known.if-lt.branch [
+    inl way ↦ grind (is, way.if-lt.is, way.push.ensures.step, way.in_ok-push.is, way.new-return_data.ensures.value, way.give_back.ensures.step, way.end-host, way.frame-is)
+  | inr way ↦
+      let covers = rw known.in_ok-ranges.is at known.pop_ranges-ranges.ensures.covers in
+      let long = extended_length known.borrow-charge.new known.in_ok-ranges.field-0.grown in
+      let fits : (known.in_ok-ranges.field-0.input_start + known.in_ok-ranges.field-0.input_size ≤ length known.borrow-extend.new.memory)
+          × (known.in_ok-ranges.field-0.output_start + known.in_ok-ranges.field-0.output_size ≤ length known.borrow-extend.new.memory) =
+        (grind only (covers.0, long, known.extend.ensures.step), grind only (covers.1, long, known.extend.ensures.step)) in
+      called_ok _ act way.generic_call.result way.in_ok-generic_call.field-0
+        way.borrow-generic_call-else-lt.new known.args.frame.new known.args.host.new
+        (way.generic_call.ensures.meaning fits.0 fits.1 fuel) (grind (is, way.if-lt.is)) way.in_ok-generic_call.is
+        (grind only (known.advance.ensures.step, way.frame-is))
+  ]
+
+-- ---- DELEGATECALL
+
+pub system-delegatecall-returns-clause-meaning : goal.system-delegatecall-returns-clause-meaning-goal
+system-delegatecall-returns-clause-meaning known = λ fuel act is.
+  let covers = rw known.in_ok-ranges.is at known.pop_ranges-ranges.ensures.covers in
+  let long = extended_length known.borrow-charge.new known.in_ok-ranges.field-0.grown in
+  let fits : (known.in_ok-ranges.field-0.input_start + known.in_ok-ranges.field-0.input_size ≤ length known.borrow-extend.new.memory)
+      × (known.in_ok-ranges.field-0.output_start + known.in_ok-ranges.field-0.output_size ≤ length known.borrow-extend.new.memory) =
+    (grind only (covers.0, long, known.extend.ensures.step), grind only (covers.1, long, known.extend.ensures.step)) in
+  called_ok _ act known.generic_call.result known.in_ok-generic_call.field-0
+    known.borrow-generic_call-2.new known.args.frame.new known.args.host.new
+    (known.generic_call.ensures.meaning fits.0 fits.1 fuel) (grind (is)) known.in_ok-generic_call.is
+    known.advance.ensures.step
+
+-- ---- STATICCALL
+
+pub system-staticcall-returns-clause-meaning : goal.system-staticcall-returns-clause-meaning-goal
+system-staticcall-returns-clause-meaning known = λ fuel act is.
+  let covers = rw known.in_ok-ranges.is at known.pop_ranges-ranges.ensures.covers in
+  let long = extended_length known.borrow-charge.new known.in_ok-ranges.field-0.grown in
+  let fits : (known.in_ok-ranges.field-0.input_start + known.in_ok-ranges.field-0.input_size ≤ length known.borrow-extend.new.memory)
+      × (known.in_ok-ranges.field-0.output_start + known.in_ok-ranges.field-0.output_size ≤ length known.borrow-extend.new.memory) =
+    (grind only (covers.0, long, known.extend.ensures.step), grind only (covers.1, long, known.extend.ensures.step)) in
+  called_ok _ act known.generic_call.result known.in_ok-generic_call.field-0
+    known.borrow-generic_call-2.new known.args.frame.new known.args.host.new
+    (known.generic_call.ensures.meaning fits.0 fits.1 fuel) (grind (is)) known.in_ok-generic_call.is
+    known.advance.ensures.step
+
+-- ---- CREATE and CREATE2
+
+-- The create itself failed, and the instruction fails the same way.
+pub system-create-returns-in_err-generic_create-clause-meaning : goal.system-create-returns-in_err-generic_create-clause-meaning-goal
+system-create-returns-in_err-generic_create-clause-meaning known = λ fuel act is.
+  let o = known.in_ok-endowment.field-0 in
+  let wide = known.borrow-create_operands.new in
+  let h = known.args.host.old in
+  let m = known.args.message.now in
+  let ops : create_operands known.args.salted known.args.frame.old ≡ inl (o.0, o.1, o.2, wide) =
+    grind only (known.create_operands-endowment.ensures.step, known.in_ok-endowment.is) in
+  let at_create = beneath_inl h (create_operands known.args.salted known.args.frame.old) _ (o.0, o.1, o.2, wide) act ops is in
+  let same : (cond known.args.salted
+        (of_word (create2_address (word m.current_target) (word o.1) o.2))
+        (of_word (create_address (word m.current_target) (nonce h wide.target))) ≡ known.if-salted.contract_address)
+      × (cond known.args.salted h (checked h wide.target) ≡ known.if-salted.host) =
+    elim known.if-salted.branch [
+      inl way ↦
+        (grind (way.if-salted.is, way.contract_address-is, way.salted_address-contract_address.ensures.value, way.deref.ensures.value),
+         grind only (way.if-salted.is, way.host-is))
+    | inr way ↦
+        (grind only (way.if-salted.is, way.contract_address-is, way.plain_address-contract_address.ensures.value, way.nonce.ensures.value),
+         grind only (way.if-salted.is, way.host-is, way.nonce.ensures.host))
+    ] in
+  let it = create_with (process_message fuel known.args.env.now) m o.0
+    (cond known.args.salted
+      (of_word (create2_address (word m.current_target) (word o.1) o.2))
+      (of_word (create_address (word m.current_target) (nonce h wide.target))))
+    known.if-salted.contract_address o.2 wide
+    (cond known.args.salted h (checked h wide.target)) known.if-salted.host act same.0 same.1 at_create in
+  called_err _ act known.generic_create.result known.in_err-generic_create.field-0
+    known.borrow-generic_create-2.new known.args.frame.new known.args.host.new
+    (known.generic_create.ensures.meaning fuel) it known.in_err-generic_create.is known.end-frame
+
+-- The create ran, and the counter moves on.
+pub system-create-returns-clause-meaning : goal.system-create-returns-clause-meaning-goal
+system-create-returns-clause-meaning known = λ fuel act is.
+  let o = known.in_ok-endowment.field-0 in
+  let wide = known.borrow-create_operands.new in
+  let h = known.args.host.old in
+  let m = known.args.message.now in
+  let ops : create_operands known.args.salted known.args.frame.old ≡ inl (o.0, o.1, o.2, wide) =
+    grind only (known.create_operands-endowment.ensures.step, known.in_ok-endowment.is) in
+  let at_create = beneath_inl h (create_operands known.args.salted known.args.frame.old) _ (o.0, o.1, o.2, wide) act ops is in
+  let same : (cond known.args.salted
+        (of_word (create2_address (word m.current_target) (word o.1) o.2))
+        (of_word (create_address (word m.current_target) (nonce h wide.target))) ≡ known.if-salted.contract_address)
+      × (cond known.args.salted h (checked h wide.target) ≡ known.if-salted.host) =
+    elim known.if-salted.branch [
+      inl way ↦
+        (grind (way.if-salted.is, way.contract_address-is, way.salted_address-contract_address.ensures.value, way.deref.ensures.value),
+         grind only (way.if-salted.is, way.host-is))
+    | inr way ↦
+        (grind only (way.if-salted.is, way.contract_address-is, way.plain_address-contract_address.ensures.value, way.nonce.ensures.value),
+         grind only (way.if-salted.is, way.host-is, way.nonce.ensures.host))
+    ] in
+  let it = create_with (process_message fuel known.args.env.now) m o.0
+    (cond known.args.salted
+      (of_word (create2_address (word m.current_target) (word o.1) o.2))
+      (of_word (create_address (word m.current_target) (nonce h wide.target))))
+    known.if-salted.contract_address o.2 wide
+    (cond known.args.salted h (checked h wide.target)) known.if-salted.host act same.0 same.1 at_create in
+  called_ok _ act known.generic_create.result known.in_ok-generic_create.field-0
+    known.borrow-generic_create-2.new known.args.frame.new known.args.host.new
+    (known.generic_create.ensures.meaning fuel) it known.in_ok-generic_create.is
+    known.advance.ensures.step
+
+-- The operands of a create: the memory grows to hold the init code, so the read finds it, and
+-- growing costs nothing where the memory is already that large.
+pub system-create_operands-returns-clause-step : goal.system-create_operands-returns-clause-step-goal
+system-create_operands-returns-clause-step known =
+  let r = known.in_ok-start-2.field-0 in
+  let shape = range_shape known.in_ok-start.field-0 known.in_ok-size.field-0 r
+    (grind only (known.range-start.ensures.value, known.in_ok-start-2.is)) in
+  let size = known.size_with-grown.result in
+  let memory = known.if-salted.frame.memory in
+  let grown : size ≡ size_with (length memory) r.0 r.1 =
+    grind only (known.size_with-grown.ensures.value, known.len.ensures.value, shape.0, shape.1) in
+  let covers = size_with_covers (length memory) r.0 r.1 shape.3 in
+  let long = extended_length known.borrow-charge.new size in
+  let fits : r.0 + r.1 ≤ length known.borrow-extend.new.memory = grind (covers.0, grown, long) in
+  let read = known.read-init_code.ensures.value fits in
+  let cases : (size ≡ length memory) ⊎ ((size + 31 < 2 ^ 37) × (length memory + 31 < 2 ^ 37)) =
+    grind only (grown, shape.0, shape.1, covers.1) in
+  let cost : known.extension_cost.result ≡ extension_cost known.if-salted.frame size =
+    elim cases [
+      inl same ↦ grind (same, known.extension_cost.ensures.none same)
+    | inr small ↦ known.extension_cost.ensures.cost small.0 small.1
+    ] in
+  grind (read, cost, grown)
