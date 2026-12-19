@@ -1,0 +1,69 @@
+-- The invariants of the loops of the host.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+from RattleGenerated.Prelude use ◌≤◌
+use Rattle.host.crate.given as given
+from Rattle.host.crate.given use impl-Host-find_transient-given
+from Rattle.host.specs.State use transient_position
+from Rattle.host.crate.given use any_set-given, zero_all-given, impl-Host-transient-given
+from Rattle.host.specs.State use any_set as spec_any_set, transient_value, values, zeroed
+from Rattle.host.crate.given use impl-Host-revert-given, slot_index-given, impl-Host-storage-given, impl-Host-original_storage-given
+from Rattle.host.specs.State use slot_position, stored, stored_original
+from native.List use drop, length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub impl-Host-revert {𝓁} : impl-Host-revert-given {𝓁, _}
+impl-Host-revert = record {
+  loop-self = λ now.
+      (now.self.old.logs ≡ now.args.self.old.logs)
+    × (now.self.old.doomed ≡ now.args.self.old.doomed)
+    × (now.self.old.journal ≡ take (length now.args.self.old.journal - now.for-counter) now.args.self.old.journal)
+    × (now.for-counter ≤ now.for-end)
+    × (now.for-end ≡ length now.args.self.old.journal - now.to.journal);
+}
+
+abbrev pub slot_index {𝓁} : slot_index-given {𝓁, _}
+slot_index = record {
+  loop-slot = λ now.
+      (now.i + slot_position now.slot-iterator now.key ≡ slot_position now.storage.now now.key)
+    × (now.i + length now.slot-iterator ≡ length now.storage.now);
+}
+
+abbrev pub impl-Host-storage {𝓁} : impl-Host-storage-given {𝓁, _}
+impl-Host-storage = record {
+  loop-slot = λ now. stored now.slot-iterator now.key ≡ stored now.account.now.storage now.key;
+}
+
+abbrev pub impl-Host-original_storage {𝓁} : impl-Host-original_storage-given {𝓁, _}
+impl-Host-original_storage = record {
+  loop-slot = λ now. stored_original now.slot-iterator now.key ≡ stored_original now.account.now.storage now.key;
+}
+
+abbrev pub any_set {𝓁} : any_set-given {𝓁, _}
+any_set = record {
+  loop-slot = λ now. spec_any_set now.slot-iterator ≡ spec_any_set now.storage.now;
+}
+
+abbrev pub zero_all {𝓁} : zero_all-given {𝓁, _}
+zero_all = record {
+  loop-i = λ now.
+      (now.storage.old ≡ zeroed (take now.i now.args.storage.old) ++ drop now.i now.args.storage.old)
+    × (now.old ≡ values (take now.i now.args.storage.old))
+    × (length now.storage.old ≡ length now.args.storage.old)
+    × (now.i ≤ now.i-end)
+    × (now.i-end ≡ length now.args.storage.old);
+}
+
+abbrev pub impl-Host-transient {𝓁} : impl-Host-transient-given {𝓁, _}
+impl-Host-transient = record {
+  loop-entry = λ now. transient_value now.entry-iterator now.address now.key ≡ transient_value now.self.now.transient now.address now.key;
+}
+
+abbrev pub impl-Host-find_transient {𝓁} : impl-Host-find_transient-given {𝓁, _}
+impl-Host-find_transient = record {
+  loop-entry = λ now.
+      (now.i + transient_position now.entry-iterator now.address now.key ≡ transient_position now.self.now.transient now.address now.key)
+    × (now.i + length now.entry-iterator ≡ length now.self.now.transient);
+}

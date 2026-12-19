@@ -1,0 +1,137 @@
+-- Balances and nonces: reading them, and `modify_state` around one change.
+from RattleGenerated.Prelude use ThisTarget
+mod Balances {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.host.crate.needs {𝓁} as goal
+from Rattle.host.crate.proofs.Lists use absent_at, values_done, values_step, zero_at, zero_done, zero_step
+from Rattle.host.specs.State use values, with_value, zero as zero_word, zeroed
+from Rattle.u256.specs.Lemmas.Limbs use of_word_is
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, word
+
+-- ---- `zero_all`
+
+-- One more slot is zero, and its value is kept.
+pub zero_all-loop-i-preserved : goal.zero_all-loop-i-preserved-goal
+zero_all-loop-i-preserved known =
+  let slots = known.args.storage.old in
+  let i = known.loop-i.i in
+  let fits : i < length slots = grind in
+  elim known.after-match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      let has : get_elem? slots i ≡ Some way.in-Some.field-0.old =
+        grind only (zero_at slots i fits, got.1.0, known.loop-i.invariant.0) in
+      let step = zero_step slots i way.in-Some.field-0.old has in
+      let more = values_step slots i way.in-Some.field-0.old has in
+      grind (auto, got.1.1, step, more)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      absurd (none.0 (grind))
+  ]
+
+pub zero_all-returns-clause-slots : goal.zero_all-returns-clause-slots-goal
+zero_all-returns-clause-slots known =
+  grind (auto, zero_done known.args.storage.old known.loop-i.i (grind))
+
+pub zero_all-returns-clause-values : goal.zero_all-returns-clause-values-goal
+zero_all-returns-clause-values known =
+  grind (auto, values_done known.args.storage.old known.loop-i.i (grind))
+
+-- ---- Reading
+
+pub impl-Host-nonce-returns : goal.impl-Host-nonce-returns-goal
+impl-Host-nonce-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-nonce-returns-clause-host : goal.impl-Host-nonce-returns-clause-host-goal
+impl-Host-nonce-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-balance-returns : goal.impl-Host-balance-returns-goal
+impl-Host-balance-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-balance-returns-clause-host : goal.impl-Host-balance-returns-clause-host-goal
+impl-Host-balance-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+-- ---- Writing
+
+-- The header as it was goes to the journal, the balance is set, and the account is settled.
+pub impl-Host-set_balance-returns : goal.impl-Host-set_balance-returns-goal
+impl-Host-set_balance-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      grind (with_elements, got.0, got.1.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+pub impl-Host-increment_nonce-returns : goal.impl-Host-increment_nonce-returns-goal
+impl-Host-increment_nonce-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      grind (with_elements, got.0, got.1.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+-- The two words that are written are the words of their numbers.
+pub impl-Host-move_ether-returns : goal.impl-Host-move_ether-returns-goal
+impl-Host-move_ether-returns known =
+  let less = known.sub-less in
+  let more = known.add-more in
+  let taken : less.result ≡ of_word ((word known.balance.result + M - word known.args.amount) % M) =
+    of_word_is less.result ((word known.balance.result + M - word known.args.amount) % M) less.range-w0 less.range-w1 less.range-w2 less.range-w3 less.ensures.difference in
+  let given : more.result ≡ of_word ((word known.balance-2.result + word known.args.amount) % M) =
+    of_word_is more.result ((word known.balance-2.result + word known.args.amount) % M) more.range-w0 more.range-w1 more.range-w2 more.range-w3 more.ensures.sum in
+  grind only (taken, given, known.balance.ensures.value, known.balance.ensures.host, known.set_balance.ensures.value,
+    known.balance-2.ensures.value, known.balance-2.ensures.host, known.set_balance-2.ensures.value)

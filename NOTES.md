@@ -169,6 +169,47 @@ Times are UTC, read with `date` on the server.
   specifications went from `Option` to plain; `step` and `log` are gone (`ops::local` and
   `ops::host_step` replace them); two size entries of removed functions left
   `proofs/Invariants.antt`.
+- 18:31 Gas arithmetic merged (commit 1291afc; proved build exit 0, binary ecf64832…, suite
+  11,990 pass). Proved against plain definitions over ℕ taken from the Osaka specification:
+  `message_call_gas` (the 63/64 rule and the stipend), `settle` (refund capped at a fifth of
+  the gas used, then the calldata floor), `intrinsic_cost`, `words`, `taylor_exponential` and
+  `blob_gas_price`. 19 planted bugs refused. One corner the proof brought out, stated in the
+  contract as it is: `message_call_gas` adds `extra` and the memory cost with saturation, so
+  with `gas_left` exactly 2^64 - 1 and a sum of 2^64 or more it would not report out of gas.
+  It can't happen: a transaction's gas is capped at 2^24 (`TX_MAX_GAS_LIMIT`, checked in
+  `tx`). The clause `exact` gives the plain rule for every `gas_left` below 2^64 - 1.
+- 18:34 Two more helpers on rules toward L4, each rule as a small pure function equal to a
+  plain definition from the Osaka specification: in `~/work/evm-rattle-sys` the SSTORE gas
+  and refund rule, the gas of LOG, SELFDESTRUCT, CREATE and the calls' extra cost, and the
+  CREATE/CREATE2 address formulas; in `~/work/evm-rattle-pre` the gas of the precompiled
+  contracts (MODEXP included) and the fee rules of the transaction.
+- 18:41 Host contracts merged (commit eca9611; proved build exit 0, binary unchanged ecf64832…,
+  suite 11,990 pass). Far more than asked: the refund counter, checkpoint, the bookkeeping of
+  `revert`, the accessed sets, storage, balances, nonces, transient storage and logs each equal
+  a specification function of the whole host (`self.new ≡ specs.F self.old …`), with lemmas
+  (read after write and so on) and 30 planted bugs refused, among them a refund not rolled
+  back by `revert` and `warm_account` always answering warm.
+- 18:45 **L4 judgement revised: attempt it.** At 18:08 I judged a machine-checked L4 out of
+  reach, because every shared function would need to equal a specification function. The
+  host helper did most of a 740-line crate in 35 minutes, so that is no longer the right
+  estimate. Plan, all in helper copies and merged only when the proved build passes; L3 for
+  the fast variant keeps priority and its helper is untouched by this:
+  1. `host`: the rest (functional `undo` and `revert`, `index_of`, code, deletion, loading).
+  2. The instructions that use the host: one outcome type carrying the frame and the host
+     left, failures included (the caller's `revert` depends on the journal a failed
+     instruction left), each handler equal to a specification function of the old frame and
+     host. First batch started in `~/work/evm-rattle-world` (SLOAD, TLOAD, TSTORE, SELFBALANCE).
+  3. Calls and creates, `process_message`, `process_create_message`, `execute`, and the outer
+     loop, against a specification by fuel that recurses through a child-call function.
+  4. `precompiles::run` as a function (SHA-256 is done; RIPEMD-160, BLAKE2 F and MODEXP need
+     a specification each, which for L4 may mirror the code).
+  5. `tx`: `check`, `prepare`, `run` as functions; then the statement on one transaction:
+     the receipt and the host left equal `specs…` of the inputs, for both variants, since
+     everything but `local::run` is shared and `local::run` has one contract.
+  If time runs out inside it, RESULTS.md lists what is proved and what is open.
+
+
+
 
 
 

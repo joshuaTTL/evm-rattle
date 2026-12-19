@@ -1,0 +1,112 @@
+-- `taylor_exponential`: the answers for its goals, and what links the loop over words to the
+-- loop of the specification.
+from RattleGenerated.Prelude use ThisTarget
+mod Taylor {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tx.specs use TAYLOR_TERMS, blob_gas_price, taylor_exponential, taylor_loop, word_taylor_exponential, word_taylor_loop, word_taylor_round
+from Rattle.u256.specs.Words use M, word
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.tx.crate.needs {𝓁} as goal
+
+-- With no fuel the loop over words gives nothing.
+pub loop_done : (fuel i output accumulated numerator denominator : ℕ) → fuel ≡ 0 →
+  word_taylor_loop fuel i output accumulated numerator denominator ≡ None
+unfolding word_taylor_loop
+loop_done fuel i output accumulated numerator denominator none =
+  ap (λ f. word_taylor_loop f i output accumulated numerator denominator) none
+
+-- With fuel it is one round, and then the loop with one round less.
+pub loop_round : (fuel rounds i output accumulated numerator denominator : ℕ) → fuel ≡ suc rounds →
+  word_taylor_loop fuel i output accumulated numerator denominator
+  ≡ word_taylor_round i output accumulated numerator denominator
+      (word_taylor_loop rounds (i + 1) (output + accumulated) (accumulated * numerator / (denominator * i))
+        numerator denominator)
+unfolding word_taylor_loop
+loop_round fuel rounds i output accumulated numerator denominator some =
+  ap (λ f. word_taylor_loop f i output accumulated numerator denominator) some
+
+-- The round that the loop is in, from what it keeps.
+pub taylor_exponential-returns-then-is_zero : goal.taylor_exponential-returns-then-is_zero-goal
+taylor_exponential-returns-then-is_zero known =
+  let k = known.terms.terms-counter in
+  let fuel : 4096 - k ≡ suc (4095 - k) = grind only (known.terms-test.is) in
+  let round = loop_round (4096 - k) (4095 - k) (word known.terms.i) (word known.terms.output)
+    (word known.terms.accumulated) (word known.args.numerator) (word known.args.denominator) fuel in
+  grind (auto, round)
+
+-- The sum is not a word.
+pub taylor_exponential-returns-in-None-2 : goal.taylor_exponential-returns-in-None-2-goal
+taylor_exponential-returns-in-None-2 known =
+  let k = known.terms.terms-counter in
+  let fuel : 4096 - k ≡ suc (4095 - k) = grind only (known.terms-test.is) in
+  let round = loop_round (4096 - k) (4095 - k) (word known.terms.i) (word known.terms.output)
+    (word known.terms.accumulated) (word known.args.numerator) (word known.args.denominator) fuel in
+  grind (auto, round)
+
+-- The product with the numerator is not a word.
+pub taylor_exponential-returns-in-None-3 : goal.taylor_exponential-returns-in-None-3-goal
+taylor_exponential-returns-in-None-3 known =
+  let k = known.terms.terms-counter in
+  let fuel : 4096 - k ≡ suc (4095 - k) = grind only (known.terms-test.is) in
+  let round = loop_round (4096 - k) (4095 - k) (word known.terms.i) (word known.terms.output)
+    (word known.terms.accumulated) (word known.args.numerator) (word known.args.denominator) fuel in
+  grind (auto, round)
+
+-- The divisor is not a word.
+pub taylor_exponential-returns-in-None-4 : goal.taylor_exponential-returns-in-None-4-goal
+taylor_exponential-returns-in-None-4 known =
+  let k = known.terms.terms-counter in
+  let fuel : 4096 - k ≡ suc (4095 - k) = grind only (known.terms-test.is) in
+  let round = loop_round (4096 - k) (4095 - k) (word known.terms.i) (word known.terms.output)
+    (word known.terms.accumulated) (word known.args.numerator) (word known.args.denominator) fuel in
+  grind (auto, round)
+
+-- A whole round: the rounds that are left after it give what they gave with it.
+pub taylor_exponential-terms-preserved : goal.taylor_exponential-terms-preserved-goal
+taylor_exponential-terms-preserved known =
+  let k = known.terms.terms-counter in
+  let fuel : 4096 - k ≡ suc (4095 - k) = grind only (known.terms-test.is) in
+  let round = loop_round (4096 - k) (4095 - k) (word known.terms.i) (word known.terms.output)
+    (word known.terms.accumulated) (word known.args.numerator) (word known.args.denominator) fuel in
+  grind (auto, round)
+
+-- The rounds are spent.
+pub taylor_exponential-returns : goal.taylor_exponential-returns-goal
+taylor_exponential-returns known =
+  let k = known.terms.terms-counter in
+  let fuel : 4096 - k ≡ 0 = grind only (known.terms-test.is) in
+  let done = loop_done (4096 - k) (word known.terms.i) (word known.terms.output)
+    (word known.terms.accumulated) (word known.args.numerator) (word known.args.denominator) fuel in
+  grind (auto, done)
+
+-- ---- The loop over words and the loop of the specification
+
+-- A value that the loop over words gives, other than the largest word, is the value that the
+-- loop of the specification (`taylor_loop`, over natural numbers) gives with the same fuel.
+pub word_loop_is_exact : (fuel i output accumulated numerator denominator value : ℕ) →
+  word_taylor_loop fuel i output accumulated numerator denominator ≡ Some value → value ≢ M - 1 →
+  taylor_loop fuel i output accumulated numerator denominator ≡ Some value
+unfolding word_taylor_loop taylor_loop
+word_loop_is_exact zero i output accumulated numerator denominator value same other = grind
+word_loop_is_exact (suc fuel) i output accumulated numerator denominator value same other =
+  grind (word_loop_is_exact fuel (i + 1) (output + accumulated) (accumulated * numerator / (denominator * i))
+    numerator denominator value)
+
+-- So a result of the code other than the largest word is `taylor_exponential` of the
+-- specification, whose loop then ends within `TAYLOR_TERMS` rounds.
+pub word_taylor_is_exact : (factor numerator denominator value : ℕ) →
+  word_taylor_exponential factor numerator denominator ≡ Some value → value ≢ M - 1 →
+  taylor_exponential TAYLOR_TERMS factor numerator denominator ≡ Some value
+word_taylor_is_exact factor numerator denominator value same other =
+  grind (word_loop_is_exact TAYLOR_TERMS 1 0 (factor * denominator) numerator denominator value)
+
+-- With no excess blob gas the price is the least one, 1: one round adds the first term, the
+-- next term is 0.
+pub blob_gas_price_at_zero : blob_gas_price 0 ≡ Some 1
+unfolding word_taylor_loop
+blob_gas_price_at_zero = refl

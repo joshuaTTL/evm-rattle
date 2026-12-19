@@ -1,0 +1,37 @@
+-- What the specification functions of transient storage say together. Another crate imports
+-- these from `Rattle.host.specs.Lemmas.Transients`.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.host.specs.State use same, set_transient, transient, transient_value, with_transient_value, written_transient
+from Rattle.host.types use Host, Transient-Type
+from Rattle.u256.types use U256
+
+-- A key of an address reads the value that was written to it.
+pub read_written_transient : (entries : List Transient-Type) (address key value : U256) →
+  transient_value (written_transient entries address key value) address key ≡ value
+read_written_transient [] address key value = grind
+read_written_transient (entry ∷ rest) address key value = grind (read_written_transient rest address key value)
+
+-- Another key, or the key of another address, reads what it read before the write.
+pub read_other_transient : (entries : List Transient-Type) (address key value a k : U256) →
+  (same key k && same address a) ≡ false →
+  transient_value (written_transient entries address key value) a k ≡ transient_value entries a k
+read_other_transient [] address key value a k differ = grind
+read_other_transient (entry ∷ rest) address key value a k differ = grind (read_other_transient rest address key value a k differ)
+
+-- After `set_transient`, `transient` reads the value at that key of that address.
+pub transient_after_set : (h : Host) (address key value : U256) →
+  transient (set_transient h address key value) address key ≡ value
+transient_after_set h address key value = grind (read_written_transient h.transient address key value)
+
+-- Every other key and address reads what it read before.
+pub transient_after_set_other : (h : Host) (address key value a k : U256) → (same key k && same address a) ≡ false →
+  transient (set_transient h address key value) a k ≡ transient h a k
+transient_after_set_other h address key value a k differ = grind (read_other_transient h.transient address key value a k differ)
