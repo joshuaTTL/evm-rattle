@@ -9,7 +9,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 use Rattle.engine.crate.given as given
-from Rattle.engine.crate.given use local-run-given, run-run-given
+from Rattle.engine.crate.given use run-run-given
+pub mod Local
+pub from Local use *
 from Rattle.engine.crate.given use frame-impl-Frame-write-given, frame-valid_jump_destinations-given
 from Rattle.engine.crate.given use address-minimal_bytes-given
 from Rattle.engine.crate.given use ops-log_n-given
@@ -73,17 +75,6 @@ run-run = record {
       → turns fuel (process_message depth now.env.now) now.env.now now.message.now now.args.frame.old now.args.host.old ≡ Some act
       → turns fuel (process_message depth now.env.now) now.env.now now.message.now now.frame.old now.host.old ≡ Some act;
   turns-measure = λ now. now.frame.gas_left }
-
--- The loop inside the frame. Whatever the specification says of the frame at the start, with
--- whatever fuel, it says of the frame now with the same fuel: each turn uses one instruction of
--- the fuel, and more fuel never changes an answer.
-abbrev pub local-run {𝓁} : local-run-given {𝓁, _}
-local-run = record {
-  loop-frame = λ now.
-    (fuel : ℕ) (outcome : Outcome)
-      → run fuel now.env.now now.message.now now.args.frame.old ≡ Some outcome
-      → run fuel now.env.now now.message.now now.frame.old ≡ Some outcome;
-  loop-frame-measure = λ now. now.frame.gas_left }
 
 -- What is marked so far, and the marks of the code that is left, are the marks of the whole code.
 abbrev pub frame-valid_jump_destinations {𝓁} : frame-valid_jump_destinations-given {𝓁, _}

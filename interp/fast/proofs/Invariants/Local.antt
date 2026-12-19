@@ -1,0 +1,32 @@
+-- The invariants of the loops inside the frame: the fast loop (`local::run`) and the plain loop
+-- that it uses for a frame that comes in not running (`local::plain`).
+from RattleGenerated.Prelude use ThisTarget
+mod Local ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.engine.crate.given use local-plain-given, local-run-given
+from Rattle.engine.specs.Machine use with_gas, with_pc
+from Rattle.engine.specs.Run use Outcome, run
+from RattleGenerated.Prelude use Some, true
+from std.Path use ◌≡◌
+
+-- The fast loop inside the frame. The frame that the loop stands for is the frame with the
+-- program counter and the gas of the local variables written back. Whatever the specification
+-- says of the frame at the start, with whatever fuel, it says of that frame with the same fuel.
+-- The arms do not look at `running`: the frame runs.
+abbrev pub local-run {𝓁} : local-run-given {𝓁, _}
+local-run = record {
+  steps = λ now.
+    ((fuel : ℕ) (outcome : Outcome)
+      → run fuel now.env.now now.message.now now.args.frame.old ≡ Some outcome
+      → run fuel now.env.now now.message.now (with_gas (with_pc now.frame.old now.pc) now.gas) ≡ Some outcome)
+    × (now.frame.old.running ≡ true);
+  steps-measure = λ now. now.gas }
+
+-- The plain loop, for a frame that comes in not running: the invariant of the plain crate's loop.
+abbrev pub local-plain {𝓁} : local-plain-given {𝓁, _}
+local-plain = record {
+  loop-frame = λ now.
+    (fuel : ℕ) (outcome : Outcome)
+      → run fuel now.env.now now.message.now now.args.frame.old ≡ Some outcome
+      → run fuel now.env.now now.message.now now.frame.old ≡ Some outcome;
+  loop-frame-measure = λ now. now.frame.gas_left }
