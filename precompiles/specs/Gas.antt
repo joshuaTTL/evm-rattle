@@ -37,6 +37,10 @@ identity_gas size = 15 + 3 * words size
 
 -- ---- A whole run: the gas left and the outcome
 
+-- `charge_gas`: what `cost` leaves of `gas`, or nothing if the gas does not cover it (out of gas).
+abbrev pub charged : ℕ → ℕ → Option ℕ
+charged gas cost = cond (leb cost gas) (Some (gas - cost)) None
+
 -- The SHA-256 contract (address 2). With less gas than the cost it is an exceptional halt (out
 -- of gas), which leaves no gas. Else the output is the digest of the input, and the gas left is
 -- the gas less the cost.
@@ -71,6 +75,15 @@ blake2f_gas rounds = 1 * rounds
 -- `if f not in [0, 1]: raise InvalidParameter`: the final-block flag is the last byte.
 abbrev pub blake2f_flag_ok : ℕ → Bool
 blake2f_flag_ok flag = leb flag 1
+
+-- The gas that a run of BLAKE2 F leaves, or nothing if it is an exceptional halt: an input that
+-- is not 213 bytes, too little gas for the rounds, or a final-block flag (the byte at 212) that
+-- is neither 0 nor 1.
+abbrev pub blake2f_charged : List ℕ → ℕ → Option ℕ
+blake2f_charged input gas =
+  cond (blake2f_length_ok (length input) && blake2f_flag_ok (get_or input 212 0))
+    (charged gas (blake2f_gas (blake2f_rounds input)))
+    None
 
 -- ---- MODEXP (EIP-7883 for the gas, EIP-7823 for the limit of the lengths)
 

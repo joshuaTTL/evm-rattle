@@ -2,6 +2,8 @@
 
 use crate::Outcome;
 
+ghost { from native.List use get_or };
+
 const IV: [u64; 8] = [
     0x6a09e667f3bcc908,
     0xbb67ae8584caa73b,
@@ -137,8 +139,21 @@ fn flag_ok(flag: u8) -> bool
     flag <= 1
 }
 
-/// The precompiled contract at 0x09. Gives the gas left and the outcome.
-pub fn run(input: &[u8], gas: u64) -> (u64, Outcome) {
+/// The final-block flag: the byte at 212, the last of an input of 213 bytes.
+fn flag_of(input: &[u8]) -> Option<u8>
+    ensures value { elim result [ Some it ↦ (212 < length input.now) × (it ≡ get_or input.now 212 0) | None ↦ length input.now ≤ 212 ] }
+{
+    match input.get(212) {
+        Some(flag) => Some(*flag),
+        None => None,
+    }
+}
+
+/// The precompiled contract at 0x09. Gives the gas left and the outcome. The clause says nothing
+/// of the output: the compression function has no specification here.
+pub fn run(input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures gas_left { elim (specs.blake2f_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+{
     if !length_ok(input.len()) {
         return (0, Outcome::Halt);
     }
@@ -150,8 +165,8 @@ pub fn run(input: &[u8], gas: u64) -> (u64, Outcome) {
         Some(left) => left,
         None => return (0, Outcome::Halt),
     };
-    let flag = match input.get(212) {
-        Some(flag) => *flag,
+    let flag = match flag_of(input) {
+        Some(flag) => flag,
         None => return (0, Outcome::Halt),
     };
     if !flag_ok(flag) {

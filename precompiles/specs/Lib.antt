@@ -10,6 +10,6 @@ pub from Rattle.precompiles.specs.Sha256 use
 pub mod Gas
 
 pub from Rattle.precompiles.specs.Gas use
-    LIMIT, bit_length, blake2f_flag_ok, blake2f_gas, blake2f_length_ok, blake2f_rounds, held_words,
+    LIMIT, bit_length, blake2f_charged, blake2f_flag_ok, blake2f_gas, charged, blake2f_length_ok, blake2f_rounds, held_words,
     identity_gas, identity_run, modexp_complexity, modexp_count, modexp_gas, modexp_head_size, modexp_iterations,
     modexp_length, modexp_words, ripemd160_gas, sha256_gas, sha256_run, words
