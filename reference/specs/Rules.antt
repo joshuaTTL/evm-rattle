@@ -9,6 +9,7 @@ from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, max, min, not, take, true, ℕ,
     ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌||◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.engine.specs.Calls use CALL_STIPEND
 from Rattle.engine.specs.Machine use LIMIT, words
 from Rattle.keccak.specs.Keccak use keccak256
 from native.List use get_or
@@ -74,6 +75,11 @@ abbrev pub MAX_INIT_CODE_SIZE : ℕ
 MAX_INIT_CODE_SIZE = 2 * MAX_CODE_SIZE
 
 -- ---- SSTORE
+
+-- `evm.gas_left <= GasCosts.CALL_STIPEND` of `sstore` is out of gas: whether it may run with
+-- this much gas left.
+abbrev pub sstore_has_gas : ℕ → Bool
+sstore_has_gas gas_left = ltb CALL_STIPEND gas_left
 
 -- The gas of `sstore`, from the original value of the slot (at the start of the transaction),
 -- its current value, the new value, and whether the slot was accessed before. A slot that was

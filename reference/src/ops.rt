@@ -615,6 +615,14 @@ fn sload(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
     done(frame, value)
 }
 
+/// Whether SSTORE may run with this much gas left: more than the stipend of a call.
+#[inline]
+fn sstore_has_gas(gas_left: u64) -> bool
+    ensures rule { result ≡ specs.sstore_has_gas gas_left }
+{
+    gas_left > CALL_STIPEND
+}
+
 /// The gas of SSTORE, from the slot's value at the start of the transaction, its value now, the
 /// new value, and whether the slot was accessed before.
 #[inline]
@@ -650,7 +658,7 @@ fn sstore_refund(original: U256, current: U256, new_value: U256) -> (u64, u64)
 fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
     let key = frame.pop()?;
     let new_value = frame.pop()?;
-    if frame.gas_left <= CALL_STIPEND {
+    if !sstore_has_gas(frame.gas_left) {
         return Err(Exit::Halt(HALT_OUT_OF_GAS));
     }
     let original = host.original_storage(frame.target, key);
