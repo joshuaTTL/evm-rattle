@@ -7,4 +7,5 @@ pub mod EnvironmentLists
 pub mod Environment
 pub mod FlowLists
 pub mod Flow
+pub mod Calls
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

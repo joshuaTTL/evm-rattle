@@ -1,0 +1,90 @@
+-- The gas arithmetic of a transaction, over natural numbers: the intrinsic cost
+-- (`calculate_intrinsic_cost` of `transactions.py`, fork osaka), and the refund and the calldata
+-- floor at the end of `process_transaction` (`fork.py`).
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.tx.types use Access
+from Rattle.u256.types use U256
+
+-- The largest `u64`: where the sums and products of the code stop.
+abbrev pub LIMIT : ℕ
+LIMIT = 18446744073709551615
+
+-- ---- The end of a transaction
+
+-- `tx_gas_used_before_refund = tx.gas - tx_output.gas_left`. The difference of natural numbers
+-- stops at 0, as the code does; the gas left is never more than the gas.
+abbrev pub used_before_refund : ℕ → ℕ → ℕ
+used_before_refund gas gas_left = gas - gas_left
+
+-- `tx_gas_refund`: the refund counter, capped at a fifth of the gas used.
+abbrev pub refund : ℕ → ℕ → ℕ → ℕ
+refund gas gas_left counter = min counter (used_before_refund gas gas_left / 5)
+
+-- `tx_gas_used_after_refund`: the gas used less the refund, and no less than the calldata floor.
+abbrev pub gas_used : ℕ → ℕ → ℕ → ℕ → ℕ
+gas_used gas gas_left counter floor =
+  max (used_before_refund gas gas_left - refund gas gas_left counter) floor
+
+-- ---- The intrinsic cost
+
+-- `tx.data.count(0)`
+abbrev pub zero_bytes : List ℕ → ℕ
+zero_bytes [] = 0
+zero_bytes (byte ∷ rest) = cond (eqb byte 0) 1 0 + zero_bytes rest
+
+-- `tokens_in_calldata`: a zero byte is one token and any other byte is four.
+abbrev pub tokens : ℕ → ℕ → ℕ
+tokens zeros non_zeros = zeros + non_zeros * 4
+
+-- `calldata_floor_gas_cost`: TX_DATA_TOKEN_FLOOR (10) a token, and TX_BASE (21000).
+abbrev pub floor_cost : ℕ → ℕ → ℕ
+floor_cost zeros non_zeros = tokens zeros non_zeros * 10 + 21000
+
+-- `ceil32(size) // 32`: the 32-byte words that cover `size` bytes.
+abbrev pub words : ℕ → ℕ
+words size = (size + 31) / 32
+
+-- `init_code_cost`: CODE_INIT_PER_WORD (2) a word.
+abbrev pub init_code_cost : ℕ → ℕ
+init_code_cost size = 2 * words size
+
+-- `create_cost`: TX_CREATE (32000) and the cost of the init code, for a creation only.
+abbrev pub create_cost : Bool → ℕ → ℕ
+create_cost creation size = cond creation (32000 + init_code_cost size) 0
+
+-- A transaction with no destination is a creation.
+abbrev pub is_creation : Option U256 → Bool
+is_creation None = true
+is_creation (Some _) = false
+
+-- `access_list_cost`: TX_ACCESS_LIST_ADDRESS (2400) an address and TX_ACCESS_LIST_STORAGE_KEY
+-- (1900) a key.
+abbrev pub access_list_cost : List Access → ℕ
+access_list_cost [] = 0
+access_list_cost (access ∷ rest) = 2400 + length access.keys * 1900 + access_list_cost rest
+
+-- `auth_cost`: AUTH_PER_EMPTY_ACCOUNT (25000) an authorization, for a transaction of type 4 only.
+abbrev pub authorization_cost : ℕ → ℕ → ℕ
+authorization_cost tx_type count = cond (eqb tx_type 4) (25000 * count) 0
+
+-- `IntrinsicGasCost.regular`, from the number of zero bytes and of other bytes of the data,
+-- whether the transaction is a creation, and the costs of its access list and authorizations:
+-- TX_BASE (21000), TX_DATA_TOKEN_STANDARD (4) a token, and the three costs above.
+abbrev pub regular_cost : ℕ → ℕ → Bool → ℕ → ℕ → ℕ
+regular_cost zeros non_zeros creation access authorization =
+  21000 + tokens zeros non_zeros * 4 + create_cost creation (zeros + non_zeros) + access + authorization
+
+-- The regular cost of a transaction, from its data, its destination, its access list, its type
+-- and the number of its authorizations.
+abbrev pub intrinsic_regular : List ℕ → Option U256 → List Access → ℕ → ℕ → ℕ
+intrinsic_regular bytes to access_list tx_type authorizations =
+  regular_cost (zero_bytes bytes) (length bytes - zero_bytes bytes) (is_creation to)
+    (access_list_cost access_list) (authorization_cost tx_type authorizations)
+
+-- The calldata floor of a transaction, from its data.
+abbrev pub intrinsic_floor : List ℕ → ℕ
+intrinsic_floor bytes = floor_cost (zero_bytes bytes) (length bytes - zero_bytes bytes)

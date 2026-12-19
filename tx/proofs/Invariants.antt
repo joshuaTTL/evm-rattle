@@ -1,0 +1,27 @@
+-- What the loops of the intrinsic cost keep. Each is stated on what is left of the list, so that
+-- it holds at the start by computing and gives the contract when nothing is left.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use max, min
+from Rattle.tx.crate.given use access_list_cost-given, zero_bytes-given
+from Rattle.tx.specs use LIMIT, access_list_cost as cost_of, zero_bytes as zeros_of
+from native.List use length
+from std.Path use ◌≡◌
+
+-- The count and the zero bytes that are left make those of the whole data. The count is no more
+-- than the bytes that are passed, so adding one never stops at the largest `u64`.
+abbrev pub zero_bytes {𝓁} : zero_bytes-given {𝓁, _}
+zero_bytes = record {
+  loop-byte = λ now.
+    (now.zeros + zeros_of now.byte-iterator ≡ zeros_of now.bytes.now)
+    × (now.zeros + length now.byte-iterator ≤ length now.bytes.now);
+}
+
+-- The cost so far and the cost of what is left make the cost of the whole list, when each is
+-- held at the largest `u64`.
+abbrev pub access_list_cost {𝓁} : access_list_cost-given {𝓁, _}
+access_list_cost = record {
+  loop-access = λ now.
+    min (now.access_list_cost + cost_of now.access-iterator) LIMIT ≡ min (cost_of now.list.now) LIMIT;
+}
