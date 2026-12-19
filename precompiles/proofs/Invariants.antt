@@ -92,6 +92,8 @@ blake2-compress = record {
 abbrev pub blake2-output_of {𝓁} : blake2-output_of-given {𝓁, _}
 blake2-output_of = record {
   loop-word = λ now. now.output ++ b2.le_words now.word-iterator ≡ b2.le_words now.h.now;
+}
+
 -- ---- Numbers as vectors of limbs (`bigint.rt`)
 -- The limbs that are full, and the one that is being filled, are the bytes that have been read.
 abbrev pub bigint-from_be_bytes {𝓁} : bigint-from_be_bytes-given {𝓁, _}
