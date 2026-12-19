@@ -4,3 +4,4 @@ pub mod Fees
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 pub mod Run
 pub mod Charge
+pub mod Sender
