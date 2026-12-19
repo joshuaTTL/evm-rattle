@@ -663,7 +663,9 @@ fn sstore_refund(original: U256, current: U256, new_value: U256) -> (u64, u64)
     if current.eq(new_value) { (0, 0) } else { (cleared + restored, removed) }
 }
 
-fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
+fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.sstore message.now.is_static frame.old host.old) result frame.new host.new }
+{
     let key = frame.pop()?;
     let new_value = frame.pop()?;
     if !sstore_has_gas(frame.gas_left) {
@@ -852,7 +854,9 @@ fn log_gas(topic_count: usize, size: usize, memory: u64) -> u64
     data_cost.saturating_add(375).saturating_add(topic_cost).saturating_add(memory)
 }
 
-fn log_n(frame: &mut Frame, host: &mut Host, message: &Message, topic_count: usize) -> Result<(), Exit> {
+fn log_n(frame: &mut Frame, host: &mut Host, message: &Message, topic_count: usize) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.log_n message.now.current_target message.now.is_static topic_count frame.old host.old) result frame.new host.new }
+{
     let start = frame.pop()?;
     let size = frame.pop()?;
     let mut topics = Vec::new();
