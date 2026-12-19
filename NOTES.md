@@ -118,6 +118,20 @@ Times are UTC, read with `date` on the server.
   then agree follows because the rest is the same code given the same values; that last step
   is an argument about the language (a function's result depends only on its arguments), not
   a goal the build checks, and RESULTS.md will say so and will not count it as L4.
+- 18:06 Division made faster (the proved reference binary runs `loop_divmod` in 45 ms where it
+  took 60; revm takes 30). The quotient guess (`u256/src/knuth.rt`, Knuth's algorithm D) now
+  works only on the limbs of the dividend that are in use, and writes into the caller's
+  arrays. That routine has no contract and needs none: `div_rem` and `U512::rem` return its
+  answer only after multiplying back, and otherwise divide a bit at a time, so the L2
+  contracts of DIV, MOD, SDIV, SMOD, ADDMOD and MULMOD stand unchanged and `bazel build //u256`
+  proves them again. To see that the slow path is not what the tests exercise, a test binary
+  whose slow path returns a wrong answer (unproved, never shipped) passes the suite (11,990),
+  40,000 fuzz programs against revm (seed 777, 0 mismatch) and gives the same benchmark
+  results. Proved build exit 0, binary da92dc7d…, suite 11,990 pass.
+  Tried and dropped: limb access by comparison instead of a `match` (no change), the trial
+  remainder by multiplying back instead of a second division (no change; kept, it is shorter).
+  Not done: a reciprocal instead of the hardware division (about 17 % of that workload).
+
 
 
 

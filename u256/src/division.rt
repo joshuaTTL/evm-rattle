@@ -89,9 +89,11 @@ impl U256 {
             }
         }
         let u = [self.w0, self.w1, self.w2, self.w3, 0, 0, 0, 0];
-        let (q8, r4) = knuth(&u, &d.limbs());
+        let mut q8 = [0u64; 8];
+        let mut r4 = [0u64; 4];
+        knuth(&u, &d.limbs(), &mut q8, &mut r4);
         let q = U256 { w0: q8[0], w1: q8[1], w2: q8[2], w3: q8[3] };
-        let r = U256::from_limbs(r4);
+        let r = U256 { w0: r4[0], w1: r4[1], w2: r4[2], w3: r4[3] };
         if checks(self, d, q, r) {
             return (q, r);
         }
@@ -174,10 +176,12 @@ impl U512 {
         let u = [
             self.lo.w0, self.lo.w1, self.lo.w2, self.lo.w3, self.hi.w0, self.hi.w1, self.hi.w2, self.hi.w3,
         ];
-        let (q, r4) = knuth(&u, &d.limbs());
+        let mut q = [0u64; 8];
+        let mut r4 = [0u64; 4];
+        knuth(&u, &d.limbs(), &mut q, &mut r4);
         let q_lo = U256 { w0: q[0], w1: q[1], w2: q[2], w3: q[3] };
         let q_hi = U256 { w0: q[4], w1: q[5], w2: q[6], w3: q[7] };
-        let r = U256::from_limbs(r4);
+        let r = U256 { w0: r4[0], w1: r4[1], w2: r4[2], w3: r4[3] };
         if checks_wide(self, d, q_lo, q_hi, r) {
             return r;
         }
