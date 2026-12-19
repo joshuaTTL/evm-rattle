@@ -61,13 +61,13 @@ Read `L3-RECIPE.md` and `L3-LOOP.md` first: this page uses their vocabulary (`Ac
 | `call_message message call input` | the child `Message` of `generic_call` | every field |
 | `call_returned call f answer : Act` | the end of `generic_call` | out of scope ends the caller; else gas back, push 1 or 0, copy `min output_size (length output)` bytes, set the return data |
 | `generic_call child message call f h : Option Act` | `system::generic_call` | return data cleared; at depth 1024 gas back and push 0; else the child and `call_returned` |
-| `call`, `callcode`, `delegatecall`, `staticcall child message f h : Option Act` | the four instructions | operands, account access, delegation, `saturated_message_call_gas`, the charge, (CALL: static with value halts 6), memory grown, (CALL, CALLCODE: balance read, `call_refused` if too low), `generic_call`, counter + 1 |
+| `call`, `callcode`, `delegatecall`, `staticcall child message f h : Option Act` (each is its shape, `call_given sends message f h` and so on, with `sends = generic_call child message`) | the four instructions | operands, account access, delegation, `saturated_message_call_gas`, the charge, (CALL: static with value halts 6), memory grown, (CALL, CALLCODE: balance read, `call_refused` if too low), `generic_call`, counter + 1 |
 | `created child h m : Option Answer`, `deposited mark target answer` | `process_create_message` | find the target, clear storage, mark created, nonce + 1; the child; then `code_deposit`, `set_code` or `reverted` |
 | `create_message`, `create_returned address f answer` | the child of `generic_create`, and its end | every field; address or 0 pushed, return data |
 | `generic_create child message endowment address init_code f h` | `system::generic_create` | init code size, the 63/64 rule, static, the three refusals (gas back, push 0), find and warm the address, nonce + 1, collision (push 0), the create message |
-| `create_operands salted f`, `create child message salted f h` | `system::create_operands`, `system::create` | pops, `saturated_create_gas`, memory, init code; the address; `generic_create`; counter + 1 |
+| `create_operands salted f`, `create child message salted f h` (the shape `create_given makes message salted f h` with `makes = generic_create child message`) | `system::create_operands`, `system::create` | pops, `saturated_create_gas`, memory, init code; the address; `generic_create`; counter + 1 |
 | `host_step child message op f h : Option Act` | `ops::host_step` | the 21 opcodes that ask the host; any other is `Aborts (Unsupported 10) h` |
-| `after_host rest start before it`, `turns fuel child env message f h` | `run::run` | `run_frame`, then the host instruction, and again; the check on the gas is mirrored: a frame that goes on with no less gas than before the instruction, or than at the start of the turn, is `Aborts (Unsupported 10)` |
+| `after_host rest it`, `turns fuel child env message f h` | `run::run` | `run_frame`, then the host instruction, and again while the frame runs. The check of the code on the gas is no case: it never fails (`host_spent`) |
 | `is_precompile address`, `precompiled address input f h`, `precompile_ended`, `execute fuel child env message f h` | `lib.rt` | a precompile whose message has precompiles disabled does nothing; SHA-256 (2), RIPEMD-160 (3), the identity (4), MODEXP (5) and BLAKE2 F (9) leave their gas and output, or halt (10); the ones out of scope halt or end with their reason (`unsupported_run`); else `turns` |
 | `entered h m`, `ended mark act : Option Answer` | the start and the end of `process_message` | target found, value moved; success, revert (host rolled back), halt (rolled back, gas 0), out of scope (host as left). `Aborts Revert` is `None`: it never happens |
 | `process_message fuel env h m`, `process_create_message fuel env h m` | the same | above; `process_create_message fuel env h m = created (process_message fuel env) h m` |
@@ -188,7 +188,7 @@ loop-auth = λ now.
 | `round rest f h outcome step` | one turn of the loop with `run_frame` and `host_step` left open; `turns (suc k) …` is this by computing |
 | `after_more`, `round_more`, **`more_turns`** | `turns fuel child env m f h ≡ Some act → turns (suc fuel) child env m f h ≡ Some act` |
 | `turns_failed`, `turns_done`, `turns_at_host` | the exits of the loop after `local::run` |
-| `after_some`, `after_err`, `after_done`, `after_stuck`, `after_next` | the exits after the host instruction: it failed, it stopped the frame, it left no less gas (the fault), the loop goes round |
+| `after_some`, `after_err`, `after_done`, `after_next`, `acts_ok` | the exits after the host instruction: it failed, it stopped the frame, the loop goes round; an instruction that returned `Ok` went on |
 | `bound_some`, `message_some` | a message that has an answer had fuel `suc k`, its code ran to an `act`, and `ended (checkpoint h) act` is the answer |
 | `ended_ok`, `ended_halt`, `ended_revert`, `ended_unsupported` | the answer for each way that `execute` returned |
 | `Below child more` | `more` answers wherever `child` does, with the same answer |
@@ -247,9 +247,10 @@ pub fn process_message_call(host: &mut Host, env: &Env, message: Message) -> Res
 ```
 
 For every environment, host and message, `process_message_call` returns `message_call` and leaves
-its host: no fuel, no hypothesis. The `None` case of `message_call` never comes
-(`message_call_answers`), and `message_call` is the answer at every fuel that has one
-(`message_call_is`). The body of `process_message_call` is now the private
+its host: no fuel, no hypothesis. The `None` case of `message_call` never comes for a message
+whose gas fits in a `u64` (`message_call_answers`; the gas of the message of the code is a `u64`,
+and the goal takes that from the range fact `known.ranges.message-gas`), and for such a message
+`message_call` is the answer at every fuel that has one (`message_call_is`). The body of `process_message_call` is now the private
 `#[inline] fn run_message_call` with the `meaning` contract; `process_message_call` calls it,
 its `meaning` goal is proved by the default tactic and its `whole` goal by `whole_call`
 (`proofs/Turns.antt`).
@@ -258,27 +259,68 @@ Why `call_fuel` is enough (`proofs/Messages.antt`, no goal cited):
 
 | Lemma | Says |
 |---|---|
-| `Answered child m gas` | the messages one deeper than `m` with at most `gas + 2300` gas have an answer, if `m` is above the depth limit |
-| `call_answers`, `callcode_answers`, `delegatecall_answers`, `staticcall_answers`, `create_answers`, `host_step_answers` | `Answered child m f.gas_left → F child m f h ≢ None`: an instruction sends at most one message, one deeper, with at most the gas of the frame and the stipend; at depth 1024 it sends none |
+| `Answered child m gas` | the messages one deeper than `m` with at most `gas + 2300` gas, and gas that fits in a `u64`, have an answer, if `m` is above the depth limit |
+| `call_answers`, `callcode_answers`, `delegatecall_answers`, `staticcall_answers`, `create_answers`, `host_step_answers` | `f.gas_left ≤ LIMIT → Answered child m f.gas_left → F child m f h ≢ None`: an instruction sends at most one message, one deeper, with at most the gas of the frame and the stipend; at depth 1024 it sends none |
 | `local_keeps`, `run_kept`, `frame_kept`, `frame_keeps` | no instruction inside the frame raises the gas, so the frame at an instruction of the host has at most the gas of the start of the turn |
-| `turns_answers` | `f.gas_left < n → turns n child env m f h ≢ None`: a frame that goes on after an instruction of the host has less gas than at the start of the turn (the check that the specification mirrors) |
-| `precompiled_is`, `precompiled_answers`, `execute_answers`, `message_step` | a precompiled contract always has an answer; so has `execute`, and with `message_ends` a message with one more fuel |
-| `deep_fuel`, `deep_answers` | by induction on the levels `r` above the depth limit: a message at depth `1024 - r` with gas at most `gas + 2300 * depth` has an answer at the fuel `gas + 2355202 + r` |
-| `message_answers`, `whole_answers` | `process_message (call_fuel m.gas) env h m ≢ None` at every depth, and `process_message_call (call_fuel m.gas) env h m ≢ None` |
-| **`message_call_answers`** | `process_message_call (call_fuel m.gas) env h m ≡ Some (message_call env h m)` |
-| **`message_call_is`** | `process_message_call fuel env h m ≡ Some answer → message_call env h m ≡ answer` |
-| `whole_call` | a result and a host with the contract by fuel are `message_call` |
+| `turns_answers` | `Thrifty child → bound ≤ LIMIT → Answered child m bound → f.gas_left < n → f.gas_left ≤ bound → turns n child env m f h ≢ None`: a frame that goes on after an instruction of the host has less gas than before it (`host_step_spends`) |
+| `precompiled_is`, `precompiled_answers`, `shape_holds`, `execute_answers`, `message_step` | a precompiled contract always has an answer; so has `execute`, and with `message_ends` and `message_thrifty` a message with one more fuel |
+| `deep_fuel`, `deep_answers` | by induction on the levels `r` above the depth limit: a message at depth `1024 - r` with gas at most `gas + 2300 * depth` (and at most `LIMIT`) has an answer at the fuel `gas + 2355202 + r` |
+| `message_answers`, `whole_answers` | `m.gas ≤ LIMIT → process_message (call_fuel m.gas) env h m ≢ None` at every depth, and the same for `process_message_call` |
+| **`message_call_answers`** | `m.gas ≤ LIMIT → process_message_call (call_fuel m.gas) env h m ≡ Some (message_call env h m)` |
+| **`message_call_is`** | `m.gas ≤ LIMIT → process_message_call fuel env h m ≡ Some answer → message_call env h m ≡ answer` |
+| `whole_call` | a result and a host with the contract by fuel are `message_call`, for a message with `m.gas ≤ LIMIT` |
 
 For `tx`: the engine without fuel is `λ env h m. Some (message_call env h m)`; the clause `whole`
 gives what it needs with no lemma.
 
-## What is still mirrored
+## The check of the loop on the gas
 
-The check of the loop on the gas is mirrored, not proved away: `after_host` gives
-`Aborts (Unsupported 10)` when a frame goes on with no less gas. That it never does needs
-`…_spends` lemmas for the calls and the creates (the gas that a message leaves is at most the gas
-that it was sent), which are not here yet. `ended` is `None` for a failure with the reason
-`Revert` and no frame, which never happens (`execute_named`, `message_ends`).
+`run::run` checks, after an instruction that asked the host and left the frame running, that the
+frame has less gas than before the instruction and than at the start of the turn; if not it
+returns `Err(fault())`. The measure of the loop (`frame.gas_left`) needs that check. The
+specification no longer has a case for it:
+
+```antt
+abbrev pub after_host : (frame-Frame → Host → Option Act) → Option Act → Option Act
+after_host rest it =
+  elim it [
+    None ↦ None
+  | Some act ↦
+      elim act [
+        Proceeds next world ↦ cond next.running (rest next world) (Some (Proceeds next world))
+      | Unwinds kept world ↦ Some (Unwinds kept world)
+      | Aborts exit world ↦ Some (Aborts exit world) ] ]
+```
+
+and the goal of the branch (`run-run-returns-then-gas_left-start-clause-meaning`,
+`proofs/Turns.antt`) is answered by `absurd`: the branch is never taken. What that rests on
+(`proofs/Messages.antt`, the sections on the gas):
+
+| Lemma | Says |
+|---|---|
+| `gas_of answer`, `Thrifty child` | the gas that an answer gives back (0 for a refusal); `m.gas ≤ LIMIT → child h m ≡ Some answer → gas_of answer ≤ m.gas` |
+| `selfdestruct_spends` (in `WorldLemmas`), `call_with_spends`, `call_spends`, `callcode_given_spends`, `delegatecall_given_spends`, `staticcall_given_spends`, `create_given_spends` | each instruction that goes on (`≡ Some (Proceeds next world)`) has `next.gas_left < f.gas_left`, when `f.gas_left ≤ LIMIT` and the inner call or create gives back at most what it was sent (`Sent sends`, `Made makes`) |
+| `generic_call_keeps`, `generic_create_keeps`, `created_thrifty` | `generic_call` and `generic_create` are such inner parts for a thrifty child; `created child` is thrifty if `child` is |
+| **`host_step_spends`** | `Thrifty child → f.gas_left ≤ LIMIT → host_step child message op f h ≡ Some (Proceeds next world) → next.gas_left < f.gas_left` |
+| `host_step_quiet` | `host_step child message op f h ≢ Some (Unwinds kept world)`: a revert is an instruction inside the frame |
+| `Fine act gas`, `after_kept`, `round_kept`, `turns_kept` | the loop of a frame ends with at most the gas that it began with |
+| `charged_less`, `sha256_less`, `ripemd160_less`, `identity_less`, `modexp_less`, `blake2f_less`, `unsupported_less`, `one_run`, `precompiled_kept` | a precompiled contract leaves at most the gas that it had |
+| `execute_kept`, `ended_kept` | so does `execute`, and the answer of `ended` |
+| **`message_thrifty`** | `(fuel : ℕ) (env : Env) → Thrifty (process_message fuel env)` |
+| **`host_spends`** | `f.gas_left ≤ LIMIT → host_step (process_message depth env) message op f h ≡ Some (Proceeds next world) → next.gas_left < f.gas_left` |
+| `host_spent` | the form for the goal: the instruction returned `Ok`, so the frame has less gas than before it, and that was at most the gas at the start of the turn (`frame_kept`) |
+
+The bound `f.gas_left ≤ LIMIT` (`LIMIT = 2^64 - 1`) is needed, because a charge that saturates
+at `LIMIT` is less than the true cost for a frame with more gas, in the unbounded ℕ of the
+specification. The code has it for free: `frame.gas_left` is a `u64`, and the goal takes it from
+the range fact `known.ranges-returned-frame.frame-gas_left`. No function got a `requires`.
+
+The proof that `call_fuel` is enough fuel no longer uses a case of the specification: it uses
+`host_step_spends` and `message_thrifty`, and so the bound `m.gas ≤ LIMIT` on the message.
+
+Still there: `ended` is `None` for a failure with the reason `Revert` and no frame, which never
+happens (`execute_named`, `message_ends`). `host_step` is `Aborts (Unsupported 10) h` for an
+opcode that is none of the 21, as the code is.
 
 ## Planted bugs (each refused by `bazel build //reference:engine`, then restored)
 
@@ -309,3 +351,8 @@ that it was sent), which are not here yet. `ended` is `None` for a failure with 
 | the loop of authorizations stopping after the first; the code not read again | `set_delegation` |
 | the precompiles not disabled for a delegate; a create over a taken address | `process_message_call` |
 | a precompile: gas not set, halt returned as `Ok`, the code as its input, run though disabled | `execute` |
+| the check of the loop on the gas removed, or only its first half kept (`run.rt`) | `run-run` (the measure) |
+| the host instruction run twice in a turn (`run.rt`) | `run-run` |
+| the gas that the child left given back twice (`system.rt`) | `system-generic_call` |
+| lemma: `Thrifty` asked to give back less than was sent (`gas_of answer + 1 ≤ m.gas`) | `proofs/Messages.antt` |
+| lemma: `call_with_spends` for a frame with up to `2 * LIMIT` gas | `proofs/Messages.antt` (`call_with_spends`) |
