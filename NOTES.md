@@ -269,9 +269,17 @@ Times are UTC, read with `date` on the server.
   every case (out of gas, static frame, success). 16 planted bugs refused; one planted change
   that alters nothing (the two reads of SSTORE swapped) was accepted, as it should be. After a
   merge that touches the reference, `tools/sync_interp.sh` copies the shared files to `interp/`,
-  `~/sync_inv.py` (server, outside the repository) rebuilds `interp/proofs/Invariants.antt`
+  `tools/sync_invariants.py` rebuilds `interp/proofs/Invariants.antt`
   around its own paragraphs, and `~/both.sh` builds both proved variants, runs the suite on
   each and compares them on every fixture entry.
+- 19:23 BALANCE, EXTCODESIZE, EXTCODECOPY and EXTCODEHASH merged as whole instructions (commit
+  37afb01; both proved builds exit 0, binaries unchanged; suite 11,990 pass on each; 0 of
+  14,664 jobs differ). 16 planted bugs refused. With this, every instruction that asks the host
+  has a complete contract except SELFDESTRUCT, the four calls and the two creates, which the
+  calls helper has. Note from the helper, kept for RESULTS.md: EXTCODEHASH pushes zero for a
+  blank account (no nonce, no balance, no code) whether or not it exists; the specification
+  says what the code does, and the fixtures agree with it.
+
 
 
 
