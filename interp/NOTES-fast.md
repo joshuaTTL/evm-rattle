@@ -365,3 +365,51 @@ Tried in the copy at v4 (branch `fast-shared-build`, commit 46963aa, layout of t
   With the split of today, the own files would be `fast/local.rt`, `fast/Invariants.antt` and
   `fast/Run.antt`; the two proof files stop being copies with edits if the reference moves the
   record `local-run` and the answers `local-run-...` into files of their own.
+
+## Speed pass after L5 (19 December, 21:25 to 22:05 UTC; main at a1c922c)
+
+Profile of the proved fast binary of main on `snailtracer_pixel` (`perf record -e cpu-clock`):
+`local::run` 53%, `ops::storage` 10%, `process_message` 10%, `ops::touch` 6%, `keccak_f` 6%,
+`div_rem` 5%, `Vec::resize` 5%, `sdiv` 2%.
+
+- `ops::storage` + `ops::touch` were MSTOREs that grow the memory: the arm took only an MSTORE
+  into memory that was already there, and Solidity's allocations grow the memory a word at a time.
+  **The MSTORE arm now also does the growing one** (`size_with`, `extension_cost`, `extend`,
+  `write_word`, when the memory is at most 2^36 bytes and the frame can pay; otherwise the plain
+  path as before). Lemmas `reached_grown`, `mstore_grows`, `grown_runs` in `FastLemmas.antt`;
+  the kind `mstore_grows` in `tools/fastgen/ans.py`.
+- In `loop_arith`, 18% of the time was at one instruction of the DUP arms: the second 16-byte
+  load of the item, which the processor can't take from the 8-byte stores that an arithmetic
+  instruction has just made. **DUP now reads through `limbs`** (`item_apart`), as SWAP reads its
+  top. With the 256-bit addition that `limbs` was, this cost snailtracer 3% and the memory loop
+  7% (the carry chain, where nothing was waiting), so **`limbs` is now four additions of its
+  own** (`w0 + z`, `w1 - z`, `w2 + z`, `w3 - z` with an opaque zero; the alternation keeps the
+  compiler from making one 32-byte load of them again).
+
+User seconds, least of 15 runs, proved O3, one core, quiet machine (`~/work/scratch/prof/loop-time.sh`,
+jobs repeated 120, 120, 400,000, 160 and 160 times):
+
+| workload | main (01dcec82) | now (6f56ad96) |
+|---|---:|---:|
+| snailtracer_pixel | 1.14 | 0.93 |
+| loop_arith | 1.05 | 0.94 |
+| erc20_transfer | 1.54 | 1.53 |
+| loop_jumpi | 0.87 | 0.85 |
+| loop_memory | 0.91 | 0.93 |
+
+Seen and left:
+
+- `process_message`, 9 to 11% of snailtracer and 33% of the ERC-20 transfer: the host's SLOAD,
+  a search through the entries of the storage, 104 bytes each (`host/`, not this crate).
+- `keccak_f` (6% of snailtracer, 30% of the transfer), `div_rem` and `sdiv` (8% of snailtracer):
+  `keccak/` and `u256/`.
+- `Vec::resize`, 5% of snailtracer: half of it is one store, the first touch of new memory.
+- The dispatch (`movslq`, `add`, `jmp *`), 15% of `local::run` on snailtracer: one indirect jump
+  for all arms. A `match` gives nothing else.
+- The ERC-20 transfer spends 19% in `local::run`; nothing in it stands out.
+- `u256::to_be_bytes`, 1.3% of snailtracer: a call from `write_word` that is not inlined.
+
+After a change to an arm: `gen2.py` writes `local.rt`; `bare.py` writes `FastRun.antt` without
+the arms' answers; `bazel run //interp:engine.dev --define=variant=fast -- --only local- > LOG`;
+`ans.py LOG arms.json fixed.antt FastRun.antt`. The generators now read `head.rt`, `tail.rt` and
+`fixed.antt` from their own folder.
