@@ -131,6 +131,22 @@ Times are UTC, read with `date` on the server.
   Tried and dropped: limb access by comparison instead of a `match` (no change), the trial
   remainder by multiplying back instead of a second division (no change; kept, it is shorter).
   Not done: a reciprocal instead of the hardware division (about 17 % of that workload).
+- 18:08 A helper starts on the first functional contracts of `host` in `~/work/evm-rattle-host`
+  (refund counter, checkpoint and revert of the counters and logs, the accessed sets, reading
+  and writing storage). This is toward L4, not part of L3: with the L3 shape above, a bug in
+  the state code (a refund not rolled back, a cold access charged as warm) is the same in both
+  variants and no L3 contract can see it. Contracts on the host itself can.
+- Scope reminder (spec, "Out of scope"): the elliptic-curve precompiles and signature recovery
+  stay `UNSUPPORTED`; they are the whole of the 2,674 unsupported entries (bls12-381 1,256,
+  p256verify 406, ecrecover 302, bn254 pairing 252, kzg 196, bn254 mul 147, bn254 add 110,
+  sender recovery 3, authority recovery 2). Not to be implemented in this run.
+- L4 as the spec states it (one whole transaction, fast against reference, machine-checked)
+  would need every shared function (host, calls, creates, precompiles, transaction code) to
+  equal a specification function, because a contract can only compare a result with a
+  specification, never two programs. That is a functional mirror of some 3,000 lines with a
+  proof for each loop; I judge it out of reach in the time left and will report L4 as not
+  reached, with what is proved toward it listed.
+
 
 
 
