@@ -4,7 +4,8 @@
 //! it does nothing, arithmetic on limbs wraps or carries, and every loop has a fixed count.
 //!
 //! What a vector means is `specs.number`: the sum of limb `i` times `2 ^ (64 * i)`. Each function
-//! but Knuth's division says what number its result is.
+//! says what number its result is, but for those that only guess a digit of a quotient (`guess`,
+//! `scaled`, `join`, `low_half`): a wrong guess is found out by the division that uses it.
 
 ghost { from native.List use get_or, replicate, set };
 ghost { from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian };
@@ -445,8 +446,9 @@ fn long_step(r: &[u64], top: bool, v: &[u64]) -> (Vec<u64>, bool)
 
 /// Long division, one bit at a time: the remainder of `u` by `v`, which is not zero.
 ///
-/// This is the answer when a guess of Knuth's algorithm fails its check, which it is not known to
-/// do. The bits of each limb come from the top, as the carries of doubling it 64 times.
+/// This is the answer when `quick` cannot vouch for its own, which for a divisor whose top limb
+/// is not zero it is not known to do. The bits of each limb come from the top, as the carries of
+/// doubling it 64 times.
 fn long_remainder(u: &[u64], v: &[u64]) -> Vec<u64>
     requires { 0 < specs.number v.now }
     ensures value { specs.number result ≡ specs.number u.now % specs.number v.now }
