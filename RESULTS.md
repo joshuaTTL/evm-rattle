@@ -1,6 +1,6 @@
 # evm-rattle results
 
-Commit: 580b8f5 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Commit: b1fe95c (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
 Wall-clock used: 4.1 hours of 24 (in progress) · Level reached: reference L3, fast L3 (L4 in progress: see "Toward L4"; L5's contracts are proved too)
 
 ## Headline
@@ -22,7 +22,7 @@ below in place.
 | keccak | L1, and L5's contract | 218 | 163 | 408 | 0 |
 | common | L1 | 119 | 0 | 1 | 0 |
 | host | L1; every function equals a specification function (L3's host, and toward L4) | 742 | 671 | 1,625 | 0 |
-| precompiles | L1; L5's contract for SHA-256; whole results but MODEXP's output (toward L4) | 905 | 1,021 | 1,268 | 0 |
+| precompiles | L1; L5's contract for SHA-256; the whole result of each of the five (toward L4) | 1,099 | 1,127 | 2,651 | 0 |
 | reference | L3 | 1,790 | 2,031 | 3,236 | 0 |
 | tx | L1; `check`, `prepare`, `run` as functions (toward L4) | 698 | 772 | 676 | 0 |
 | cli | L0 | 480 | 3 | 1 | 0 |
@@ -73,7 +73,8 @@ name does not have.
   (`keccak/specs/Tests.antt`, `precompiles/specs/Sha256Tests.antt`) and gets the digests that
   pycryptodome and hashlib give. Beyond what L5 asks: RIPEMD-160 equals a plain specification
   written from its paper, and the BLAKE2 precompile equals RFC 7693's function F in EIP-152's
-  wire format, both tested the same way.
+  wire format, both tested the same way; and MODEXP's output is `base ^ exponent % modulus`
+  written big-endian in the modulus's length, for every input.
 - **Toward L4** (not a level yet), proved in both variants' builds:
   - A message: `process_message`, `process_create_message`, `execute`, `set_delegation` and
     `process_message_call` equal specification functions (`reference/specs/Messages.antt`)
@@ -91,8 +92,9 @@ name does not have.
   What is missing for L4:
   1. No clause says yet that for every input some fuel gives an answer. Until then the
      transaction statement is conditional on the specification answering.
-  2. A message that runs MODEXP has no answer in the specification (MODEXP's output has no
-     contract yet).
+  2. A message that runs MODEXP has no answer in the message specification yet. (MODEXP itself
+     now equals `base ^ exponent % modulus` in the EIP's format for every input; the message
+     specification has to take it in.)
   3. The outer loop checks at run time that a host instruction which leaves the frame running
      lowered the gas, and the specification has that check in it; it is not yet proved that
      the check never fires.
@@ -119,7 +121,6 @@ name does not have.
   fires; for the instructions that ask the host it is not yet.
 - `host::revert` is proved to be the function the code computes (`specs.reverted`); that this
   function gives back the accounts as they were at the checkpoint is not proved.
-- MODEXP's long division is Knuth's algorithm without a check. Only tests cover it.
 - `cli` (reading the job, loading the state, writing the result) is at L0: what it passes to
   `tx` and what it prints are covered by tests only.
 - Trusted base: as in Rattle's threat model (the compiler, the AnTT checker, the x86 model and

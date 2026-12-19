@@ -347,6 +347,24 @@ Times are UTC, read with `date` on the server.
   `specs.process_message`. So status, gas left, return data and the sequence of host calls of
   a frame are the same function of the inputs in both. The "abstract host" of the spec's
   wording is the `host` crate's specification functions.
+- 20:19 MODEXP merged (both proved builds exit 0; reference binary 051bb8c6…, fast 6c8034a1…;
+  suite 11,990 pass on each; 0 of 14,664 jobs differ). `precompiles::run` at address 5 equals
+  `specs.modexp_run`: the EIP as a function of the input and the gas, with the output
+  `big_endian (length modulus) (base ^ exponent % modulus)` (0 for a zero modulus), for every
+  input. No mirror specification anywhere: `mul` is the product, `rem` the remainder,
+  `power` the modular power, over `number` (the value of a limb vector). The helper first built
+  the checked-guess division I had asked for and measured it 1.3 to 2.75 times slower on
+  MODEXP jobs, then replaced it by Knuth's loop proved step by step (each subtraction of a
+  multiple and each add-back keeps the remainder), with only the guess of a quotient digit
+  unproved: a wrong guess makes the fast path decline and a proved bit-by-bit division answer.
+  Speed at parity with before (sum over the 265 MODEXP jobs 76.9 → 76.6 ms, helper's unproved
+  timings). 15 planted bugs refused; the helper flags one of them ("power not reducing the base
+  first") as not a real bug in this structure and refused only because the proof names a call
+  that the change removes. So the line in RESULTS.md about MODEXP's unchecked division goes.
+  The merge needed two repairs by hand (the union merge of `precompiles/proofs/
+  Invariants.antt` dropped a closing brace; `proofs/Lib.antt` had modules after the tactic
+  line).
+
 
 
 
