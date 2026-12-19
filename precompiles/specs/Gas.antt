@@ -7,6 +7,8 @@ from RattleGenerated.Prelude use
     ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
 from native.List use get_or
 from Rattle.u256.specs.BitValues use clz_value
+from Rattle.precompiles.specs.Sha256 use sha256
+from Rattle.precompiles.types use Halt, Outcome, Success
 
 -- The largest `u64`: where the sums and products of the code stop.
 abbrev pub LIMIT : ℕ
@@ -32,6 +34,24 @@ ripemd160_gas size = 600 + 120 * words size
 -- Identity: PRECOMPILE_IDENTITY_BASE (15) and PRECOMPILE_IDENTITY_PER_WORD (3) a word.
 abbrev pub identity_gas : ℕ → ℕ
 identity_gas size = 15 + 3 * words size
+
+-- ---- A whole run: the gas left and the outcome
+
+-- The SHA-256 contract (address 2). With less gas than the cost it is an exceptional halt (out
+-- of gas), which leaves no gas. Else the output is the digest of the input, and the gas left is
+-- the gas less the cost.
+abbrev pub sha256_run : List ℕ → ℕ → ℕ × Outcome
+sha256_run input gas =
+  cond (leb (sha256_gas (length input)) gas)
+    (gas - sha256_gas (length input), Success (sha256 input))
+    (0, Halt)
+
+-- The identity contract (address 4): the same, and the output is the input.
+abbrev pub identity_run : List ℕ → ℕ → ℕ × Outcome
+identity_run input gas =
+  cond (leb (identity_gas (length input)) gas)
+    (gas - identity_gas (length input), Success input)
+    (0, Halt)
 
 -- ---- BLAKE2 F
 
