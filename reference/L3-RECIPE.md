@@ -4,6 +4,10 @@ State: every frame primitive of `reference/src/frame.rt`, the helpers of `refere
 the instructions ADD, SUB, LT and ISZERO have a contract that gives their whole effect, and
 `bazel build //reference:engine` proves them. Follow this page to do another instruction.
 
+Stage 3, the dispatcher of the instructions and the loop, is in `reference/L3-LOOP.md`. Since then
+`specs.environment`, `specs.block` and `specs.storage` are plain functions (no `Option`): the
+instructions that ask the host are no case of them, and `ops::host_step` runs those.
+
 ## The principle
 
 A contract is an equation with a specification function of `reference/specs/Machine.antt`. It gives
@@ -262,8 +266,8 @@ It needs an answer for:
 - `a ++ b ++ c` is `(a ++ b) ++ c`.
 - A numeral whose type nothing fixes is an error (`replicate count 0` in a lemma): bind it as an
   argument of type `ℕ`.
-- `fault()` has no contract, so a branch that returns it can only be proved unreachable
-  (`absurd`), or put under a condition.
+- `fault()` has the contract `result ≡ types.Unsupported 10` (since stage 3). The branches that
+  return it in `frame.rt` are still proved unreachable (`absurd`), or put under a condition.
 - An answer replaces the default tactic for that goal only. Its name must be the goal name
   without `-goal`, and it must be `pub`.
 - The crate of `reference/` is named `engine`: modules are `Rattle.engine.specs.Machine`,
