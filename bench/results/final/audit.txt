@@ -23,6 +23,7 @@ functions with a requires:
   precompiles/src/bigint.rt: fn long_step(r: &[u64], top: bool, v: &[u64]) -> (Vec<u64>, bool)
   precompiles/src/bigint.rt: fn long_remainder(u: &[u64], v: &[u64]) -> Vec<u64>
   interp/fast/src/local.rt: fn item(stack: &Vec<U256>, at: usize) -> U256
+  interp/fast/src/local.rt: fn item_apart(stack: &Vec<U256>, at: usize) -> U256
   interp/fast/src/local.rt: fn put_1(stack: &mut Vec<U256>, len: usize, value: U256)
   interp/fast/src/local.rt: fn put_2(stack: &mut Vec<U256>, len: usize, value: U256)
   interp/fast/src/local.rt: fn put_3(stack: &mut Vec<U256>, len: usize, value: U256)

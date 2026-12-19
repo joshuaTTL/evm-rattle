@@ -1,0 +1,67 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1542 targets configured).
+[71 / 98] [Prepa] Checking the theorem of //u256:u256
+[89 / 98] Checking the theorem of //u256:u256; 1s processwrapper-sandbox ... (2 actions, 1 running)
+[90 / 98] Checking the theorem of //u256:u256; 2s processwrapper-sandbox ... (3 actions running)
+[91 / 98] Checking the theorem of //u256:u256; 3s processwrapper-sandbox ... (2 actions running)
+ERROR: /home/ubuntu/work/plant-work/u256/BUILD.bazel:3:15: Checking the theorem of //u256:u256 failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //u256:u256) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name u256 --output bazel-out/k8-fastbuild/bin/u256/u256.theorem --threads 12 --logic-hashes ... (remaining 125 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `signed-impl-U256-slt` has goals that its tactic doesn't prove
+  --> u256/src/signed.rt:95:5
+   |
+95 |     pub fn slt(self, other: U256) -> bool
+   |     ^
+      this-call : ThisCall
+      args : { self : U256-Value; other : U256-Value; }
+      ranges : { self-w0 : args.self.w0 < (2 ^ 64); self-w1 : args.self.w1 < (2 ^ 64); self-w2 : args.self.w2 < (2 ^ 64); self-w3 : args.self.w3 < (2 ^ 64); other-w0 : args.other.w0 < (2 ^ 64); other-w1 : args.other.w1 < (2 ^ 64); other-w2 : args.other.w2 < (2 ^ 64); other-w3 : args.other.w3 < (2 ^ 64); }
+      is_negative-negative : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.HALF ≤ specs.word self; when_false : result ≡ false → specs.word self < specs.HALF⟧ where self = args.self, result = is_negative-negative.result; }
+      is_negative : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.HALF ≤ specs.word self; when_false : result ≡ false → specs.word self < specs.HALF⟧ where self = args.other, result = is_negative.result; }
+      if-negative-is_negative : { is : beq is_negative-negative.result is_negative.result ≡ false; }
+    goal returns-then-negative-is_negative-clause-when_true, line 106 : ⟦result ≡ true → (specs.word self + specs.HALF) % specs.M < (specs.word other + specs.HALF) % specs.M⟧ where self = args.self, other = args.other, result = not is_negative-negative.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ (Rattle.u256.specs.Words.word known.args.self) Rattle.u256.specs.Words.HALF) Rattle.u256.specs.Words.M) (Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ (Rattle.u256.specs.Words.word known.args.other) Rattle.u256.specs.Words.HALF) Rattle.u256.specs.Words.M)`
+      -- at `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ known.args.self.w0 (Prim.Native.Nat.◌*◌ 18446744073709551616 known.args.self.w1)) (Prim.Native.Nat.◌*◌ 340282366920938463463374607431768211456 known.args.self.w2)) (Pri…`
+      -- = `57896044618658097711785492504343953926634992332820282019728792003956564819968`
+      -- `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ known.args.other.w0 (Prim.Native.Nat.◌*◌ 18446744073709551616 known.args.other.w1)) (Prim.Native.Nat.◌*◌ 340282366920938463463374607431768211456 known.args.other.w2)) (…`
+      -- = `0`, `known.args.other.w3` = `9223372036854775808`, `known.args.self.w0` = `0`, `known.args.self.w1` = `0`, `known.args.self.w2` = `0`, `known.args.self.w3` = `0`, `known.args.other.w0` = `0`, `known.args.other.w1` = `0`, `known.args.other.w2` = `0`, `known.is_negative-negative.result` = `std.Bool.false`, `std.Bool.not known.is_negative-negative.result` = `std.Bool.true`, and 5 more terms
+    goal returns-then-negative-is_negative-clause-when_false, line 106 : ⟦result ≡ false → (specs.word other + specs.HALF) % specs.M ≤ (specs.word self + specs.HALF) % specs.M⟧ where self = args.self, other = args.other, result = not is_negative-negative.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌≤◌ (Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ (Rattle.u256.specs.Words.word known.args.other) Rattle.u256.specs.Words.HALF) Rattle.u256.specs.Words.M) (Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ (Rattle.u256.specs.Words.word known.args.self) Rattle.u256.specs.Words.HALF) Rattle.u256.specs.Words.M)`
+      -- at `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ known.args.other.w0 (Prim.Native.Nat.◌*◌ 18446744073709551616 known.args.other.w1)) (Prim.Native.Nat.◌*◌ 340282366920938463463374607431768211456 known.args.other.w2)) (…`
+      -- = `57896044618658097711785492504343953926634992332820282019728792003956564819968`
+      -- `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.◌+◌ known.args.self.w0 (Prim.Native.Nat.◌*◌ 18446744073709551616 known.args.self.w1)) (Prim.Native.Nat.◌*◌ 340282366920938463463374607431768211456 known.args.self.w2)) (Pri…`
+      -- = `0`, `known.args.self.w3` = `9223372036854775808`, `known.args.other.w0` = `0`, `known.args.other.w1` = `0`, `known.args.other.w2` = `0`, `known.args.other.w3` = `0`, `known.args.self.w0` = `0`, `known.args.self.w1` = `0`, `known.args.self.w2` = `0`, `known.is_negative-negative.result` = `std.Bool.true`, `std.Bool.not known.is_negative-negative.result` = `std.Bool.false`, and 5 more terms
+    goal returns-then-negative-is_negative, line 106 : ⟦result ≡ ltb (specs.raised (specs.word self)) (specs.raised (specs.word other))⟧ where self = args.self, other = args.other, result = not is_negative-negative.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.u256.contracts.signed-impl-U256-slt-ensures-value {𝓁} record {} known.this-call known.args.self known.args.other (std.Bool.not known.is_negative-negative.result)`
+      -- at `native.Bool.ltb (Rattle.u256.specs.BitValues.raised (Rattle.u256.specs.Words.word known.args.self)) (Rattle.u256.specs.BitValues.raised (Rattle.u256.specs.Words.word known.args.other))`
+      -- = `std.Bool.true`, `std.Bool.not known.is_negative-negative.result` = `std.Bool.false`, `known.is_negative-negative.result` = `std.Bool.true`, `known.args.self.w3` = `9223372036854775808`, `native.Bool.ltb (Rattle.u256.specs.Words.word known.args.self) Rattle.u256.specs.Words.HALF`
+      -- = `std.Bool.false`, `Rattle.u256.specs.BitValues.raised (Rattle.u256.specs.Words.word known.args.self)` = `57896044618658097711785492504343953926634992332820282019728792003956564819968`
+      -- `native.Bool.ltb (Rattle.u256.specs.Words.word known.args.other) Rattle.u256.specs.Words.HALF` = `std.Bool.true`, `Rattle.u256.specs.BitValues.raised (Rattle.u256.specs.Words.word known.args.other)`
+      -- = `115792089237316195423570985008687907853269984665640564039457584007913129639936`, `known.args.self.w0` = `0`, `known.args.self.w1` = `0`, `known.args.self.w2` = `0`, `known.args.other.w0` = `0`
+      -- and 7 more terms
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.u256.crate.needs use signed-impl-U256-slt-returns-then-negative-is_negative-clause-when_true-goal
+      pub signed-impl-U256-slt-returns-then-negative-is_negative-clause-when_true {𝓁} : signed-impl-U256-slt-returns-then-negative-is_negative-clause-when_true-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      signed-impl-U256-slt-returns-then-negative-is_negative-clause-when_true known = grind_qf
+
+found 1 error
+[93 / 98] Checking the theorem of //tx:tx; 3s processwrapper-sandbox
+[94 / 98] [Prepa] Checking the typing of //tx:tx
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 7.847s, Critical Path: 7.46s
+INFO: 15 processes: 79 action cache hit, 2 internal, 13 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

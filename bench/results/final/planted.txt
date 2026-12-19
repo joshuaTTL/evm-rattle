@@ -1,0 +1,33 @@
+add-carry        reference exit 1  errors 1  goals 1  30 s  error: `impl-U256-carrying_add` has goals that its tactic doesn't prove
+add-carry        fast      exit 1  errors 1  goals 1  19 s  error: `impl-U256-carrying_add` has goals that its tactic doesn't prove
+mulmod-early     reference exit 1  errors 1  goals 2  8 s  error: `modular-impl-U256-mulmod` has goals that its tactic doesn't prove
+mulmod-early     fast      exit 1  errors 1  goals 2  7 s  error: `modular-impl-U256-mulmod` has goals that its tactic doesn't prove
+slt-swapped      reference exit 1  errors 1  goals 3  8 s  error: `signed-impl-U256-slt` has goals that its tactic doesn't prove
+slt-swapped      fast      exit 1  errors 1  goals 3  7 s  error: `signed-impl-U256-slt` has goals that its tactic doesn't prove
+memory-gas       reference exit 1  errors 2  goals 1  17 s  error: change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the
+memory-gas       fast      exit 1  errors 2  goals 1  17 s  error: change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the
+stack-1025       reference exit 1  errors 1  goals 1  16 s  error: `frame-impl-Frame-push` has goals that its tactic doesn't prove
+stack-1025       fast      exit 1  errors 1  goals 1  18 s  error: `frame-impl-Frame-push` has goals that its tactic doesn't prove
+jump-unchecked   reference exit 1  errors 1  goals 1  16 s  error: `ops-jump` has goals that its tactic doesn't prove
+jump-unchecked   fast      exit 1  errors 1  goals 1  18 s  error: `ops-jump` has goals that its tactic doesn't prove
+pop-order        reference exit 1  errors 1  goals 0  16 s  error: computed as far as they go, the two types differ only where one has `known.in_ok-x.field-0.0.
+pop-order        fast      exit 1  errors 1  goals 0  18 s  error: computed as far as they go, the two types differ only where one has `known.in_ok-x.field-0.0.
+sar-fill         reference exit 1  errors 1  goals 1  17 s  error: `signed-impl-U256-sar_bits` has goals that its tactic doesn't prove
+sar-fill         fast      exit 1  errors 1  goals 1  18 s  error: `signed-impl-U256-sar_bits` has goals that its tactic doesn't prove
+refund-kept      reference exit 1  errors 2  goals 1  10 s  error: list a lemma about the terms that it did not look into, or the instance that you need, `grind
+refund-kept      fast      exit 1  errors 2  goals 1  7 s  error: list a lemma about the terms that it did not look into, or the instance that you need, `grind
+cold-as-warm     reference exit 1  errors 1  goals 1  18 s  error: `ops-account_access_gas` has goals that its tactic doesn't prove
+cold-as-warm     fast      exit 1  errors 1  goals 1  17 s  error: `ops-account_access_gas` has goals that its tactic doesn't prove
+fast-add-gas     fast      exit 1  errors 1  goals 0  17 s  error: expected type `known.gas.result ≡ known.steps.gas - 3`, but this has type `Equal ℕ known.gas.
+fast-sub-order   fast      exit 1  errors 1  goals 1  17 s  error: `local-run` has goals that its tactic doesn't prove
+fast-lt-gt       fast      exit 1  errors 1  goals 1  17 s  error: `local-run` has goals that its tactic doesn't prove
+fast-dup-deeper  fast      exit 1  errors 2  goals 1  17 s  error: computed as far as they go, the two types differ only where one has `0` (expected) and the ot
+fast-swap-deeper fast      exit 1  errors 2  goals 1  17 s  error: computed as far as they go, the two types first differ where one has `1` (expected) and the o
+fast-push2-pc    fast      exit 1  errors 1  goals 0  17 s  error: computed as far as they go, the two types differ only where one has `known.pc.result` (expect
+fast-mstore-offset fast      exit 1  errors 1  goals 0  17 s  error: computed as far as they go, the two types differ only where one has `known.in-Some-small-2.fi
+fast-growth-free fast      exit 1  errors 1  goals 0  17 s  error: computed as far as they go, the two types differ only where one has `3 - known.extension_cost
+fast-mload-cover fast      exit 1  errors 1  goals 0  17 s  error: expected type `known.size_with.result ≡ known.len-size.result`, but this has type `known.len-
+fast-no-writeback fast      exit 1  errors 7  goals 1  17 s  error: expected type `known.args.frame.new ≡ held known.steps.frame known.steps.pc known.steps.gas`,
+fast-sload-arm   fast      exit 1  errors 76  goals 1  17 s  error: record `Rattle.engine.crate.needs.local-run-known-1149` has no field `local`
+Refused in every variant built: 21 of 21 planted.
+exit 0

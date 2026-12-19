@@ -509,6 +509,37 @@ Times are UTC, read with `date` on the server.
 - 22:07 **This was the last optimisation. No helper is running. Step 10 starts**: 6.0 hours
   of the 24 used. The commit that is measured is the one that holds this line; the held-out
   workloads are run now for the first time.
+- 22:12 Step 10, part 1 (`tools/final.sh build conformance fuzz`, commit e663f2e, outputs in
+  `bench/results/final/`, binaries in `dist/`): fresh clone, new Bazel output base; proved
+  reference build exit 0 in 149 s, 302,080 bytes, sha256 c9e56f26…; proved fast build exit 0
+  in 145 s, 326,864 bytes, sha256 6f56ad96…. Conformance: 11,990 pass, 0 fail, 2,674
+  unsupported, 0 harness-error on each; 0 of 14,664 jobs differ between them. Differential
+  check, seed 20261220, 120,000 cases on the fast binary with the reference required to give
+  the same bytes: 118,512 match, 0 mismatch, 0 extended mismatch, 0 variant mismatch, 177
+  known revm deviation, 1,311 unsupported, 0 error.
+- 22:37 Step 10, part 2 (`bench heldout`): 15 timed runs, core 12, nothing else running (load
+  average 2.0 at the start, left over from the fuzz run, 1.0 at the end; the pinned core and
+  its sibling idle before and after). Fast: 0.76 of revm's time and 0.89 of evmone advanced's,
+  geometric mean over the 11 workloads; reference 1.49 of revm's. Held-out, run for the first
+  time: fast 0.90 of revm's and 0.96 of evmone advanced's over the two. Three cells have a
+  wide spread from single outlier runs (revm on loop_jumpi 84 %, revm on snailtracer 18 %,
+  fast on loop_memory 17 %); the medians are what is reported. Decision, made before the
+  repeat ran: this run is the headline; after the planted bugs the eleven workloads are timed
+  once more (`bench/results/final/bench-repeat/`) and its geometric means are reported beside
+  the first, as a check on those outliers, whatever they are. (These two entries were written
+  at 22:12 and 22:38 in the staging copy, lost when a later copy from the server overwrote
+  the file, and written again at 23:07 from the same outputs.)
+- 22:45 Step 10, part 3 (`plant audit`): 21 of 21 planted bugs refused in every variant built
+  (the ten of the spec by both builds, eleven in the fast loop by the fast build);
+  `bench/results/final/planted/planted.md`. Audit: the only `proved = False` is
+  `//cli:evm_rattle.unproved`; 0 axioms, 0 `unsafe`, 0 `extern`; 26 functions with a
+  `requires`, all private to their crates, none re-exported.
+- 23:06 The repeat of the eleven workloads: the same geometric means (fast 0.76 of revm, 0.89
+  of evmone advanced; reference 1.49) and the same fast / revm ratio to two decimals on every
+  workload. The first run stays the headline, as decided.
+- 23:10 RESULTS.md written in the spec's format from the outputs in `bench/results/final/`.
+  Final commit. 7.1 hours of the 24 used.
+
 
 
 

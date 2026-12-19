@@ -1,0 +1,54 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1632 targets configured).
+[132 / 143] [Prepa] Checking the theorem of //interp:engine
+[134 / 143] Checking the theorem of //interp:engine; 0s processwrapper-sandbox ... (2 actions, 1 running)
+[135 / 143] Checking the theorem of //interp:engine; 2s processwrapper-sandbox ... (3 actions running)
+[136 / 143] Checking the theorem of //interp:engine; 4s processwrapper-sandbox ... (2 actions running)
+[137 / 143] Checking the theorem of //interp:engine; 6s processwrapper-sandbox ... (2 actions, 1 running)
+[138 / 143] Checking the theorem of //interp:engine; 7s processwrapper-sandbox
+ERROR: /home/ubuntu/work/plant-work/interp/BUILD.bazel:143:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 181 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `frame-impl-Frame-push` has goals that its tactic doesn't prove
+   --> bazel-out/k8-fastbuild/bin/interp/src/frame.rt:191:5
+    |
+191 |     pub fn push(&mut self, value: U256) -> Result<(), Exit>
+    |     ^
+      this-call : ThisCall
+      args : { self : MutValue frame-Frame-Value; value : U256-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { self-pc : args.self.old.pc < (address_space target); self-stack-facts : vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) args.self.old.stack; self-memory-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.self.old.memory; self-gas_left : args.self.old.gas_left < (2 ^ 64); self-output-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.self.old.output; self-return_data-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.self.old.return_data; self-jump_destinations-facts : vec-Vec-facts Bool alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) args.self.old.jump_destinations; self-target : args.self.old.target < (address_space target); value-w0 : args.value.w0 < (2 ^ 64); value-w1 : args.value.w1 < (2 ^ 64); value-w2 : args.value.w2 < (2 ^ 64); value-w3 : args.value.w3 < (2 ^ 64); }
+      len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = args.self.old.stack; }, result = len.result; }; range : len.result < (address_space target); }
+      if-len-ge1025 : { is : 1025 ≤ len.result; }
+      end-self : args.self.new ≡ args.self.old
+      -- no longer known: if-len-ge1025, end-self
+      if-len-ge1025 : { is : len.result < 1025; }
+      borrow-push : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = args.self.old.stack; new = borrow-push.new; }, value = args.value; }; }
+      ranges-returned-self-stack : { self-stack-facts; }
+      end-self : args.self.new ≡ { pc = args.self.old.pc; stack = borrow-push.new; memory = args.self.old.memory; gas_left = args.self.old.gas_left; running = args.self.old.running; output = args.self.old.output; return_data = args.self.old.return_data; jump_destinations = args.self.old.jump_destinations; target = args.self.old.target; }
+    goal returns-clause-step, line 198 : ⟦elim (specs.pushed self.old value) [ inl next ↦ (result ≡ Ok tt) × (self.new ≡ next) | inr exit ↦ result ≡ Err exit ]⟧ where self = args.self, value = args.value, result = result-Result-make-Ok ⊤ frame-Exit-Value { }
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.engine.crate.needs use frame-impl-Frame-push-returns-clause-step-goal
+      pub frame-impl-Frame-push-returns-clause-step {𝓁} : frame-impl-Frame-push-returns-clause-step-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      frame-impl-Frame-push-returns-clause-step known = grind_qf
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 17.550s, Critical Path: 17.22s
+INFO: 16 processes: 123 action cache hit, 2 internal, 14 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

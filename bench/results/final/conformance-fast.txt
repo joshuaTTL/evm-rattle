@@ -1,4 +1,4 @@
-entries 14664: pass 11990, fail 0, unsupported 2674, harness-error 0   (7.2 s, 8 workers)
+entries 14664: pass 11990, fail 0, unsupported 2674, harness-error 0   (6.3 s, 24 workers)
   unsupported  authority-recovery                       2
   unsupported  precompile-bls12-381                     1256
   unsupported  precompile-bn254-add                     110

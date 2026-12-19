@@ -1,0 +1,2 @@
+fuzz: seed 20261220, 120000 cases (60000 random, 60000 mutated): 118512 match, 0 mismatch, 0 extended mismatch, 0 variant mismatch, 177 known revm deviation, 1311 unsupported, 0 error; 23.4 s; report /home/ubuntu/work/evm-rattle/bench/results/final/fuzz/report.json
+exit 0

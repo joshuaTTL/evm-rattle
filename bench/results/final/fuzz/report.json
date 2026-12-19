@@ -1,0 +1,157 @@
+{
+ "tool": "harness/fuzz.py",
+ "seed": 20261220,
+ "count": 120000,
+ "start": 0,
+ "jobs": 24,
+ "binary": "/home/ubuntu/work/evm-rattle/dist/evm-rattle-fast",
+ "binary_sha256": "6f56ad967b6db1232f9db5f57a20f9c3db1c9199378c5d2b5729a81e3de2d25e",
+ "also": "/home/ubuntu/work/evm-rattle/dist/evm-rattle-reference",
+ "also_sha256": "c9e56f26b62df0367d31955d3bf7f62a20c0140e1db21a093a15aff641ff92a9",
+ "oracle": "/home/ubuntu/work/evm-rattle/bench/revm-job/target/release/revm-job",
+ "oracle_sha256": "ff16d0c92bb991fa76e838d30457ba7b0082a74a43847067e3e9154247b351f7",
+ "corpus": {
+  "fixtures": "/home/ubuntu/work/fixtures/fixtures/state_tests/for_osaka",
+  "plain_jobs": 4755,
+  "curve_jobs": 971,
+  "extra_jobs_dir": "/home/ubuntu/work/evm-rattle/bench/jobs",
+  "extra_jobs": 12,
+  "sha256": "0140594bb0ff39bbae92174f72bc309af9a64f2932f7d1c0abbedd5edee381a9"
+ },
+ "generators": {
+  "random": {
+   "cases": 60000,
+   "matches": 59059,
+   "mismatches": 0,
+   "extended_mismatches": 0,
+   "known_revm_deviations": 174,
+   "variant_mismatches": 0,
+   "unsupported": 767,
+   "errors": 0
+  },
+  "mutated": {
+   "cases": 60000,
+   "matches": 59453,
+   "mismatches": 0,
+   "extended_mismatches": 0,
+   "known_revm_deviations": 3,
+   "variant_mismatches": 0,
+   "unsupported": 544,
+   "errors": 0
+  }
+ },
+ "cases": 120000,
+ "compared": 118689,
+ "matches": 118512,
+ "mismatches": 0,
+ "internal_faults_among_mismatches": 0,
+ "extended_mismatches": 0,
+ "variant_mismatches": 0,
+ "known_revm_deviations": {
+  "total": 177,
+  "by_class": {
+   "empty-account-left-alone": 177
+  },
+  "classes": {
+   "empty-account-left-alone": "The pre-state holds an account with nonce 0, balance 0 and no code (impossible on mainnet since EIP-7523) and the transaction touches it without writing to it, for example with a zero-value call. The specification leaves it in the state: it deletes an empty account only when the account is written (state_tracker.modify_state), and a message moves ether only `if message.should_transfer_value and message.value != 0` (vm/interpreter.py, process_message). revm deletes every touched empty account (EIP-161 state clearing in CacheState::apply_account_state), so the account is missing from its post-state. Status, gas, output and logs agree."
+  }
+ },
+ "specification_on_disagreements": {
+  "agrees_with_binary": 177,
+  "agrees_with_oracle": 0,
+  "agrees_with_neither": 0,
+  "unavailable": 0
+ },
+ "unsupported": {
+  "cases": 1311,
+  "by_side_and_reason": {
+   "binary precompile-bls12-381": 486,
+   "binary precompile-bn254-add": 34,
+   "binary precompile-bn254-mul": 98,
+   "binary precompile-bn254-pairing": 77,
+   "binary precompile-ecrecover": 476,
+   "binary precompile-kzg-point-evaluation": 48,
+   "binary precompile-p256verify": 92
+  }
+ },
+ "errors": {
+  "cases": 0,
+  "by_kind": {}
+ },
+ "status_pairs_binary_oracle": {
+  "random": {
+   "HALT/HALT": 19807,
+   "REJECTED/REJECTED": 4308,
+   "REVERT/REVERT": 5394,
+   "SUCCESS/SUCCESS": 29724
+  },
+  "mutated": {
+   "HALT/HALT": 23394,
+   "REJECTED/REJECTED": 325,
+   "REVERT/REVERT": 908,
+   "SUCCESS/SUCCESS": 34829
+  }
+ },
+ "oracle_halt_and_reject_reasons": {
+  "random": {
+   "HALT CreateContractSizeLimit": 4,
+   "HALT CreateInitCodeSizeLimit": 11,
+   "HALT InvalidFEOpcode": 98,
+   "HALT InvalidJump": 629,
+   "HALT NotActivated": 8,
+   "HALT OpcodeNotFound": 453,
+   "HALT OutOfGas(Basic)": 10002,
+   "HALT OutOfGas(InvalidOperand)": 2162,
+   "HALT OutOfGas(Memory)": 1003,
+   "HALT OutOfGas(Precompile)": 20,
+   "HALT OutOfGas(ReentrancySentry)": 2261,
+   "HALT OutOfOffset": 638,
+   "HALT PrecompileErrorWithContext(\"Modexplimitallinputsizes.\")": 212,
+   "HALT PrecompileErrorWithContext(\"wronginputlengthforblake2\")": 314,
+   "HALT StackOverflow": 655,
+   "HALT StackUnderflow": 1337,
+   "REJECTED blob-count-exceeded": 72,
+   "REJECTED blob-count-zero": 53,
+   "REJECTED blob-hash-version": 161,
+   "REJECTED empty-authorization-list": 88,
+   "REJECTED gas-limit-exceeds-maximum": 508,
+   "REJECTED insufficient-funds": 747,
+   "REJECTED intrinsic-gas-too-low": 381,
+   "REJECTED invalid-signature": 428,
+   "REJECTED max-fee-below-base-fee": 364,
+   "REJECTED max-fee-per-blob-gas-too-low": 286,
+   "REJECTED nonce-too-high": 296,
+   "REJECTED nonce-too-low": 184,
+   "REJECTED priority-fee-above-max-fee": 156,
+   "REJECTED sender-not-eoa": 271,
+   "REJECTED wrong-chain-id": 313
+  },
+  "mutated": {
+   "HALT CreateCollision": 261,
+   "HALT CreateContractSizeLimit": 21,
+   "HALT CreateContractStartingWithEF": 17,
+   "HALT CreateInitCodeSizeLimit": 123,
+   "HALT InvalidFEOpcode": 659,
+   "HALT InvalidJump": 2553,
+   "HALT NotActivated": 102,
+   "HALT OpcodeNotFound": 3205,
+   "HALT OutOfGas(Basic)": 2821,
+   "HALT OutOfGas(InvalidOperand)": 1183,
+   "HALT OutOfGas(Memory)": 751,
+   "HALT OutOfGas(ReentrancySentry)": 804,
+   "HALT OutOfOffset": 427,
+   "HALT StackOverflow": 1777,
+   "HALT StackUnderflow": 8690,
+   "REJECTED gas-limit-exceeds-block": 7,
+   "REJECTED insufficient-funds": 28,
+   "REJECTED intrinsic-gas-too-low": 204,
+   "REJECTED sender-not-eoa": 86
+  }
+ },
+ "oracle_cases_with_logs": 15757,
+ "oracle_mean_gas_used": 2341814,
+ "mismatch_signatures": {},
+ "wall_seconds": 23.45,
+ "cases_per_second": 5117.6,
+ "saved_cases": []
+}

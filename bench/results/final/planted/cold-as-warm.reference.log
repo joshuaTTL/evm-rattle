@@ -1,0 +1,51 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (1 packages loaded, 1565 targets configured).
+[83 / 98] [Prepa] Checking the theorem of //host:host
+[85 / 98] Checking the theorem of //host:host; 1s processwrapper-sandbox ... (2 actions, 1 running)
+[86 / 98] Checking the theorem of //host:host; 2s processwrapper-sandbox ... (3 actions running)
+[88 / 98] Checking the theorem of //host:host; 3s processwrapper-sandbox ... (4 actions running)
+[91 / 98] Checking the theorem of //reference:engine; 4s processwrapper-sandbox ... (2 actions running)
+[92 / 98] Checking the theorem of //reference:engine; 6s processwrapper-sandbox ... (2 actions, 1 running)
+[93 / 98] Checking the theorem of //reference:engine; 8s processwrapper-sandbox
+ERROR: /home/ubuntu/work/plant-work/reference/BUILD.bazel:5:15: Checking the theorem of //reference:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //reference:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/reference/engine.theorem --threads 12 --logic-hashes ... (remaining 175 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `ops-account_access_gas` has goals that its tactic doesn't prove
+  --> reference/src/ops.rt:99:1
+   |
+99 | pub fn account_access_gas(warm: bool) -> u64
+   | ^
+      this-call : ThisCall
+      args : { warm : Bool; }
+      if-warm : { branch :
+      | inl way
+        if-warm : { is : args.warm ≡ true; }
+      | inr way
+        if-warm : { is : args.warm ≡ false; }
+      }
+    goal returns-clause-rule, line 102 : ⟦result ≡ specs.account_access_gas warm⟧ where warm = args.warm, result = 100
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.engine.contracts.ops-account_access_gas-ensures-rule {𝓁} record {} known.this-call known.args.warm 100`
+      -- at `Rattle.engine.specs.Rules.account_access_gas known.args.warm` = `2600`, `known.args.warm` = `std.Bool.false`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.engine.crate.needs use ops-account_access_gas-returns-clause-rule-goal
+      pub ops-account_access_gas-returns-clause-rule {𝓁} : ops-account_access_gas-returns-clause-rule-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      ops-account_access_gas-returns-clause-rule known = grind_qf
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 17.560s, Critical Path: 17.24s
+INFO: 20 processes: 74 action cache hit, 2 internal, 18 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

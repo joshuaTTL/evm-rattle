@@ -1,0 +1,45 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1632 targets configured).
+[130 / 143] Checking the theorem of //u256:u256; 1s processwrapper-sandbox ... (2 actions, 1 running)
+[132 / 143] Checking the theorem of //u256:u256; 2s processwrapper-sandbox ... (3 actions, 2 running)
+[133 / 143] Checking the theorem of //u256:u256; 3s processwrapper-sandbox ... (4 actions running)
+ERROR: /home/ubuntu/work/plant-work/u256/BUILD.bazel:3:15: Checking the theorem of //u256:u256 failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //u256:u256) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name u256 --output bazel-out/k8-fastbuild/bin/u256/u256.theorem --threads 12 --logic-hashes ... (remaining 125 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `signed-impl-U256-sar_bits` has goals that its tactic doesn't prove
+   --> u256/src/signed.rt:127:5
+    |
+127 |     pub fn sar_bits(self, amount: u32) -> U256
+    |     ^
+      this-call : ThisCall
+      args : { self : U256-Value; amount : ℕ; }
+      ranges : { self-w0 : args.self.w0 < (2 ^ 64); self-w1 : args.self.w1 < (2 ^ 64); self-w2 : args.self.w2 < (2 ^ 64); self-w3 : args.self.w3 < (2 ^ 64); amount : args.amount < (2 ^ 32); }
+      is_negative : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.HALF ≤ specs.word self; when_false : result ≡ false → specs.word self < specs.HALF⟧ where self = args.self, result = is_negative.result; }
+      if-is_negative : { is : is_negative.result ≡ true; }
+      shr_bits : { result : U256-Value; ensures : ⟦value : specs.word result ≡ specs.word self / 2 ^ shift⟧ where self = args.self, shift = args.amount, result = shr_bits.result; range-w0 : shr_bits.result.w0 < (2 ^ 64); range-w1 : shr_bits.result.w1 < (2 ^ 64); range-w2 : shr_bits.result.w2 < (2 ^ 64); range-w3 : shr_bits.result.w3 < (2 ^ 64); }
+    goal returns-then-is_negative-clause-negative, line 135 : ⟦specs.HALF ≤ specs.word self → specs.word result ≡ specs.M - 1 - (specs.M - 1 - specs.word self) / 2 ^ amount⟧ where self = args.self, amount = args.amount, result = shr_bits.result
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.u256.crate.needs use signed-impl-U256-sar_bits-returns-then-is_negative-clause-negative-goal
+      pub signed-impl-U256-sar_bits-returns-then-is_negative-clause-negative {𝓁} : signed-impl-U256-sar_bits-returns-then-is_negative-clause-negative-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      signed-impl-U256-sar_bits-returns-then-is_negative-clause-negative known = grind_qf
+
+found 1 error
+[136 / 143] Checking the theorem of //interp:engine; 3s processwrapper-sandbox ... (2 actions running)
+[137 / 143] Checking the theorem of //interp:engine; 6s processwrapper-sandbox ... (2 actions, 1 running)
+[138 / 143] Checking the theorem of //interp:engine; 8s processwrapper-sandbox
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 17.576s, Critical Path: 17.27s
+INFO: 17 processes: 122 action cache hit, 2 internal, 15 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

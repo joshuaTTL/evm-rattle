@@ -7,10 +7,10 @@
  "fork": "Osaka",
  "filter": "",
  "limit": 0,
- "jobs": 8,
+ "jobs": 24,
  "timeout_seconds": 60.0,
- "started": "2026-12-19T21:42:10+0000",
- "elapsed_seconds": 7.24,
+ "started": "2026-12-19T22:11:14+0000",
+ "elapsed_seconds": 6.24,
  "counts": {
   "pass": 11990,
   "fail": 0,
@@ -13508,43 +13508,43 @@
  "slowest": [
   {
    "id": "tests/ported_static/stAttackTest/test_contract_creation_spam.py::test_contract_creation_spam[fork_Osaka-state_test]#0",
-   "seconds": 5.222
+   "seconds": 4.8773
   },
   {
    "id": "tests/ported_static/stQuadraticComplexityTest/test_return50000_2.py::test_return50000_2[fork_Osaka-state_test--g1]#0",
-   "seconds": 0.1082
-  },
-  {
-   "id": "tests/ported_static/stStaticCall/test_static_return50000_2.py::test_static_return50000_2[fork_Osaka-state_test]#0",
-   "seconds": 0.1032
+   "seconds": 0.1418
   },
   {
    "id": "tests/ported_static/stQuadraticComplexityTest/test_return50000.py::test_return50000[fork_Osaka-state_test--g1]#0",
-   "seconds": 0.1023
+   "seconds": 0.1348
+  },
+  {
+   "id": "tests/ported_static/stStaticCall/test_static_return50000_2.py::test_static_return50000_2[fork_Osaka-state_test]#0",
+   "seconds": 0.1049
   },
   {
    "id": "tests/ported_static/stStaticCall/test_static_loop_calls_then_revert.py::test_static_loop_calls_then_revert[fork_Osaka-state_test--g0]#0",
-   "seconds": 0.0358
+   "seconds": 0.0699
   },
   {
    "id": "tests/ported_static/stStaticCall/test_static_loop_calls_then_revert.py::test_static_loop_calls_then_revert[fork_Osaka-state_test--g1]#0",
-   "seconds": 0.0322
+   "seconds": 0.0468
   },
   {
    "id": "tests/osaka/eip7825_transaction_gas_limit_cap/test_tx_gas_limit.py::test_tx_gas_limit_cap_access_list_with_diff_keys[fork_Osaka-state_test-exceed_tx_gas_limit_False-correct_intrinsic_cost_in_transaction_gas_limit_True]#0",
-   "seconds": 0.0169
-  },
-  {
-   "id": "tests/osaka/eip7825_transaction_gas_limit_cap/test_tx_gas_limit.py::test_tx_gas_limit_cap_access_list_with_diff_addr[fork_Osaka-state_test-exceed_tx_gas_limit_False-correct_intrinsic_cost_in_transaction_gas_limit_True]#0",
-   "seconds": 0.01
+   "seconds": 0.0202
   },
   {
    "id": "tests/osaka/eip7883_modexp_gas_increase/test_modexp_thresholds.py::test_vectors_from_eip[fork_Osaka-state_test-256byte-all-params]#0",
-   "seconds": 0.0087
+   "seconds": 0.0124
+  },
+  {
+   "id": "tests/osaka/eip7825_transaction_gas_limit_cap/test_tx_gas_limit.py::test_tx_gas_limit_cap_access_list_with_diff_addr[fork_Osaka-state_test-exceed_tx_gas_limit_False-correct_intrinsic_cost_in_transaction_gas_limit_True]#0",
+   "seconds": 0.0121
   },
   {
    "id": "tests/ported_static/stQuadraticComplexityTest/test_call20_kbytes_contract50_1.py::test_call20_kbytes_contract50_1[fork_Osaka-state_test--g1]#0",
-   "seconds": 0.0055
+   "seconds": 0.009
   }
  ]
 }

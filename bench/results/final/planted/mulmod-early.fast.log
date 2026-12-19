@@ -1,0 +1,53 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1632 targets configured).
+[134 / 143] Checking the theorem of //u256:u256; 1s processwrapper-sandbox ... (2 actions, 1 running)
+[135 / 143] Checking the theorem of //u256:u256; 2s processwrapper-sandbox ... (3 actions running)
+[136 / 143] Checking the theorem of //u256:u256; 3s processwrapper-sandbox ... (2 actions running)
+ERROR: /home/ubuntu/work/plant-work/u256/BUILD.bazel:3:15: Checking the theorem of //u256:u256 failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //u256:u256) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name u256 --output bazel-out/k8-fastbuild/bin/u256/u256.theorem --threads 12 --logic-hashes ... (remaining 125 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `modular-impl-U256-mulmod` has goals that its tactic doesn't prove
+  --> u256/src/modular.rt:23:5
+   |
+23 |     pub fn mulmod(x: U256, y: U256, z: U256) -> U256
+   |     ^
+      this-call : ThisCall
+      args : { x : U256-Value; y : U256-Value; z : U256-Value; }
+      ranges : { x-w0 : args.x.w0 < (2 ^ 64); x-w1 : args.x.w1 < (2 ^ 64); x-w2 : args.x.w2 < (2 ^ 64); x-w3 : args.x.w3 < (2 ^ 64); y-w0 : args.y.w0 < (2 ^ 64); y-w1 : args.y.w1 < (2 ^ 64); y-w2 : args.y.w2 < (2 ^ 64); y-w3 : args.y.w3 < (2 ^ 64); z-w0 : args.z.w0 < (2 ^ 64); z-w1 : args.z.w1 < (2 ^ 64); z-w2 : args.z.w2 < (2 ^ 64); z-w3 : args.z.w3 < (2 ^ 64); }
+      is_zero : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.word self ≡ 0; when_false : result ≡ false → 0 < specs.word self; value : result ≡ eqb (specs.word self) 0⟧ where self = args.z, result = is_zero.result; }
+      if-is_zero : { is : is_zero.result ≡ true; }
+      ranges-ZERO : { value-w0 : impl-U256-ZERO-value.w0 < (2 ^ 64); value-w1 : impl-U256-ZERO-value.w1 < (2 ^ 64); value-w2 : impl-U256-ZERO-value.w2 < (2 ^ 64); value-w3 : impl-U256-ZERO-value.w3 < (2 ^ 64); }
+      -- no longer known: if-is_zero, ranges-ZERO
+      if-is_zero : { is : is_zero.result ≡ false; }
+      mul_wide-product : { result : wide-U512-Value; ensures : ⟦product : specs.word result.lo + specs.M * specs.word result.hi ≡ specs.word self * specs.word other⟧ where self = args.x, other = args.y, result = mul_wide-product.result; range-lo-w0 : mul_wide-product.result.lo.w0 < (2 ^ 64); range-lo-w1 : mul_wide-product.result.lo.w1 < (2 ^ 64); range-lo-w2 : mul_wide-product.result.lo.w2 < (2 ^ 64); range-lo-w3 : mul_wide-product.result.lo.w3 < (2 ^ 64); range-hi-w0 : mul_wide-product.result.hi.w0 < (2 ^ 64); range-hi-w1 : mul_wide-product.result.hi.w1 < (2 ^ 64); range-hi-w2 : mul_wide-product.result.hi.w2 < (2 ^ 64); range-hi-w3 : mul_wide-product.result.hi.w3 < (2 ^ 64); }
+      is_zero-2 : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.word self ≡ 0; when_false : result ≡ false → 0 < specs.word self; value : result ≡ eqb (specs.word self) 0⟧ where self = mul_wide-product.result.hi, result = is_zero-2.result; }
+      if-is_zero-2 : { is : is_zero-2.result ≡ true; }
+      rem : { result : U256-Value; ensures : ⟦value : 0 < specs.word d → specs.word result ≡ specs.word self % specs.word d; by_zero : specs.word d ≡ 0 → specs.word result ≡ 0; direct : specs.word result ≡ specs.mod_value (specs.word self) (specs.word d)⟧ where self = mul_wide-product.result.lo, d = args.z, result = rem.result; range-w0 : rem.result.w0 < (2 ^ 64); range-w1 : rem.result.w1 < (2 ^ 64); range-w2 : rem.result.w2 < (2 ^ 64); range-w3 : rem.result.w3 < (2 ^ 64); }
+      -- no longer known: if-is_zero-2, rem
+      if-is_zero-2 : { is : is_zero-2.result ≡ false; }
+      rem-2 : { result : U256-Value; ensures : ⟦value : 0 < specs.word d → specs.word result ≡ specs.word self % specs.word d; by_zero : specs.word d ≡ 0 → specs.word result ≡ 0; direct : specs.word result ≡ specs.mod_value (specs.word self) (specs.word d)⟧ where self = mul_wide-product.result.lo, d = args.z, result = rem-2.result; range-w0; range-w1; range-w2; range-w3; }
+    goal returns, line 35 : ⟦0 < specs.word z → specs.word result ≡ (specs.word x * specs.word y) % specs.word z⟧ where x = args.x, y = args.y, z = args.z, result = rem-2.result
+    goal returns-clause-direct, line 35 : ⟦specs.word result ≡ specs.mulmod_value (specs.word x) (specs.word y) (specs.word z)⟧ where x = args.x, y = args.y, z = args.z, result = rem-2.result
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.u256.crate.needs use modular-impl-U256-mulmod-returns-goal
+      pub modular-impl-U256-mulmod-returns {𝓁} : modular-impl-U256-mulmod-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      modular-impl-U256-mulmod-returns known = grind_qf
+
+found 1 error
+[138 / 143] Checking the theorem of //tx:tx; 4s processwrapper-sandbox
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 7.033s, Critical Path: 6.67s
+INFO: 11 processes: 128 action cache hit, 2 internal, 9 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

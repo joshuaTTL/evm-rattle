@@ -1,0 +1,56 @@
+Starting local Bazel server (9.3.1) and connecting to it...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (5 packages loaded, 6 targets configured)
+Analyzing: target //cli:evm-rattle (5 packages loaded, 6 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (182 packages loaded, 8478 targets configured).
+[1 / 1] no actions running
+[37 / 98] checking cached actions
+[64 / 98] [Prepa] Checking the theorem of //u256:u256.tests
+[77 / 98] [Prepa] Checking the theorem of //u256:u256
+[85 / 98] Checking the theorem of //u256:u256; 1s processwrapper-sandbox ... (2 actions, 1 running)
+[87 / 98] Checking the theorem of //u256:u256; 2s processwrapper-sandbox ... (3 actions, 2 running)
+[88 / 98] Checking the theorem of //u256:u256; 3s processwrapper-sandbox ... (4 actions running)
+ERROR: /home/ubuntu/work/plant-work/u256/BUILD.bazel:3:15: Checking the theorem of //u256:u256 failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //u256:u256) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name u256 --output bazel-out/k8-fastbuild/bin/u256/u256.theorem --threads 12 --logic-hashes ... (remaining 125 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `impl-U256-carrying_add` has goals that its tactic doesn't prove
+   --> u256/src/lib.rt:134:5
+    |
+134 |     pub fn carrying_add(self, other: U256, carry: bool) -> (U256, bool)
+    |     ^
+      this-call : ThisCall
+      args : { self : U256-Value; other : U256-Value; carry : Bool; }
+      ranges : { self-w0 : args.self.w0 < (2 ^ 64); self-w1 : args.self.w1 < (2 ^ 64); self-w2 : args.self.w2 < (2 ^ 64); self-w3 : args.self.w3 < (2 ^ 64); other-w0 : args.other.w0 < (2 ^ 64); other-w1 : args.other.w1 < (2 ^ 64); other-w2 : args.other.w2 < (2 ^ 64); other-w3 : args.other.w3 < (2 ^ 64); }
+      carrying_add-w0 : { result : TupleOf (cons ℕ (cons Bool nil)); ensures : { value : ⟦$at usize_bits λ bits. result.0 + cond result.1 (2 ^ bits) 0 ≡ self + other + cond carry 1 0⟧ where self = args.self.w0, other = args.other.w0, carry = args.carry, result = carrying_add-w0.result; }; range-field-0 : carrying_add-w0.result.0 < (2 ^ 64); }
+      carrying_add-w1 : { result : TupleOf (cons ℕ (cons Bool nil)); ensures : { value : ⟦$at usize_bits λ bits. result.0 + cond result.1 (2 ^ bits) 0 ≡ self + other + cond carry 1 0⟧ where self = args.self.w1, other = args.other.w1, carry = carrying_add-w0.result.1, result = carrying_add-w1.result; }; range-field-0 : carrying_add-w1.result.0 < (2 ^ 64); }
+      carrying_add-w2 : { result : TupleOf (cons ℕ (cons Bool nil)); ensures : { value : ⟦$at usize_bits λ bits. result.0 + cond result.1 (2 ^ bits) 0 ≡ self + other + cond carry 1 0⟧ where self = args.self.w2, other = args.other.w2, carry = carrying_add-w0.result.1, result = carrying_add-w2.result; }; range-field-0 : carrying_add-w2.result.0 < (2 ^ 64); }
+      carrying_add-w3 : { result : TupleOf (cons ℕ (cons Bool nil)); ensures : { value : ⟦$at usize_bits λ bits. result.0 + cond result.1 (2 ^ bits) 0 ≡ self + other + cond carry 1 0⟧ where self = args.self.w3, other = args.other.w3, carry = carrying_add-w2.result.1, result = carrying_add-w3.result; }; range-field-0 : carrying_add-w3.result.0 < (2 ^ 64); }
+    goal returns-clause-sum, line 141 : ⟦specs.word result.0 + cond result.1 specs.M 0 ≡ specs.word self + specs.word other + cond carry 1 0⟧ where self = args.self, other = args.other, carry = args.carry, result = ({ w0 = carrying_add-w0.result.0; w1 = carrying_add-w1.result.0; w2 = carrying_add-w2.result.0; w3 = carrying_add-w3.result.0; }, carrying_add-w3.result.1)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.u256.contracts.impl-U256-carrying_add-ensures-sum {𝓁} record {} known.this-call known.args.self known.args.other known.args.carry (record {w0 = known.carrying_add-w0.result.0; w1 = known.carrying_add-w1.result.0; w2 = known.carrying_add-w2.result.0; w3 = known.carrying_add-w3.result.0}, known.carrying_add-w3.result.1)`
+      -- at `std.Bool.cond known.carrying_add-w3.result.1 Rattle.u256.specs.Words.M 0` = `0`, `std.Bool.cond {A = Prim.Native.Nat.ℕ} known.args.carry 1 0` = `0`, `known.carrying_add-w1.result.0` = `1`
+      -- `known.args.self.w0` = `18446744073709551615`, `known.args.other.w0` = `1`, `known.carrying_add-w0.result.0` = `0`, `known.args.self.w1` = `0`, `known.args.self.w2` = `0`, `known.args.self.w3` = `0`, `known.args.other.w1` = `0`, `known.args.other.w2` = `0`, `known.args.other.w3` = `0`, and 13 more terms
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.u256.crate.needs use impl-U256-carrying_add-returns-clause-sum-goal
+      pub impl-U256-carrying_add-returns-clause-sum {𝓁} : impl-U256-carrying_add-returns-clause-sum-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-U256-carrying_add-returns-clause-sum known = grind_qf
+
+found 1 error
+[90 / 98] Checking the theorem of //reference:engine; 3s processwrapper-sandbox ... (3 actions running)
+[91 / 98] Checking the theorem of //reference:engine; 5s processwrapper-sandbox ... (2 actions running)
+[92 / 98] Checking the theorem of //reference:engine; 7s processwrapper-sandbox ... (2 actions, 1 running)
+[93 / 98] Checking the theorem of //reference:engine; 8s processwrapper-sandbox
+[94 / 98] [Prepa] Checking the typing of //reference:engine
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 30.424s, Critical Path: 26.32s
+INFO: 21 processes: 73 action cache hit, 2 internal, 19 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

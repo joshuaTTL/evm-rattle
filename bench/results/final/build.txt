@@ -1,9 +1,9 @@
-commit 2adff6f3b150aa6345f74fcaeba8409d4127e118
+commit e663f2ec8754d638e612b90a3d3fa41ee46fc05f
 clean tree /home/ubuntu/work/final-tree (git clone of the commit, new Bazel output base)
 bazel bazel 9.3.1
-reference: bazel build //cli:evm-rattle   exit 0  150 s
+reference: bazel build //cli:evm-rattle   exit 0  149 s
 reference: 302080 bytes  sha256 c9e56f26b62df0367d31955d3bf7f62a20c0140e1db21a093a15aff641ff92a9
 reference: lines starting with error in the build log: 0
-fast: bazel build //cli:evm-rattle --define=variant=fast  exit 0  147 s
-fast: 326864 bytes  sha256 01dcec827c5dc28d037adbddd2a41401ed586a996c8560259fbc18e24fb4c30c
+fast: bazel build //cli:evm-rattle --define=variant=fast  exit 0  145 s
+fast: 326864 bytes  sha256 6f56ad967b6db1232f9db5f57a20f9c3db1c9199378c5d2b5729a81e3de2d25e
 fast: lines starting with error in the build log: 0

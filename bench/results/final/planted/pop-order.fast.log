@@ -1,0 +1,37 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1632 targets configured).
+[132 / 143] [Prepa] Checking the theorem of //interp:engine
+[135 / 143] Checking the theorem of //interp:engine; 1s processwrapper-sandbox ... (3 actions running)
+[136 / 143] Checking the theorem of //interp:engine; 3s processwrapper-sandbox ... (2 actions running)
+[137 / 143] Checking the theorem of //interp:engine; 6s processwrapper-sandbox ... (2 actions, 1 running)
+[138 / 143] Checking the theorem of //interp:engine; 7s processwrapper-sandbox
+ERROR: /home/ubuntu/work/plant-work/interp/BUILD.bazel:143:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 181 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: computed as far as they go, the two types differ only where one has `known.in_ok-x.field-0.0.w0 + 18446744073709551616 * known.in_ok-x.field-0.0.w1 + 340282366920938463463374607431768211456 * known.in_ok-x.field-0.0.w2 + 6277101735386680763835789423207666416102355444464034512896 * known.in_ok-x.field-0.0.w3 + 115792089237316195423570985008687907853269984665640564039457584007913129639936 - (known.in_ok-x.fi…[164 bytes]…207666416102355444464034512896 * known.in_ok-x.field-0.1.w3)`
+  --> bazel-out/k8-fastbuild/bin/interp/proofs/Ops.antt:26:102
+   |
+26 |     of_word_is it.result ((word x + M - word y) % M) it.range-w0 it.range-w1 it.range-w2 it.range-w3 it.ensures.difference in
+   |                                                                                                      ^^^^^^^^^^^^^^^^^^^^^
+      (expected) and the other has `known.in_ok-x.field-0.1.w0 + 18446744073709551616 * known.in_ok-x.field-0.1.w1 + 3402823669209384634…[404 bytes]…207666416102355444464034512896 * known.in_ok-x.field-0.0.w3)`
+      (found)
+      `omega` may prove what is wanted; `omega h` also reads a term `h`
+      `◌%◌` (of `Prim.Native.Nat`) does not unfold here: a native operation computes only at literals. Rewrite by its laws: the modules below `Prim.Native.Nat` state the clauses of the operations (`use Prim.Native.Nat.compare`, then `compare.suc-suc`; likewise `div` and `mod`; `bit_and-bitwise`, `shift_right-div` and their kin stand in `Prim.Native.Nat` itself), and the library `native` proves
+        more (`native.Nat` and the modules beside it)
+      expected type `word known.sub.result ≡ (word known.in_ok-x.field-0.0 + M - word known.in_ok-x.field-0.1) % M`
+      but this has type `impl-U256-sub-ensures-difference {𝓁} record {} known.this-call known.in_ok-x.field-0.1 known.in_ok-x.field-0.0 known.sub.result`
+      (to paste this, add: from Rattle.u256.contracts use impl-U256-sub-ensures-difference)
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 17.956s, Critical Path: 17.65s
+INFO: 16 processes: 123 action cache hit, 2 internal, 14 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

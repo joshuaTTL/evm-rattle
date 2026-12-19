@@ -1,0 +1,1197 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 0 targets configured).
+[9 / 20] [Prepa] Checking the theorem of //interp:engine
+[15 / 20] Checking the theorem of //interp:engine; 1s processwrapper-sandbox
+[15 / 20] Checking the theorem of //interp:engine; 10s processwrapper-sandbox
+ERROR: /home/ubuntu/work/plant-work/interp/BUILD.bazel:143:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 181 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: computed as far as they go, the two types differ only where one has `0` (expected) and the other has `1` (found)
+    --> bazel-out/k8-fastbuild/bin/interp/proofs/FastRun.antt:1349:7
+     |
+1349 |       known.item_apart-value.ensures.value known.push-then-len-lt1024-10.ensures.value known.gas.is known.pc.is)
+     |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      expected type `known.item_apart-value.result ≡ get_or known.steps.frame.stack (known.len-len-in_128.result - 1 - 0) zero`
+      but this has type `local-item_apart-ensures-as-written {𝓁} record {} known.this-call record {now = known.steps.frame.stack} (known.len-len-in_128.result - 1 - 1) known.item_apart-value.result`
+      the `_` at 1347:78 was given its value when the text at 1349:7–1349:43 was checked
+      (to paste this, add: from Rattle.engine.crate.contracts use local-item_apart-ensures-as-written; from Rattle.engine.specs.Machine use zero)
+
+error: `local-run` has goals that its tactic doesn't prove
+   --> bazel-out/k8-fastbuild/bin/interp/src/local.rt:291:1
+    |
+291 | pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit>
+    | ^
+    given steps : local-run-steps → Type κ
+    given steps-measure : local-run-steps-measure → ℕ
+      -- local-run-steps is { this-call : ThisCall; args : { frame : MutValue frame-Frame-Value; env : RefValue Env-Value; message : RefValue Message-Value; }; frame : MutValue frame-Frame-Value; frame-initial : MutValue frame-Frame-Value; env : RefValue Env-Value; message : RefValue Message-Value; code : slice-RefSlice-Value ℕ; pc : ℕ; pc-initial : ℕ; gas : ℕ; gas-initial : ℕ; target : Target; }
+      -- local-run-steps-measure is { args : { frame : frame-Frame-Value; env : Env-Value; message : Message-Value; }; frame : frame-Frame-Value; env : Env-Value; message : Message-Value; code : List ℕ; pc : ℕ; gas : ℕ; }
+      this-call : ThisCall
+      args : { frame : MutValue frame-Frame-Value; env : RefValue Env-Value; message : RefValue Message-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { frame-pc : args.frame.old.pc < (address_space target); frame-stack-facts : vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) args.frame.old.stack; frame-memory-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.memory; frame-gas_left : args.frame.old.gas_left < (2 ^ 64); frame-output-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.output; frame-return_data-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.return_data; frame-jump_destinations-facts : vec-Vec-facts Bool alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) args.frame.old.jump_destinations; frame-target : args.frame.old.target < (address_space target); env-chain_id-w0 : args.env.now.chain_id.w0 < (2 ^ 64); env-chain_id-w1 : args.env.now.chain_id.w1 < (2 ^ 64); env-chain_id-w2 : args.env.now.chain_id.w2 < (2 ^ 64); env-chain_id-w3 : args.env.now.chain_id.w3 < (2 ^ 64); env-coinbase-w0 : args.env.now.coinbase.w0 < (2 ^ 64); env-coinbase-w1 : args.env.now.coinbase.w1 < (2 ^ 64); env-coinbase-w2 : args.env.now.coinbase.w2 < (2 ^ 64); env-coinbase-w3 : args.env.now.coinbase.w3 < (2 ^ 64); env-number : args.env.now.number < (2 ^ 64); env-timestamp-w0 : args.env.now.timestamp.w0 < (2 ^ 64); env-timestamp-w1 : args.env.now.timestamp.w1 < (2 ^ 64); env-timestamp-w2 : args.env.now.timestamp.w2 < (2 ^ 64); env-timestamp-w3 : args.env.now.timestamp.w3 < (2 ^ 64); env-block_gas_limit-w0 : args.env.now.block_gas_limit.w0 < (2 ^ 64); env-block_gas_limit-w1 : args.env.now.block_gas_limit.w1 < (2 ^ 64); env-block_gas_limit-w2 : args.env.now.block_gas_limit.w2 < (2 ^ 64); env-block_gas_limit-w3 : args.env.now.block_gas_limit.w3 < (2 ^ 64); env-base_fee-w0 : args.env.now.base_fee.w0 < (2 ^ 64); env-base_fee-w1 : args.env.now.base_fee.w1 < (2 ^ 64); env-base_fee-w2 : args.env.now.base_fee.w2 < (2 ^ 64); env-base_fee-w3 : args.env.now.base_fee.w3 < (2 ^ 64); env-prev_randao-w0 : args.env.now.prev_randao.w0 < (2 ^ 64); env-prev_randao-w1 : args.env.now.prev_randao.w1 < (2 ^ 64); env-prev_randao-w2 : args.env.now.prev_randao.w2 < (2 ^ 64); env-prev_randao-w3 : args.env.now.prev_randao.w3 < (2 ^ 64); env-excess_blob_gas-w0 : args.env.now.excess_blob_gas.w0 < (2 ^ 64); env-excess_blob_gas-w1 : args.env.now.excess_blob_gas.w1 < (2 ^ 64); env-excess_blob_gas-w2 : args.env.now.excess_blob_gas.w2 < (2 ^ 64); env-excess_blob_gas-w3 : args.env.now.excess_blob_gas.w3 < (2 ^ 64); env-blob_gas_price-w0 : args.env.now.blob_gas_price.w0 < (2 ^ 64); env-blob_gas_price-w1 : args.env.now.blob_gas_price.w1 < (2 ^ 64); env-blob_gas_price-w2 : args.env.now.blob_gas_price.w2 < (2 ^ 64); env-blob_gas_price-w3 : args.env.now.blob_gas_price.w3 < (2 ^ 64); env-block_hashes-facts : vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) args.env.now.block_hashes; env-origin-w0 : args.env.now.origin.w0 < (2 ^ 64); env-origin-w1 : args.env.now.origin.w1 < (2 ^ 64); env-origin-w2 : args.env.now.origin.w2 < (2 ^ 64); env-origin-w3 : args.env.now.origin.w3 < (2 ^ 64); env-gas_price-w0 : args.env.now.gas_price.w0 < (2 ^ 64); env-gas_price-w1 : args.env.now.gas_price.w1 < (2 ^ 64); env-gas_price-w2 : args.env.now.gas_price.w2 < (2 ^ 64); env-gas_price-w3 : args.env.now.gas_price.w3 < (2 ^ 64); env-blob_hashes-facts : vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) args.env.now.blob_hashes; env-authorizations-facts : vec-Vec-facts Authorization-Value alloc-Global-Value target (λ item. BothFacts (item.chain_id.w0 < (2 ^ 64)) (BothFacts (item.chain_id.w1 < (2 ^ 64)) (BothFacts (item.chain_id.w2 < (2 ^ 64)) (BothFacts (item.chain_id.w3 < (2 ^ 64)) (BothFacts (item.address.w0 < (2 ^ 64)) (BothFacts (item.address.w1 < (2 ^ 64)) (BothFacts (item.address.w2 < (2 ^ 64)) (BothFacts (item.address.w3 < (2 ^ 64)) (BothFacts (item.nonce.w0 < (2 ^ 64)) (BothFacts (item.nonce.w1 < (2 ^ 64)) (BothFacts (item.nonce.w2 < (2 ^ 64)) (BothFacts (item.nonce.w3 < (2 ^ 64)) (BothFacts (item.y_parity.w0 < (2 ^ 64)) (BothFacts (item.y_parity.w1 < (2 ^ 64)) (BothFacts (item.y_parity.w2 < (2 ^ 64)) (BothFacts (item.y_parity.w3 < (2 ^ 64)) (BothFacts (item.r.w0 < (2 ^ 64)) (BothFacts (item.r.w1 < (2 ^ 64)) (BothFacts (item.r.w2 < (2 ^ 64)) (BothFacts (item.r.w3 < (2 ^ 64)) (BothFacts (item.s.w0 < (2 ^ 64)) (BothFacts (item.s.w1 < (2 ^ 64)) (BothFacts (item.s.w2 < (2 ^ 64)) (item.s.w3 < (2 ^ 64))))))))))))))))))))))))) (λ item. NoFact) args.env.now.authorizations; message-caller-w0 : args.message.now.caller.w0 < (2 ^ 64); message-caller-w1 : args.message.now.caller.w1 < (2 ^ 64); message-caller-w2 : args.message.now.caller.w2 < (2 ^ 64); message-caller-w3 : args.message.now.caller.w3 < (2 ^ 64); message-current_target-w0 : args.message.now.current_target.w0 < (2 ^ 64); message-current_target-w1 : args.message.now.current_target.w1 < (2 ^ 64); message-current_target-w2 : args.message.now.current_target.w2 < (2 ^ 64); message-current_target-w3 : args.message.now.current_target.w3 < (2 ^ 64); message-gas : args.message.now.gas < (2 ^ 64); message-value-w0 : args.message.now.value.w0 < (2 ^ 64); message-value-w1 : args.message.now.value.w1 < (2 ^ 64); message-value-w2 : args.message.now.value.w2 < (2 ^ 64); message-value-w3 : args.message.now.value.w3 < (2 ^ 64); message-data-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.message.now.data; message-code_address-variants : { Some : (this-field-0 : U256-Value) → (args.message.now.code_address ≡ option-Option-make-Some U256-Value this-field-0) → BothFacts (this-field-0.w0 < (2 ^ 64)) (BothFacts (this-field-0.w1 < (2 ^ 64)) (BothFacts (this-field-0.w2 < (2 ^ 64)) (this-field-0.w3 < (2 ^ 64)))); }; message-code-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.message.now.code; message-depth : args.message.now.depth < (2 ^ 32); }
+      if-not-running : { is : args.frame.old.running ≡ false; }
+      plain : { result : result-Result-Value ops-Stop-Value frame-Exit-Value; ensures : ⟦meaning : (fuel : ℕ) (outcome : specs.Outcome) → specs.run fuel env.now message.now frame.old ≡ Some outcome → specs.Ends outcome result frame.new; whole : specs.Ends (specs.run_frame env.now message.now frame.old) result frame.new⟧ where frame = args.frame, env = args.env, message = args.message, result = plain.result; }
+      -- no longer known: if-not-running, plain
+      if-not-running : { is : args.frame.old.running ≡ true; }
+      deref-code : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = args.message.now.code; }, result = deref-code.result; }; range-length : (2 * (length deref-code.result.now)) < (address_space target); range-items : EachItem ℕ (λ item. item < (2 ^ 8)) deref-code.result.now; }
+      steps : { frame : frame-Frame-Value; pc : ℕ; gas : ℕ; invariant : local-run.steps { this-call = this-call; args = args; frame = { old = steps.frame; new = args.frame.new; }; env = args.env; message = args.message; code = deref-code.result; pc = steps.pc; gas = steps.gas; frame-initial = args.frame; pc-initial = args.frame.old.pc; gas-initial = args.frame.old.gas_left; target = target; }; }
+      ranges-steps : { frame-pc; frame-stack-facts; frame-memory-facts; frame-gas_left; frame-output-facts; frame-return_data-facts; frame-jump_destinations-facts; frame-target; pc : steps.pc < (address_space target); gas : steps.gas < (2 ^ 64); }
+      get : { result : option-Option-Value (RefValue ℕ); ensures : { value : ⟦specs.slice.Gets (I-SliceIndex.fits index self) (I-SliceIndex.picks index self) result⟧ where self = deref-code.result, index = steps.pc, result = get.result; }; range-variants : { Some : (this-field-0 : RefValue ℕ) → (get.result ≡ option-Option-make-Some (RefValue ℕ) this-field-0) → this-field-0.now < (2 ^ 8); }; }
+      in-Some : { field-0 : RefValue ℕ; is : get.result ≡ option-Option-make-Some (RefValue ℕ) in-Some.field-0; }
+      ranges-op : { op : in-Some.field-0.now < (2 ^ 8); }
+      prove : local-run-claim-0 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now
+      in_1 : { is : in-Some.field-0.now ≡ 1; }
+      len-len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len.result; }; range : len-len.result < (address_space target); }
+      if-gas-ge3 : { is : 3 ≤ steps.gas; }
+      if-len-ge2 : { is : 2 ≤ len-len.result; }
+      if-len : { is : len-len.result ≤ (1024 + 1); }
+      item-x : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len.result - 1, result = item-x.result; }; range-w0 : item-x.result.w0 < (2 ^ 64); range-w1 : item-x.result.w1 < (2 ^ 64); range-w2 : item-x.result.w2 < (2 ^ 64); range-w3 : item-x.result.w3 < (2 ^ 64); }
+      item-y : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len.result - 2, result = item-y.result; }; range-w0; range-w1; range-w2; range-w3; }
+      add-value : { result : U256-Value; ensures : ⟦sum : specs.word result ≡ (specs.word self + specs.word other) % specs.M⟧ where self = item-x.result, other = item-y.result, result = add-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len : local-run-claim-1 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len.result item-x.result item-y.result add-value.result
+      borrow-put_2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2.new; }, len = len-len.result, value = add-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_1, len-len, if-gas-ge3, if-len-ge2, if-len, item-x, item-y, add-value, prove-then-len, borrow-put_2, put_2, ranges-returned-frame-stack, gas, pc
+      in_2 : { is : in-Some.field-0.now ≡ 2; }
+      len-len-in_2 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_2.result; }; range : len-len-in_2.result < (address_space target); }
+      if-gas-ge5 : { is : 5 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge5 : { is : 2 ≤ len-len-in_2.result; }
+      if-len-then-len-ge2 : { is : len-len-in_2.result ≤ (1024 + 1); }
+      item-x-then-len : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_2.result - 1, result = item-x-then-len.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_2.result - 2, result = item-y-then-len.result; }; range-w0; range-w1; range-w2; range-w3; }
+      mul-value : { result : U256-Value; ensures : ⟦product : specs.word result ≡ (specs.word self * specs.word other) % specs.M⟧ where self = item-x-then-len.result, other = item-y-then-len.result, result = mul-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-2 : local-run-claim-2 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_2.result item-x-then-len.result item-y-then-len.result mul-value.result
+      borrow-put_2-then-len : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len.new; }, len = len-len-in_2.result, value = mul-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 5; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_2, len-len-in_2, if-gas-ge5, if-len-ge2-then-gas-ge5, if-len-then-len-ge2, item-x-then-len, item-y-then-len, mul-value, prove-then-len-2, borrow-put_2-then-len, put_2-then-len, ranges-returned-frame-stack, gas, pc
+      in_3 : { is : in-Some.field-0.now ≡ 3; }
+      len-len-in_3 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_3.result; }; range : len-len-in_3.result < (address_space target); }
+      if-gas-ge3-in_3 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3 : { is : 2 ≤ len-len-in_3.result; }
+      if-len-then-len-ge2-2 : { is : len-len-in_3.result ≤ (1024 + 1); }
+      item-x-then-len-2 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_3.result - 1, result = item-x-then-len-2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-2 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_3.result - 2, result = item-y-then-len-2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      sub-value : { result : U256-Value; ensures : ⟦difference : specs.word result ≡ (specs.word self + specs.M - specs.word other) % specs.M⟧ where self = item-x-then-len-2.result, other = item-y-then-len-2.result, result = sub-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-3 : local-run-claim-3 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_3.result item-x-then-len-2.result item-y-then-len-2.result sub-value.result
+      borrow-put_2-then-len-2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-2 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-2.new; }, len = len-len-in_3.result, value = sub-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_3, len-len-in_3, if-gas-ge3-in_3, if-len-ge2-then-gas-ge3, if-len-then-len-ge2-2, item-x-then-len-2, item-y-then-len-2, sub-value, prove-then-len-3, borrow-put_2-then-len-2, put_2-then-len-2, ranges-returned-frame-stack, gas, pc
+      in_4 : { is : in-Some.field-0.now ≡ 4; }
+      len-len-in_4 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_4.result; }; range : len-len-in_4.result < (address_space target); }
+      if-gas-ge5-in_4 : { is : 5 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge5-2 : { is : 2 ≤ len-len-in_4.result; }
+      if-len-then-len-ge2-3 : { is : len-len-in_4.result ≤ (1024 + 1); }
+      item-x-then-len-3 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_4.result - 1, result = item-x-then-len-3.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-3 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_4.result - 2, result = item-y-then-len-3.result; }; range-w0; range-w1; range-w2; range-w3; }
+      div-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ specs.word self / specs.word d; direct : specs.word result ≡ specs.div_value (specs.word self) (specs.word d)⟧ where self = item-x-then-len-3.result, d = item-y-then-len-3.result, result = div-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-4 : local-run-claim-4 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_4.result item-x-then-len-3.result item-y-then-len-3.result div-value.result
+      borrow-put_2-then-len-3 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-3 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-3.new; }, len = len-len-in_4.result, value = div-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 5; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_4, len-len-in_4, if-gas-ge5-in_4, if-len-ge2-then-gas-ge5-2, if-len-then-len-ge2-3, item-x-then-len-3, item-y-then-len-3, div-value, prove-then-len-4, borrow-put_2-then-len-3, put_2-then-len-3, ranges-returned-frame-stack, gas, pc
+      in_5 : { is : in-Some.field-0.now ≡ 5; }
+      len-len-in_5 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_5.result; }; range : len-len-in_5.result < (address_space target); }
+      if-gas-ge5-in_5 : { is : 5 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge5-3 : { is : 2 ≤ len-len-in_5.result; }
+      if-len-then-len-ge2-4 : { is : len-len-in_5.result ≤ (1024 + 1); }
+      item-x-then-len-4 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_5.result - 1, result = item-x-then-len-4.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-4 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_5.result - 2, result = item-y-then-len-4.result; }; range-w0; range-w1; range-w2; range-w3; }
+      sdiv-value : { result : U256-Value; ensures : ⟦by_zero : specs.word other ≡ 0 → specs.word result ≡ 0; both_positive : specs.word self < specs.HALF → specs.word other < specs.HALF → specs.word result ≡ specs.word self / specs.word other; negative_divisor : specs.word self < specs.HALF → specs.HALF ≤ specs.word other → specs.word result ≡ (specs.M - specs.word self / (specs.M - specs.word other)) % specs.M; negative_dividend : specs.HALF ≤ specs.word self → specs.word other < specs.HALF → specs.word result ≡ (specs.M - (specs.M - specs.word self) / specs.word other) % specs.M; both_negative : specs.HALF ≤ specs.word self → specs.HALF ≤ specs.word other → specs.word result ≡ (specs.M - specs.word self) / (specs.M - specs.word other); value : specs.word result ≡ specs.sdiv_value (specs.word self) (specs.word other)⟧ where self = item-x-then-len-4.result, other = item-y-then-len-4.result, result = sdiv-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-5 : local-run-claim-5 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_5.result item-x-then-len-4.result item-y-then-len-4.result sdiv-value.result
+      borrow-put_2-then-len-4 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-4 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-4.new; }, len = len-len-in_5.result, value = sdiv-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 5; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_5, len-len-in_5, if-gas-ge5-in_5, if-len-ge2-then-gas-ge5-3, if-len-then-len-ge2-4, item-x-then-len-4, item-y-then-len-4, sdiv-value, prove-then-len-5, borrow-put_2-then-len-4, put_2-then-len-4, ranges-returned-frame-stack, gas, pc
+      in_6 : { is : in-Some.field-0.now ≡ 6; }
+      len-len-in_6 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_6.result; }; range : len-len-in_6.result < (address_space target); }
+      if-gas-ge5-in_6 : { is : 5 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge5-4 : { is : 2 ≤ len-len-in_6.result; }
+      if-len-then-len-ge2-5 : { is : len-len-in_6.result ≤ (1024 + 1); }
+      item-x-then-len-5 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_6.result - 1, result = item-x-then-len-5.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-5 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_6.result - 2, result = item-y-then-len-5.result; }; range-w0; range-w1; range-w2; range-w3; }
+      rem-value : { result : U256-Value; ensures : ⟦value : 0 < specs.word d → specs.word result ≡ specs.word self % specs.word d; by_zero : specs.word d ≡ 0 → specs.word result ≡ 0; direct : specs.word result ≡ specs.mod_value (specs.word self) (specs.word d)⟧ where self = item-x-then-len-5.result, d = item-y-then-len-5.result, result = rem-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-6 : local-run-claim-6 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_6.result item-x-then-len-5.result item-y-then-len-5.result rem-value.result
+      borrow-put_2-then-len-5 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-5 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-5.new; }, len = len-len-in_6.result, value = rem-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 5; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_6, len-len-in_6, if-gas-ge5-in_6, if-len-ge2-then-gas-ge5-4, if-len-then-len-ge2-5, item-x-then-len-5, item-y-then-len-5, rem-value, prove-then-len-6, borrow-put_2-then-len-5, put_2-then-len-5, ranges-returned-frame-stack, gas, pc
+      in_7 : { is : in-Some.field-0.now ≡ 7; }
+      len-len-in_7 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_7.result; }; range : len-len-in_7.result < (address_space target); }
+      if-gas-ge5-in_7 : { is : 5 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge5-5 : { is : 2 ≤ len-len-in_7.result; }
+      if-len-then-len-ge2-6 : { is : len-len-in_7.result ≤ (1024 + 1); }
+      item-x-then-len-6 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_7.result - 1, result = item-x-then-len-6.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-6 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_7.result - 2, result = item-y-then-len-6.result; }; range-w0; range-w1; range-w2; range-w3; }
+      smod-value : { result : U256-Value; ensures : ⟦by_zero : specs.word other ≡ 0 → specs.word result ≡ 0; both_positive : specs.word self < specs.HALF → 0 < specs.word other → specs.word other < specs.HALF → specs.word result ≡ specs.word self % specs.word other; negative_divisor : specs.word self < specs.HALF → specs.HALF ≤ specs.word other → specs.word result ≡ specs.word self % (specs.M - specs.word other); negative_dividend : specs.HALF ≤ specs.word self → 0 < specs.word other → specs.word other < specs.HALF → specs.word result ≡ (specs.M - (specs.M - specs.word self) % specs.word other) % specs.M; both_negative : specs.HALF ≤ specs.word self → specs.HALF ≤ specs.word other → specs.word result ≡ (specs.M - (specs.M - specs.word self) % (specs.M - specs.word other)) % specs.M; value : specs.word result ≡ specs.smod_value (specs.word self) (specs.word other)⟧ where self = item-x-then-len-6.result, other = item-y-then-len-6.result, result = smod-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-7 : local-run-claim-7 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_7.result item-x-then-len-6.result item-y-then-len-6.result smod-value.result
+      borrow-put_2-then-len-6 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-6 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-6.new; }, len = len-len-in_7.result, value = smod-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 5; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_7, len-len-in_7, if-gas-ge5-in_7, if-len-ge2-then-gas-ge5-5, if-len-then-len-ge2-6, item-x-then-len-6, item-y-then-len-6, smod-value, prove-then-len-7, borrow-put_2-then-len-6, put_2-then-len-6, ranges-returned-frame-stack, gas, pc
+      in_8 : { is : in-Some.field-0.now ≡ 8; }
+      len-len-in_8 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_8.result; }; range : len-len-in_8.result < (address_space target); }
+      if-gas-ge8 : { is : 8 ≤ steps.gas; }
+      if-len-ge3 : { is : 3 ≤ len-len-in_8.result; }
+      if-len-then-len-ge3 : { is : len-len-in_8.result ≤ (1024 + 2); }
+      item-x-then-len-7 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_8.result - 1, result = item-x-then-len-7.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-7 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_8.result - 2, result = item-y-then-len-7.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-n : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_8.result - 3, result = item-n.result; }; range-w0; range-w1; range-w2; range-w3; }
+      addmod-value : { result : U256-Value; ensures : ⟦value : 0 < specs.word z → specs.word result ≡ (specs.word x + specs.word y) % specs.word z; by_zero : specs.word z ≡ 0 → specs.word result ≡ 0; direct : specs.word result ≡ specs.addmod_value (specs.word x) (specs.word y) (specs.word z)⟧ where x = item-x-then-len-7.result, y = item-y-then-len-7.result, z = item-n.result, result = addmod-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-8 : local-run-claim-8 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_8.result item-x-then-len-7.result item-y-then-len-7.result item-n.result addmod-value.result
+      borrow-put_3 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_3 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 2) (set stack.old (len - 3) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_3.new; }, len = len-len-in_8.result, value = addmod-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 8; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_8, len-len-in_8, if-gas-ge8, if-len-ge3, if-len-then-len-ge3, item-x-then-len-7, item-y-then-len-7, item-n, addmod-value, prove-then-len-8, borrow-put_3, put_3, ranges-returned-frame-stack, gas, pc
+      in_9 : { is : in-Some.field-0.now ≡ 9; }
+      len-len-in_9 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_9.result; }; range : len-len-in_9.result < (address_space target); }
+      if-gas-ge8-in_9 : { is : 8 ≤ steps.gas; }
+      if-len-ge3-then-gas-ge8 : { is : 3 ≤ len-len-in_9.result; }
+      if-len-then-len-ge3-2 : { is : len-len-in_9.result ≤ (1024 + 2); }
+      item-x-then-len-8 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_9.result - 1, result = item-x-then-len-8.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-8 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_9.result - 2, result = item-y-then-len-8.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-n-then-len : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_9.result - 3, result = item-n-then-len.result; }; range-w0; range-w1; range-w2; range-w3; }
+      mulmod-value : { result : U256-Value; ensures : ⟦value : 0 < specs.word z → specs.word result ≡ (specs.word x * specs.word y) % specs.word z; by_zero : specs.word z ≡ 0 → specs.word result ≡ 0; direct : specs.word result ≡ specs.mulmod_value (specs.word x) (specs.word y) (specs.word z)⟧ where x = item-x-then-len-8.result, y = item-y-then-len-8.result, z = item-n-then-len.result, result = mulmod-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-9 : local-run-claim-9 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_9.result item-x-then-len-8.result item-y-then-len-8.result item-n-then-len.result mulmod-value.result
+      borrow-put_3-then-len : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_3-then-len : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 2) (set stack.old (len - 3) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_3-then-len.new; }, len = len-len-in_9.result, value = mulmod-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 8; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_9, len-len-in_9, if-gas-ge8-in_9, if-len-ge3-then-gas-ge8, if-len-then-len-ge3-2, item-x-then-len-8, item-y-then-len-8, item-n-then-len, mulmod-value, prove-then-len-9, borrow-put_3-then-len, put_3-then-len, ranges-returned-frame-stack, gas, pc
+      in_11 : { is : in-Some.field-0.now ≡ 11; }
+      len-len-in_11 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_11.result; }; range : len-len-in_11.result < (address_space target); }
+      if-gas-ge5-in_11 : { is : 5 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge5-6 : { is : 2 ≤ len-len-in_11.result; }
+      if-len-then-len-ge2-7 : { is : len-len-in_11.result ≤ (1024 + 1); }
+      item-x-then-len-9 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_11.result - 1, result = item-x-then-len-9.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-9 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_11.result - 2, result = item-y-then-len-9.result; }; range-w0; range-w1; range-w2; range-w3; }
+      signextend-value : { result : U256-Value; ensures : ⟦whole : 31 ≤ specs.word byte_num → specs.word result ≡ specs.word value; positive : specs.word byte_num < 31 → specs.word value % 2 ^ (8 * (specs.word byte_num + 1)) < 2 ^ (8 * (specs.word byte_num + 1) - 1) → specs.word result ≡ specs.word value % 2 ^ (8 * (specs.word byte_num + 1)); negative : specs.word byte_num < 31 → 2 ^ (8 * (specs.word byte_num + 1) - 1) ≤ specs.word value % 2 ^ (8 * (specs.word byte_num + 1)) → specs.word result ≡ specs.word value % 2 ^ (8 * (specs.word byte_num + 1)) + specs.M - 2 ^ (8 * (specs.word byte_num + 1)); direct : specs.word result ≡ specs.signextend_value (specs.word byte_num) (specs.word value)⟧ where byte_num = item-x-then-len-9.result, value = item-y-then-len-9.result, result = signextend-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-10 : local-run-claim-10 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_11.result item-x-then-len-9.result item-y-then-len-9.result signextend-value.result
+      borrow-put_2-then-len-7 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-7 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-7.new; }, len = len-len-in_11.result, value = signextend-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 5; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_11, len-len-in_11, if-gas-ge5-in_11, if-len-ge2-then-gas-ge5-6, if-len-then-len-ge2-7, item-x-then-len-9, item-y-then-len-9, signextend-value, prove-then-len-10, borrow-put_2-then-len-7, put_2-then-len-7, ranges-returned-frame-stack, gas, pc
+      in_16 : { is : in-Some.field-0.now ≡ 16; }
+      len-len-in_16 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_16.result; }; range : len-len-in_16.result < (address_space target); }
+      if-gas-ge3-in_16 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-2 : { is : 2 ≤ len-len-in_16.result; }
+      if-len-then-len-ge2-8 : { is : len-len-in_16.result ≤ (1024 + 1); }
+      item-x-then-len-10 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_16.result - 1, result = item-x-then-len-10.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-10 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_16.result - 2, result = item-y-then-len-10.result; }; range-w0; range-w1; range-w2; range-w3; }
+      lt : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.word self < specs.word other; when_false : result ≡ false → specs.word other ≤ specs.word self; value : result ≡ ltb (specs.word self) (specs.word other)⟧ where self = item-x-then-len-10.result, other = item-y-then-len-10.result, result = lt.result; }
+      from_bool-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ cond b 1 0⟧ where b = lt.result, result = from_bool-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-11 : local-run-claim-11 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_16.result item-x-then-len-10.result item-y-then-len-10.result from_bool-value.result
+      borrow-put_2-then-len-8 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-8 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-8.new; }, len = len-len-in_16.result, value = from_bool-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_16, len-len-in_16, if-gas-ge3-in_16, if-len-ge2-then-gas-ge3-2, if-len-then-len-ge2-8, item-x-then-len-10, item-y-then-len-10, lt, from_bool-value, prove-then-len-11, borrow-put_2-then-len-8, put_2-then-len-8, ranges-returned-frame-stack, gas, pc
+      in_17 : { is : in-Some.field-0.now ≡ 17; }
+      len-len-in_17 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_17.result; }; range : len-len-in_17.result < (address_space target); }
+      if-gas-ge3-in_17 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-3 : { is : 2 ≤ len-len-in_17.result; }
+      if-len-then-len-ge2-9 : { is : len-len-in_17.result ≤ (1024 + 1); }
+      item-x-then-len-11 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_17.result - 1, result = item-x-then-len-11.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-11 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_17.result - 2, result = item-y-then-len-11.result; }; range-w0; range-w1; range-w2; range-w3; }
+      gt : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.word other < specs.word self; when_false : result ≡ false → specs.word self ≤ specs.word other; value : result ≡ ltb (specs.word other) (specs.word self)⟧ where self = item-x-then-len-11.result, other = item-y-then-len-11.result, result = gt.result; }
+      from_bool-value-then-len : { result : U256-Value; ensures : ⟦value : specs.word result ≡ cond b 1 0⟧ where b = gt.result, result = from_bool-value-then-len.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-12 : local-run-claim-12 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_17.result item-x-then-len-11.result item-y-then-len-11.result from_bool-value-then-len.result
+      borrow-put_2-then-len-9 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-9 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-9.new; }, len = len-len-in_17.result, value = from_bool-value-then-len.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_17, len-len-in_17, if-gas-ge3-in_17, if-len-ge2-then-gas-ge3-3, if-len-then-len-ge2-9, item-x-then-len-11, item-y-then-len-11, gt, from_bool-value-then-len, prove-then-len-12, borrow-put_2-then-len-9, put_2-then-len-9, ranges-returned-frame-stack, gas, pc
+      in_18 : { is : in-Some.field-0.now ≡ 18; }
+      len-len-in_18 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_18.result; }; range : len-len-in_18.result < (address_space target); }
+      if-gas-ge3-in_18 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-4 : { is : 2 ≤ len-len-in_18.result; }
+      if-len-then-len-ge2-10 : { is : len-len-in_18.result ≤ (1024 + 1); }
+      item-x-then-len-12 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_18.result - 1, result = item-x-then-len-12.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-12 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_18.result - 2, result = item-y-then-len-12.result; }; range-w0; range-w1; range-w2; range-w3; }
+      slt : { result : Bool; ensures : ⟦when_true : result ≡ true → (specs.word self + specs.HALF) % specs.M < (specs.word other + specs.HALF) % specs.M; when_false : result ≡ false → (specs.word other + specs.HALF) % specs.M ≤ (specs.word self + specs.HALF) % specs.M; value : result ≡ ltb (specs.raised (specs.word self)) (specs.raised (specs.word other))⟧ where self = item-x-then-len-12.result, other = item-y-then-len-12.result, result = slt.result; }
+      from_bool-value-then-len-2 : { result : U256-Value; ensures : ⟦value : specs.word result ≡ cond b 1 0⟧ where b = slt.result, result = from_bool-value-then-len-2.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-13 : local-run-claim-13 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_18.result item-x-then-len-12.result item-y-then-len-12.result from_bool-value-then-len-2.result
+      borrow-put_2-then-len-10 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-10 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-10.new; }, len = len-len-in_18.result, value = from_bool-value-then-len-2.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_18, len-len-in_18, if-gas-ge3-in_18, if-len-ge2-then-gas-ge3-4, if-len-then-len-ge2-10, item-x-then-len-12, item-y-then-len-12, slt, from_bool-value-then-len-2, prove-then-len-13, borrow-put_2-then-len-10, put_2-then-len-10, ranges-returned-frame-stack, gas, pc
+      in_19 : { is : in-Some.field-0.now ≡ 19; }
+      len-len-in_19 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_19.result; }; range : len-len-in_19.result < (address_space target); }
+      if-gas-ge3-in_19 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-5 : { is : 2 ≤ len-len-in_19.result; }
+      if-len-then-len-ge2-11 : { is : len-len-in_19.result ≤ (1024 + 1); }
+      item-x-then-len-13 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_19.result - 1, result = item-x-then-len-13.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-13 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_19.result - 2, result = item-y-then-len-13.result; }; range-w0; range-w1; range-w2; range-w3; }
+      sgt : { result : Bool; ensures : ⟦when_true : result ≡ true → (specs.word other + specs.HALF) % specs.M < (specs.word self + specs.HALF) % specs.M; when_false : result ≡ false → (specs.word self + specs.HALF) % specs.M ≤ (specs.word other + specs.HALF) % specs.M; value : result ≡ ltb (specs.raised (specs.word other)) (specs.raised (specs.word self))⟧ where self = item-x-then-len-13.result, other = item-y-then-len-13.result, result = sgt.result; }
+      from_bool-value-then-len-3 : { result : U256-Value; ensures : ⟦value : specs.word result ≡ cond b 1 0⟧ where b = sgt.result, result = from_bool-value-then-len-3.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-14 : local-run-claim-14 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_19.result item-x-then-len-13.result item-y-then-len-13.result from_bool-value-then-len-3.result
+      borrow-put_2-then-len-11 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-11 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-11.new; }, len = len-len-in_19.result, value = from_bool-value-then-len-3.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_19, len-len-in_19, if-gas-ge3-in_19, if-len-ge2-then-gas-ge3-5, if-len-then-len-ge2-11, item-x-then-len-13, item-y-then-len-13, sgt, from_bool-value-then-len-3, prove-then-len-14, borrow-put_2-then-len-11, put_2-then-len-11, ranges-returned-frame-stack, gas, pc
+      in_20 : { is : in-Some.field-0.now ≡ 20; }
+      len-len-in_20 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_20.result; }; range : len-len-in_20.result < (address_space target); }
+      if-gas-ge3-in_20 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-6 : { is : 2 ≤ len-len-in_20.result; }
+      if-len-then-len-ge2-12 : { is : len-len-in_20.result ≤ (1024 + 1); }
+      item-x-then-len-14 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_20.result - 1, result = item-x-then-len-14.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-14 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_20.result - 2, result = item-y-then-len-14.result; }; range-w0; range-w1; range-w2; range-w3; }
+      eq : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.word self ≡ specs.word other; when_false : result ≡ false → ¬ (specs.word self ≡ specs.word other); value : result ≡ eqb (specs.word self) (specs.word other)⟧ where self = item-x-then-len-14.result, other = item-y-then-len-14.result, result = eq.result; }
+      from_bool-value-then-len-4 : { result : U256-Value; ensures : ⟦value : specs.word result ≡ cond b 1 0⟧ where b = eq.result, result = from_bool-value-then-len-4.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-15 : local-run-claim-15 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_20.result item-x-then-len-14.result item-y-then-len-14.result from_bool-value-then-len-4.result
+      borrow-put_2-then-len-12 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-12 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-12.new; }, len = len-len-in_20.result, value = from_bool-value-then-len-4.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_20, len-len-in_20, if-gas-ge3-in_20, if-len-ge2-then-gas-ge3-6, if-len-then-len-ge2-12, item-x-then-len-14, item-y-then-len-14, eq, from_bool-value-then-len-4, prove-then-len-15, borrow-put_2-then-len-12, put_2-then-len-12, ranges-returned-frame-stack, gas, pc
+      in_21 : { is : in-Some.field-0.now ≡ 21; }
+      len-len-in_21 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_21.result; }; range : len-len-in_21.result < (address_space target); }
+      if-gas-ge3-in_21 : { is : 3 ≤ steps.gas; }
+      if-len-ge1 : { is : 1 ≤ len-len-in_21.result; }
+      if-len-le1024 : { is : len-len-in_21.result ≤ 1024; }
+      item-x-then-len-le1024 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_21.result - 1, result = item-x-then-len-le1024.result; }; range-w0; range-w1; range-w2; range-w3; }
+      is_zero : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.word self ≡ 0; when_false : result ≡ false → 0 < specs.word self; value : result ≡ eqb (specs.word self) 0⟧ where self = item-x-then-len-le1024.result, result = is_zero.result; }
+      from_bool-value-then-len-le1024 : { result : U256-Value; ensures : ⟦value : specs.word result ≡ cond b 1 0⟧ where b = is_zero.result, result = from_bool-value-then-len-le1024.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-le1024 : local-run-claim-16 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_21.result item-x-then-len-le1024.result from_bool-value-then-len-le1024.result
+      borrow-put_1 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_1 : { result : ⊤; ensures : { value : ⟦stack.new ≡ set stack.old (len - 1) value⟧ where stack = { old = steps.frame.stack; new = borrow-put_1.new; }, len = len-len-in_21.result, value = from_bool-value-then-len-le1024.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_21, len-len-in_21, if-gas-ge3-in_21, if-len-ge1, if-len-le1024, item-x-then-len-le1024, is_zero, from_bool-value-then-len-le1024, prove-then-len-le1024, borrow-put_1, put_1, ranges-returned-frame-stack, gas, pc
+      in_22 : { is : in-Some.field-0.now ≡ 22; }
+      len-len-in_22 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_22.result; }; range : len-len-in_22.result < (address_space target); }
+      if-gas-ge3-in_22 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-7 : { is : 2 ≤ len-len-in_22.result; }
+      if-len-then-len-ge2-13 : { is : len-len-in_22.result ≤ (1024 + 1); }
+      item-x-then-len-15 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_22.result - 1, result = item-x-then-len-15.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-15 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_22.result - 2, result = item-y-then-len-15.result; }; range-w0; range-w1; range-w2; range-w3; }
+      and-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ bit_and (specs.word self) (specs.word other)⟧ where self = item-x-then-len-15.result, other = item-y-then-len-15.result, result = and-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-16 : local-run-claim-17 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_22.result item-x-then-len-15.result item-y-then-len-15.result and-value.result
+      borrow-put_2-then-len-13 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-13 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-13.new; }, len = len-len-in_22.result, value = and-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_22, len-len-in_22, if-gas-ge3-in_22, if-len-ge2-then-gas-ge3-7, if-len-then-len-ge2-13, item-x-then-len-15, item-y-then-len-15, and-value, prove-then-len-16, borrow-put_2-then-len-13, put_2-then-len-13, ranges-returned-frame-stack, gas, pc
+      in_23 : { is : in-Some.field-0.now ≡ 23; }
+      len-len-in_23 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_23.result; }; range : len-len-in_23.result < (address_space target); }
+      if-gas-ge3-in_23 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-8 : { is : 2 ≤ len-len-in_23.result; }
+      if-len-then-len-ge2-14 : { is : len-len-in_23.result ≤ (1024 + 1); }
+      item-x-then-len-16 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_23.result - 1, result = item-x-then-len-16.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-16 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_23.result - 2, result = item-y-then-len-16.result; }; range-w0; range-w1; range-w2; range-w3; }
+      or-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ bit_or (specs.word self) (specs.word other)⟧ where self = item-x-then-len-16.result, other = item-y-then-len-16.result, result = or-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-17 : local-run-claim-18 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_23.result item-x-then-len-16.result item-y-then-len-16.result or-value.result
+      borrow-put_2-then-len-14 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-14 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-14.new; }, len = len-len-in_23.result, value = or-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_23, len-len-in_23, if-gas-ge3-in_23, if-len-ge2-then-gas-ge3-8, if-len-then-len-ge2-14, item-x-then-len-16, item-y-then-len-16, or-value, prove-then-len-17, borrow-put_2-then-len-14, put_2-then-len-14, ranges-returned-frame-stack, gas, pc
+      in_24 : { is : in-Some.field-0.now ≡ 24; }
+      len-len-in_24 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_24.result; }; range : len-len-in_24.result < (address_space target); }
+      if-gas-ge3-in_24 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-9 : { is : 2 ≤ len-len-in_24.result; }
+      if-len-then-len-ge2-15 : { is : len-len-in_24.result ≤ (1024 + 1); }
+      item-x-then-len-17 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_24.result - 1, result = item-x-then-len-17.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-17 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_24.result - 2, result = item-y-then-len-17.result; }; range-w0; range-w1; range-w2; range-w3; }
+      xor-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ bit_xor (specs.word self) (specs.word other)⟧ where self = item-x-then-len-17.result, other = item-y-then-len-17.result, result = xor-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-18 : local-run-claim-19 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_24.result item-x-then-len-17.result item-y-then-len-17.result xor-value.result
+      borrow-put_2-then-len-15 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-15 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-15.new; }, len = len-len-in_24.result, value = xor-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_24, len-len-in_24, if-gas-ge3-in_24, if-len-ge2-then-gas-ge3-9, if-len-then-len-ge2-15, item-x-then-len-17, item-y-then-len-17, xor-value, prove-then-len-18, borrow-put_2-then-len-15, put_2-then-len-15, ranges-returned-frame-stack, gas, pc
+      in_25 : { is : in-Some.field-0.now ≡ 25; }
+      len-len-in_25 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_25.result; }; range : len-len-in_25.result < (address_space target); }
+      if-gas-ge3-in_25 : { is : 3 ≤ steps.gas; }
+      if-len-ge1-then-gas-ge3 : { is : 1 ≤ len-len-in_25.result; }
+      if-len-le1024-then-len-ge1 : { is : len-len-in_25.result ≤ 1024; }
+      item-x-then-len-le1024-2 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_25.result - 1, result = item-x-then-len-le1024-2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      not-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ specs.M - 1 - specs.word self⟧ where self = item-x-then-len-le1024-2.result, result = not-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-le1024-2 : local-run-claim-20 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_25.result item-x-then-len-le1024-2.result not-value.result
+      borrow-put_1-then-len-le1024 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_1-then-len-le1024 : { result : ⊤; ensures : { value : ⟦stack.new ≡ set stack.old (len - 1) value⟧ where stack = { old = steps.frame.stack; new = borrow-put_1-then-len-le1024.new; }, len = len-len-in_25.result, value = not-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_25, len-len-in_25, if-gas-ge3-in_25, if-len-ge1-then-gas-ge3, if-len-le1024-then-len-ge1, item-x-then-len-le1024-2, not-value, prove-then-len-le1024-2, borrow-put_1-then-len-le1024, put_1-then-len-le1024, ranges-returned-frame-stack, gas, pc
+      in_26 : { is : in-Some.field-0.now ≡ 26; }
+      len-len-in_26 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_26.result; }; range : len-len-in_26.result < (address_space target); }
+      if-gas-ge3-in_26 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-10 : { is : 2 ≤ len-len-in_26.result; }
+      if-len-then-len-ge2-16 : { is : len-len-in_26.result ≤ (1024 + 1); }
+      item-x-then-len-18 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_26.result - 1, result = item-x-then-len-18.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-18 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_26.result - 2, result = item-y-then-len-18.result; }; range-w0; range-w1; range-w2; range-w3; }
+      byte-value : { result : U256-Value; ensures : ⟦inside : specs.word index < 32 → specs.word result ≡ (specs.word word / 2 ^ (8 * (31 - specs.word index))) % 256; outside : 32 ≤ specs.word index → specs.word result ≡ 0; value : specs.word result ≡ specs.byte_value (specs.word index) (specs.word word)⟧ where index = item-x-then-len-18.result, word = item-y-then-len-18.result, result = byte-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-19 : local-run-claim-21 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_26.result item-x-then-len-18.result item-y-then-len-18.result byte-value.result
+      borrow-put_2-then-len-16 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-16 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-16.new; }, len = len-len-in_26.result, value = byte-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_26, len-len-in_26, if-gas-ge3-in_26, if-len-ge2-then-gas-ge3-10, if-len-then-len-ge2-16, item-x-then-len-18, item-y-then-len-18, byte-value, prove-then-len-19, borrow-put_2-then-len-16, put_2-then-len-16, ranges-returned-frame-stack, gas, pc
+      in_27 : { is : in-Some.field-0.now ≡ 27; }
+      len-len-in_27 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_27.result; }; range : len-len-in_27.result < (address_space target); }
+      if-gas-ge3-in_27 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-11 : { is : 2 ≤ len-len-in_27.result; }
+      if-len-then-len-ge2-17 : { is : len-len-in_27.result ≤ (1024 + 1); }
+      item-x-then-len-19 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_27.result - 1, result = item-x-then-len-19.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-19 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_27.result - 2, result = item-y-then-len-19.result; }; range-w0; range-w1; range-w2; range-w3; }
+      shl-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ (specs.word value * 2 ^ specs.word shift) % specs.M⟧ where shift = item-x-then-len-19.result, value = item-y-then-len-19.result, result = shl-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-20 : local-run-claim-22 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_27.result item-x-then-len-19.result item-y-then-len-19.result shl-value.result
+      borrow-put_2-then-len-17 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-17 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-17.new; }, len = len-len-in_27.result, value = shl-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_27, len-len-in_27, if-gas-ge3-in_27, if-len-ge2-then-gas-ge3-11, if-len-then-len-ge2-17, item-x-then-len-19, item-y-then-len-19, shl-value, prove-then-len-20, borrow-put_2-then-len-17, put_2-then-len-17, ranges-returned-frame-stack, gas, pc
+      in_28 : { is : in-Some.field-0.now ≡ 28; }
+      len-len-in_28 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_28.result; }; range : len-len-in_28.result < (address_space target); }
+      if-gas-ge3-in_28 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-12 : { is : 2 ≤ len-len-in_28.result; }
+      if-len-then-len-ge2-18 : { is : len-len-in_28.result ≤ (1024 + 1); }
+      item-x-then-len-20 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_28.result - 1, result = item-x-then-len-20.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-20 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_28.result - 2, result = item-y-then-len-20.result; }; range-w0; range-w1; range-w2; range-w3; }
+      shr-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ specs.word value / 2 ^ specs.word shift⟧ where shift = item-x-then-len-20.result, value = item-y-then-len-20.result, result = shr-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-21 : local-run-claim-23 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_28.result item-x-then-len-20.result item-y-then-len-20.result shr-value.result
+      borrow-put_2-then-len-18 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-18 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-18.new; }, len = len-len-in_28.result, value = shr-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_28, len-len-in_28, if-gas-ge3-in_28, if-len-ge2-then-gas-ge3-12, if-len-then-len-ge2-18, item-x-then-len-20, item-y-then-len-20, shr-value, prove-then-len-21, borrow-put_2-then-len-18, put_2-then-len-18, ranges-returned-frame-stack, gas, pc
+      in_29 : { is : in-Some.field-0.now ≡ 29; }
+      len-len-in_29 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_29.result; }; range : len-len-in_29.result < (address_space target); }
+      if-gas-ge3-in_29 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-13 : { is : 2 ≤ len-len-in_29.result; }
+      if-len-then-len-ge2-19 : { is : len-len-in_29.result ≤ (1024 + 1); }
+      item-x-then-len-21 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_29.result - 1, result = item-x-then-len-21.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-21 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_29.result - 2, result = item-y-then-len-21.result; }; range-w0; range-w1; range-w2; range-w3; }
+      sar-value : { result : U256-Value; ensures : ⟦positive : specs.word value < specs.HALF → specs.word result ≡ specs.word value / 2 ^ specs.word shift; negative : specs.HALF ≤ specs.word value → specs.word result ≡ specs.M - 1 - (specs.M - 1 - specs.word value) / 2 ^ specs.word shift; value : specs.word result ≡ specs.sar_value (specs.word shift) (specs.word value)⟧ where shift = item-x-then-len-21.result, value = item-y-then-len-21.result, result = sar-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-22 : local-run-claim-24 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_29.result item-x-then-len-21.result item-y-then-len-21.result sar-value.result
+      borrow-put_2-then-len-19 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len-19 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len-19.new; }, len = len-len-in_29.result, value = sar-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_29, len-len-in_29, if-gas-ge3-in_29, if-len-ge2-then-gas-ge3-13, if-len-then-len-ge2-19, item-x-then-len-21, item-y-then-len-21, sar-value, prove-then-len-22, borrow-put_2-then-len-19, put_2-then-len-19, ranges-returned-frame-stack, gas, pc
+      in_30 : { is : in-Some.field-0.now ≡ 30; }
+      len-len-in_30 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_30.result; }; range : len-len-in_30.result < (address_space target); }
+      if-gas-ge5-in_30 : { is : 5 ≤ steps.gas; }
+      if-len-ge1-then-gas-ge5 : { is : 1 ≤ len-len-in_30.result; }
+      if-len-le1024-then-len-ge1-2 : { is : len-len-in_30.result ≤ 1024; }
+      item-x-then-len-le1024-3 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_30.result - 1, result = item-x-then-len-le1024-3.result; }; range-w0; range-w1; range-w2; range-w3; }
+      clz-value : { result : U256-Value; ensures : ⟦at_most : specs.word result ≤ 256; above : specs.word self < 2 ^ (256 - specs.word result); reached : specs.word result < 256 → 2 ^ (255 - specs.word result) ≤ specs.word self; value : specs.word result ≡ specs.clz_value (specs.word self)⟧ where self = item-x-then-len-le1024-3.result, result = clz-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-le1024-3 : local-run-claim-25 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_30.result item-x-then-len-le1024-3.result clz-value.result
+      borrow-put_1-then-len-le1024-2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_1-then-len-le1024-2 : { result : ⊤; ensures : { value : ⟦stack.new ≡ set stack.old (len - 1) value⟧ where stack = { old = steps.frame.stack; new = borrow-put_1-then-len-le1024-2.new; }, len = len-len-in_30.result, value = clz-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 5; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_30, len-len-in_30, if-gas-ge5-in_30, if-len-ge1-then-gas-ge5, if-len-le1024-then-len-ge1-2, item-x-then-len-le1024-3, clz-value, prove-then-len-le1024-3, borrow-put_1-then-len-le1024-2, put_1-then-len-le1024-2, ranges-returned-frame-stack, gas, pc
+      in_48 : { is : in-Some.field-0.now ≡ 48; }
+      len-len-in_48 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_48.result; }; range : len-len-in_48.result < (address_space target); }
+      if-gas-ge2 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024 : { is : len-len-in_48.result < 1024; }
+      prove-then-len-lt1024 : local-run-claim-26 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_48.result args.message.now.current_target
+      borrow-push : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push.new; }, value = args.message.now.current_target; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_48, len-len-in_48, if-gas-ge2, if-len-lt1024, prove-then-len-lt1024, borrow-push, push, ranges-returned-frame-stack, gas, pc
+      in_51 : { is : in-Some.field-0.now ≡ 51; }
+      len-len-in_51 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_51.result; }; range : len-len-in_51.result < (address_space target); }
+      if-gas-ge2-in_51 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2 : { is : len-len-in_51.result < 1024; }
+      prove-then-len-lt1024-2 : local-run-claim-27 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_51.result args.message.now.caller
+      borrow-push-then-len-lt1024 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024.new; }, value = args.message.now.caller; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_51, len-len-in_51, if-gas-ge2-in_51, if-len-lt1024-then-gas-ge2, prove-then-len-lt1024-2, borrow-push-then-len-lt1024, push-then-len-lt1024, ranges-returned-frame-stack, gas, pc
+      in_52 : { is : in-Some.field-0.now ≡ 52; }
+      len-len-in_52 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_52.result; }; range : len-len-in_52.result < (address_space target); }
+      if-gas-ge2-in_52 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2-2 : { is : len-len-in_52.result < 1024; }
+      prove-then-len-lt1024-3 : local-run-claim-28 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_52.result args.message.now.value
+      borrow-push-then-len-lt1024-2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024-2 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024-2.new; }, value = args.message.now.value; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_52, len-len-in_52, if-gas-ge2-in_52, if-len-lt1024-then-gas-ge2-2, prove-then-len-lt1024-3, borrow-push-then-len-lt1024-2, push-then-len-lt1024-2, ranges-returned-frame-stack, gas, pc
+      in_53 : { is : in-Some.field-0.now ≡ 53; }
+      len-len-in_53 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_53.result; }; range : len-len-in_53.result < (address_space target); }
+      if-gas-ge3-in_53 : { is : 3 ≤ steps.gas; }
+      if-len-ge1-then-gas-ge3-2 : { is : 1 ≤ len-len-in_53.result; }
+      if-len-le1024-then-len-ge1-3 : { is : len-len-in_53.result ≤ 1024; }
+      item-x-then-len-le1024-4 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_53.result - 1, result = item-x-then-len-le1024-4.result; }; range-w0; range-w1; range-w2; range-w3; }
+      position-start : { result : ℕ; ensures : { value : ⟦result ≡ specs.position x⟧ where x = item-x-then-len-le1024-4.result, result = position-start.result; }; range : position-start.result < (address_space target); }
+      deref : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = args.message.now.data; }, result = deref.result; }; range-length; range-items; }
+      word_at : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (start + 32 ≤ length bytes.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take 32 (drop start bytes.now))))⟧ where bytes = deref.result, start = position-start.result, result = word_at.result; range-variants; }
+      in-Some-word_at : { field-0 : U256-Value; is : word_at.result ≡ option-Option-make-Some U256-Value in-Some-word_at.field-0; }
+      ranges-value : { value-w0 : in-Some-word_at.field-0.w0 < (2 ^ 64); value-w1 : in-Some-word_at.field-0.w1 < (2 ^ 64); value-w2 : in-Some-word_at.field-0.w2 < (2 ^ 64); value-w3 : in-Some-word_at.field-0.w3 < (2 ^ 64); }
+      borrow-put_1-in-Some : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_1-in-Some : { result : ⊤; ensures : { value : ⟦stack.new ≡ set stack.old (len - 1) value⟧ where stack = { old = steps.frame.stack; new = borrow-put_1-in-Some.new; }, len = len-len-in_53.result, value = in-Some-word_at.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_53, len-len-in_53, if-gas-ge3-in_53, if-len-ge1-then-gas-ge3-2, if-len-le1024-then-len-ge1-3, item-x-then-len-le1024-4, position-start, deref, word_at, in-Some-word_at, ranges-value, borrow-put_1-in-Some, put_1-in-Some, ranges-returned-frame-stack, gas, pc
+      in_54 : { is : in-Some.field-0.now ≡ 54; }
+      len-len-in_54 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_54.result; }; range : len-len-in_54.result < (address_space target); }
+      if-gas-ge2-in_54 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2-3 : { is : len-len-in_54.result < 1024; }
+      len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = args.message.now.data; }, result = len.result; }; range : len.result < (address_space target); }
+      length-value : { result : U256-Value; ensures : { value : ⟦result ≡ u256specs.of_word len⟧ where len = len.result, result = length-value.result; }; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-lt1024-4 : local-run-claim-29 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_54.result length-value.result
+      borrow-push-then-len-lt1024-3 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024-3 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024-3.new; }, value = length-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_54, len-len-in_54, if-gas-ge2-in_54, if-len-lt1024-then-gas-ge2-3, len, length-value, prove-then-len-lt1024-4, borrow-push-then-len-lt1024-3, push-then-len-lt1024-3, ranges-returned-frame-stack, gas, pc
+      in_56 : { is : in-Some.field-0.now ≡ 56; }
+      len-len-in_56 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_56.result; }; range : len-len-in_56.result < (address_space target); }
+      if-gas-ge2-in_56 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2-4 : { is : len-len-in_56.result < 1024; }
+      len-then-len-lt1024 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = deref-code.result, result = len-then-len-lt1024.result; }; range : len-then-len-lt1024.result < (address_space target); }
+      length-value-then-len-lt1024 : { result : U256-Value; ensures : { value : ⟦result ≡ u256specs.of_word len⟧ where len = len-then-len-lt1024.result, result = length-value-then-len-lt1024.result; }; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-lt1024-5 : local-run-claim-30 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_56.result length-value-then-len-lt1024.result
+      borrow-push-then-len-lt1024-4 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024-4 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024-4.new; }, value = length-value-then-len-lt1024.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_56, len-len-in_56, if-gas-ge2-in_56, if-len-lt1024-then-gas-ge2-4, len-then-len-lt1024, length-value-then-len-lt1024, prove-then-len-lt1024-5, borrow-push-then-len-lt1024-4, push-then-len-lt1024-4, ranges-returned-frame-stack, gas, pc
+      in_61 : { is : in-Some.field-0.now ≡ 61; }
+      len-len-in_61 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_61.result; }; range : len-len-in_61.result < (address_space target); }
+      if-gas-ge2-in_61 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2-5 : { is : len-len-in_61.result < 1024; }
+      len-then-len-lt1024-2 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.return_data; }, result = len-then-len-lt1024-2.result; }; range : len-then-len-lt1024-2.result < (address_space target); }
+      length-value-then-len-lt1024-2 : { result : U256-Value; ensures : { value : ⟦result ≡ u256specs.of_word len⟧ where len = len-then-len-lt1024-2.result, result = length-value-then-len-lt1024-2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-lt1024-6 : local-run-claim-31 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_61.result length-value-then-len-lt1024-2.result
+      borrow-push-then-len-lt1024-5 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024-5 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024-5.new; }, value = length-value-then-len-lt1024-2.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_61, len-len-in_61, if-gas-ge2-in_61, if-len-lt1024-then-gas-ge2-5, len-then-len-lt1024-2, length-value-then-len-lt1024-2, prove-then-len-lt1024-6, borrow-push-then-len-lt1024-5, push-then-len-lt1024-5, ranges-returned-frame-stack, gas, pc
+      in_80 : { is : in-Some.field-0.now ≡ 80; }
+      len-len-in_80 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_80.result; }; range : len-len-in_80.result < (address_space target); }
+      if-gas-ge2-in_80 : { is : 2 ≤ steps.gas; }
+      if-len-ge1-then-gas-ge2 : { is : 1 ≤ len-len-in_80.result; }
+      borrow-pop : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      pop : { result : option-Option-Value U256-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = steps.frame.stack; new = borrow-pop.new; }, result = pop.result; range-variants; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_80, len-len-in_80, if-gas-ge2-in_80, if-len-ge1-then-gas-ge2, borrow-pop, pop, ranges-returned-frame-stack, gas, pc
+      in_81 : { is : in-Some.field-0.now ≡ 81; }
+      len-len-in_81 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_81.result; }; range : len-len-in_81.result < (address_space target); }
+      if-gas-ge3-in_81 : { is : 3 ≤ steps.gas; }
+      if-len-ge1-then-gas-ge3-3 : { is : 1 ≤ len-len-in_81.result; }
+      if-len-le1024-then-len-ge1-4 : { is : len-len-in_81.result ≤ 1024; }
+      item-x-then-len-le1024-5 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_81.result - 1, result = item-x-then-len-le1024-5.result; }; range-w0; range-w1; range-w2; range-w3; }
+      small : { result : option-Option-Value ℕ; ensures : { value : ⟦result ≡ specs.small x⟧ where x = item-x-then-len-le1024-5.result, result = small.result; }; range-variants; }
+      in-Some-small : { field-0 : ℕ; is : small.result ≡ option-Option-make-Some ℕ in-Some-small.field-0; }
+      ranges-start : { start : in-Some-small.field-0 < (address_space target); }
+      len-size : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.memory; }, result = len-size.result; }; range : len-size.result < (address_space target); }
+      size_with : { result : ℕ; ensures : { value : ⟦start + size + 31 < 2 ^ 64 → result ≡ specs.size_with current start size⟧ where current = len-size.result, start = in-Some-small.field-0, size = 32, result = size_with.result; }; range : size_with.result < (address_space target); }
+      if-size_with-size : { is : size_with.result ≡ len-size.result; }
+      deref-then-size_with-size : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = steps.frame.memory; }, result = deref-then-size_with-size.result; }; range-length; range-items; }
+      word_at-then-size_with-size : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (start + 32 ≤ length bytes.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take 32 (drop start bytes.now))))⟧ where bytes = deref-then-size_with-size.result, start = in-Some-small.field-0, result = word_at-then-size_with-size.result; range-variants; }
+      in-Some-word_at-2 : { field-0 : U256-Value; is : word_at-then-size_with-size.result ≡ option-Option-make-Some U256-Value in-Some-word_at-2.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-put_1-in-Some-2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_1-in-Some-2 : { result : ⊤; ensures : { value : ⟦stack.new ≡ set stack.old (len - 1) value⟧ where stack = { old = steps.frame.stack; new = borrow-put_1-in-Some-2.new; }, len = len-len-in_81.result, value = in-Some-word_at-2.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_81, len-len-in_81, if-gas-ge3-in_81, if-len-ge1-then-gas-ge3-3, if-len-le1024-then-len-ge1-4, item-x-then-len-le1024-5, small, in-Some-small, ranges-start, len-size, size_with, if-size_with-size, deref-then-size_with-size, word_at-then-size_with-size, in-Some-word_at-2, ranges-value, borrow-put_1-in-Some-2, put_1-in-Some-2, ranges-returned-frame-stack, gas, pc
+      in_82 : { is : in-Some.field-0.now ≡ 82; }
+      len-len-in_82 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_82.result; }; range : len-len-in_82.result < (address_space target); }
+      if-gas-ge3-in_82 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-14 : { is : 2 ≤ len-len-in_82.result; }
+      item-x-then-len-ge2 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_82.result - 1, result = item-x-then-len-ge2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      small-then-len-ge2 : { result : option-Option-Value ℕ; ensures : { value : ⟦result ≡ specs.small x⟧ where x = item-x-then-len-ge2.result, result = small-then-len-ge2.result; }; range-variants; }
+      in-Some-small-2 : { field-0 : ℕ; is : small-then-len-ge2.result ≡ option-Option-make-Some ℕ in-Some-small-2.field-0; }
+      ranges-start : { start : in-Some-small-2.field-0 < (address_space target); }
+      len-size-in-Some : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.memory; }, result = len-size-in-Some.result; }; range : len-size-in-Some.result < (address_space target); }
+      size_with-in-Some : { result : ℕ; ensures : { value : ⟦start + size + 31 < 2 ^ 64 → result ≡ specs.size_with current start size⟧ where current = len-size-in-Some.result, start = in-Some-small-2.field-0, size = 32, result = size_with-in-Some.result; }; range : size_with-in-Some.result < (address_space target); }
+      if-size_with-size-in-Some : { is : size_with-in-Some.result ≡ len-size-in-Some.result; }
+      deref-then-size_with-size-2 : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = steps.frame.memory; }, result = deref-then-size_with-size-2.result; }; range-length; range-items; }
+      holds_word : { result : Bool; ensures : { value : ⟦result ≡ true → start + 32 ≤ length bytes.now⟧ where bytes = deref-then-size_with-size-2.result, start = in-Some-small-2.field-0, result = holds_word.result; }; }
+      if-holds_word : { is : holds_word.result ≡ true; }
+      item-value : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_82.result - 2, result = item-value.result; }; range-w0; range-w1; range-w2; range-w3; }
+      borrow-write_word : { new : vec-Vec-Value ℕ alloc-Global-Value; }
+      write_word : { result : ⊤; ensures : { value : ⟦memory.new ≡ specs.overwritten memory.old start (u256specs.big_endian 32 (u256specs.word value))⟧ where memory = { old = steps.frame.memory; new = borrow-write_word.new; }, start = in-Some-small-2.field-0, value = item-value.result; }; }
+      ranges-returned-frame-memory : { frame-memory-facts; }
+      borrow-pop-then-holds_word : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      pop-then-holds_word : { result : option-Option-Value U256-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = steps.frame.stack; new = borrow-pop-then-holds_word.new; }, result = pop-then-holds_word.result; range-variants; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      borrow-pop-then-holds_word-2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      pop-then-holds_word-2 : { result : option-Option-Value U256-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = borrow-pop-then-holds_word.new; new = borrow-pop-then-holds_word-2.new; }, result = pop-then-holds_word-2.result; range-variants; }
+      ranges-returned-frame-stack-2 : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: if-size_with-size-in-Some, deref-then-size_with-size-2, holds_word, if-holds_word, item-value, borrow-write_word, write_word, ranges-returned-frame-memory, borrow-pop-then-holds_word, pop-then-holds_word, ranges-returned-frame-stack, borrow-pop-then-holds_word-2, pop-then-holds_word-2, ranges-returned-frame-stack-2, gas, pc
+      not-then-size_with-size : { branch :
+      | inl way
+        if-size_with-size-in-Some : { is : ¬ (size_with-in-Some.result ≡ len-size-in-Some.result); }
+      | inr way
+        if-size_with-size-in-Some : { is : size_with-in-Some.result ≡ len-size-in-Some.result; }
+        deref-then-size_with-size-2 : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = steps.frame.memory; }, result = deref-then-size_with-size-2.result; }; range-length; range-items; }
+        holds_word : { result : Bool; ensures : { value : ⟦result ≡ true → start + 32 ≤ length bytes.now⟧ where bytes = deref-then-size_with-size-2.result, start = in-Some-small-2.field-0, result = holds_word.result; }; }
+        if-holds_word : { is : holds_word.result ≡ false; }
+      }
+      size_with-grown : { result : ℕ; ensures : { value : ⟦start + size + 31 < 2 ^ 64 → result ≡ specs.size_with current start size⟧ where current = len-size-in-Some.result, start = in-Some-small-2.field-0, size = 32, result = size_with-grown.result; }; range : size_with-grown.result < (address_space target); }
+      if-size-le68719476736 : { is : len-size-in-Some.result ≤ 68719476736; }
+      if-grown-ge32 : { is : 32 ≤ size_with-grown.result; }
+      if-start-grown : { is : in-Some-small-2.field-0 ≤ (size_with-grown.result - 32); }
+      extension_cost-cost : { result : ℕ; ensures : ⟦cost : size + 31 < 2 ^ 37 → length self.now.memory + 31 < 2 ^ 37 → result ≡ specs.extension_cost self.now size; none : size ≡ length self.now.memory → result ≡ 0⟧ where self = { now = steps.frame; }, size = size_with-grown.result, result = extension_cost-cost.result; range : extension_cost-cost.result < (2 ^ 64); }
+      if-gas-cost : { is : extension_cost-cost.result ≤ (steps.gas - 3); }
+      item-value-then-gas-cost : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_82.result - 2, result = item-value-then-gas-cost.result; }; range-w0; range-w1; range-w2; range-w3; }
+      borrow-extend : { new : frame-Frame-Value; }
+      extend : { result : ⊤; ensures : ⟦step : self.new ≡ specs.extended self.old size⟧ where self = { old = steps.frame; new = borrow-extend.new; }, size = size_with-grown.result; }
+      ranges-returned-frame : { frame-pc; frame-stack-facts; frame-memory-facts; frame-gas_left; frame-output-facts; frame-return_data-facts; frame-jump_destinations-facts; frame-target; }
+      borrow-write_word-then-gas-cost : { new : vec-Vec-Value ℕ alloc-Global-Value; }
+      write_word-then-gas-cost : { result : ⊤; ensures : { value : ⟦memory.new ≡ specs.overwritten memory.old start (u256specs.big_endian 32 (u256specs.word value))⟧ where memory = { old = borrow-extend.new.memory; new = borrow-write_word-then-gas-cost.new; }, start = in-Some-small-2.field-0, value = item-value-then-gas-cost.result; }; }
+      ranges-returned-frame-memory : { frame-memory-facts; }
+      borrow-pop-then-gas-cost : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      pop-then-gas-cost : { result : option-Option-Value U256-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = borrow-extend.new.stack; new = borrow-pop-then-gas-cost.new; }, result = pop-then-gas-cost.result; range-variants; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      borrow-pop-then-gas-cost-2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      pop-then-gas-cost-2 : { result : option-Option-Value U256-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = borrow-pop-then-gas-cost.new; new = borrow-pop-then-gas-cost-2.new; }, result = pop-then-gas-cost-2.result; range-variants; }
+      ranges-returned-frame-stack-2 : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ (steps.gas - 3) - extension_cost-cost.result; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_82, len-len-in_82, if-gas-ge3-in_82, if-len-ge2-then-gas-ge3-14, item-x-then-len-ge2, small-then-len-ge2, in-Some-small-2, ranges-start, len-size-in-Some, size_with-in-Some, not-then-size_with-size, size_with-grown, if-size-le68719476736, if-grown-ge32, if-start-grown, extension_cost-cost, if-gas-cost, item-value-then-gas-cost, borrow-extend, extend, ranges-returned-frame, borrow-write_word-then-gas-cost, write_word-then-gas-cost, ranges-returned-frame-memory, borrow-pop-then-gas-cost, pop-then-gas-cost, ranges-returned-frame-stack, borrow-pop-then-gas-cost-2, pop-then-gas-cost-2, ranges-returned-frame-stack-2, gas, pc
+      in_83 : { is : in-Some.field-0.now ≡ 83; }
+      len-len-in_83 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_83.result; }; range : len-len-in_83.result < (address_space target); }
+      if-gas-ge3-in_83 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3-15 : { is : 2 ≤ len-len-in_83.result; }
+      item-x-then-len-ge2-2 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_83.result - 1, result = item-x-then-len-ge2-2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      small-then-len-ge2-2 : { result : option-Option-Value ℕ; ensures : { value : ⟦result ≡ specs.small x⟧ where x = item-x-then-len-ge2-2.result, result = small-then-len-ge2-2.result; }; range-variants; }
+      in-Some-small-3 : { field-0 : ℕ; is : small-then-len-ge2-2.result ≡ option-Option-make-Some ℕ in-Some-small-3.field-0; }
+      ranges-start : { start : in-Some-small-3.field-0 < (address_space target); }
+      len-size-in-Some-2 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.memory; }, result = len-size-in-Some-2.result; }; range : len-size-in-Some-2.result < (address_space target); }
+      size_with-in-Some-2 : { result : ℕ; ensures : { value : ⟦start + size + 31 < 2 ^ 64 → result ≡ specs.size_with current start size⟧ where current = len-size-in-Some-2.result, start = in-Some-small-3.field-0, size = 1, result = size_with-in-Some-2.result; }; range : size_with-in-Some-2.result < (address_space target); }
+      if-size_with-size-in-Some-2 : { is : size_with-in-Some-2.result ≡ len-size-in-Some-2.result; }
+      if-start-size : { is : in-Some-small-3.field-0 < len-size-in-Some-2.result; }
+      item-value-then-start-size : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_83.result - 2, result = item-value-then-start-size.result; }; range-w0; range-w1; range-w2; range-w3; }
+      borrow-write_byte : { new : vec-Vec-Value ℕ alloc-Global-Value; }
+      write_byte : { result : ⊤; ensures : { value : ⟦memory.new ≡ set memory.old start byte⟧ where memory = { old = steps.frame.memory; new = borrow-write_byte.new; }, start = in-Some-small-3.field-0, byte = item-value-then-start-size.result.w0 % 256; }; }
+      ranges-returned-frame-memory : { frame-memory-facts; }
+      borrow-pop-then-start-size : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      pop-then-start-size : { result : option-Option-Value U256-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = steps.frame.stack; new = borrow-pop-then-start-size.new; }, result = pop-then-start-size.result; range-variants; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      borrow-pop-then-start-size-2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      pop-then-start-size-2 : { result : option-Option-Value U256-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = borrow-pop-then-start-size.new; new = borrow-pop-then-start-size-2.new; }, result = pop-then-start-size-2.result; range-variants; }
+      ranges-returned-frame-stack-2 : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_83, len-len-in_83, if-gas-ge3-in_83, if-len-ge2-then-gas-ge3-15, item-x-then-len-ge2-2, small-then-len-ge2-2, in-Some-small-3, ranges-start, len-size-in-Some-2, size_with-in-Some-2, if-size_with-size-in-Some-2, if-start-size, item-value-then-start-size, borrow-write_byte, write_byte, ranges-returned-frame-memory, borrow-pop-then-start-size, pop-then-start-size, ranges-returned-frame-stack, borrow-pop-then-start-size-2, pop-then-start-size-2, ranges-returned-frame-stack-2, gas, pc
+      in_86 : { is : in-Some.field-0.now ≡ 86; }
+      len-len-in_86 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_86.result; }; range : len-len-in_86.result < (address_space target); }
+      if-gas-ge8-in_86 : { is : 8 ≤ steps.gas; }
+      if-len-ge1-then-gas-ge8 : { is : 1 ≤ len-len-in_86.result; }
+      item-to : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_86.result - 1, result = item-to.result; }; range-w0; range-w1; range-w2; range-w3; }
+      position-target : { result : ℕ; ensures : { value : ⟦result ≡ specs.position x⟧ where x = item-to.result, result = position-target.result; }; range : position-target.result < (address_space target); }
+      is_jump_destination : { result : Bool; ensures : { value : ⟦result ≡ specs.is_destination self.now target⟧ where self = { now = steps.frame; }, target = position-target.result, result = is_jump_destination.result; }; }
+      if-is_jump_destination : { is : is_jump_destination.result ≡ true; }
+      borrow-pop-then-is_jump_destination : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      pop-then-is_jump_destination : { result : option-Option-Value U256-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = steps.frame.stack; new = borrow-pop-then-is_jump_destination.new; }, result = pop-then-is_jump_destination.result; range-variants; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 8; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_86, len-len-in_86, if-gas-ge8-in_86, if-len-ge1-then-gas-ge8, item-to, position-target, is_jump_destination, if-is_jump_destination, borrow-pop-then-is_jump_destination, pop-then-is_jump_destination, ranges-returned-frame-stack, gas
+      in_87 : { is : in-Some.field-0.now ≡ 87; }
+      len-len-in_87 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_87.result; }; range : len-len-in_87.result < (address_space target); }
+      if-gas-ge10 : { is : 10 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge10 : { is : 2 ≤ len-len-in_87.result; }
+      item-to-then-len-ge2 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_87.result - 1, result = item-to-then-len-ge2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-test : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_87.result - 2, result = item-test.result; }; range-w0; range-w1; range-w2; range-w3; }
+      is_zero-then-len-ge2 : { result : Bool; ensures : ⟦when_true : result ≡ true → specs.word self ≡ 0; when_false : result ≡ false → 0 < specs.word self; value : result ≡ eqb (specs.word self) 0⟧ where self = item-test.result, result = is_zero-then-len-ge2.result; }
+      if-is_zero : { is : is_zero-then-len-ge2.result ≡ true; }
+      borrow-truncate : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      truncate : { result : ⊤; ensures : ⟦keeps : self.new ≡ take len self.old; drops : specs.vec.AllFrom len self.old T-Drop.dropped⟧ where self = { old = steps.frame.stack; new = borrow-truncate.new; }, len = len-len-in_87.result - 2; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 10; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: if-is_zero, borrow-truncate, truncate, ranges-returned-frame-stack, gas, pc
+      if-is_zero : { is : is_zero-then-len-ge2.result ≡ false; }
+      position-target-then-len-ge2 : { result : ℕ; ensures : { value : ⟦result ≡ specs.position x⟧ where x = item-to-then-len-ge2.result, result = position-target-then-len-ge2.result; }; range : position-target-then-len-ge2.result < (address_space target); }
+      is_jump_destination-then-len-ge2 : { result : Bool; ensures : { value : ⟦result ≡ specs.is_destination self.now target⟧ where self = { now = steps.frame; }, target = position-target-then-len-ge2.result, result = is_jump_destination-then-len-ge2.result; }; }
+      if-is_jump_destination-then-len-ge2 : { is : is_jump_destination-then-len-ge2.result ≡ true; }
+      borrow-truncate-then-is_jump_destination : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      truncate-then-is_jump_destination : { result : ⊤; ensures : ⟦keeps : self.new ≡ take len self.old; drops : specs.vec.AllFrom len self.old T-Drop.dropped⟧ where self = { old = steps.frame.stack; new = borrow-truncate-then-is_jump_destination.new; }, len = len-len-in_87.result - 2; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 10; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_87, len-len-in_87, if-gas-ge10, if-len-ge2-then-gas-ge10, item-to-then-len-ge2, item-test, is_zero-then-len-ge2, if-is_zero, position-target-then-len-ge2, is_jump_destination-then-len-ge2, if-is_jump_destination-then-len-ge2, borrow-truncate-then-is_jump_destination, truncate-then-is_jump_destination, ranges-returned-frame-stack, gas
+      in_88 : { is : in-Some.field-0.now ≡ 88; }
+      len-len-in_88 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_88.result; }; range : len-len-in_88.result < (address_space target); }
+      if-gas-ge2-in_88 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2-6 : { is : len-len-in_88.result < 1024; }
+      length-value-then-len-lt1024-3 : { result : U256-Value; ensures : { value : ⟦result ≡ u256specs.of_word len⟧ where len = steps.pc, result = length-value-then-len-lt1024-3.result; }; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-lt1024-7 : local-run-claim-32 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_88.result length-value-then-len-lt1024-3.result
+      borrow-push-then-len-lt1024-6 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024-6 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024-6.new; }, value = length-value-then-len-lt1024-3.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_88, len-len-in_88, if-gas-ge2-in_88, if-len-lt1024-then-gas-ge2-6, length-value-then-len-lt1024-3, prove-then-len-lt1024-7, borrow-push-then-len-lt1024-6, push-then-len-lt1024-6, ranges-returned-frame-stack, gas, pc
+      in_89 : { is : in-Some.field-0.now ≡ 89; }
+      len-len-in_89 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_89.result; }; range : len-len-in_89.result < (address_space target); }
+      if-gas-ge2-in_89 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2-7 : { is : len-len-in_89.result < 1024; }
+      len-then-len-lt1024-3 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.memory; }, result = len-then-len-lt1024-3.result; }; range : len-then-len-lt1024-3.result < (address_space target); }
+      length-value-then-len-lt1024-4 : { result : U256-Value; ensures : { value : ⟦result ≡ u256specs.of_word len⟧ where len = len-then-len-lt1024-3.result, result = length-value-then-len-lt1024-4.result; }; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-lt1024-8 : local-run-claim-33 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_89.result length-value-then-len-lt1024-4.result
+      borrow-push-then-len-lt1024-7 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024-7 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024-7.new; }, value = length-value-then-len-lt1024-4.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_89, len-len-in_89, if-gas-ge2-in_89, if-len-lt1024-then-gas-ge2-7, len-then-len-lt1024-3, length-value-then-len-lt1024-4, prove-then-len-lt1024-8, borrow-push-then-len-lt1024-7, push-then-len-lt1024-7, ranges-returned-frame-stack, gas, pc
+      in_90 : { is : in-Some.field-0.now ≡ 90; }
+      len-len-in_90 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_90.result; }; range : len-len-in_90.result < (address_space target); }
+      if-gas-ge2-in_90 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2-8 : { is : len-len-in_90.result < 1024; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      from_u64-value : { result : U256-Value; ensures : ⟦value : specs.word result ≡ x⟧ where x = gas.result, result = from_u64-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-lt1024-9 : local-run-claim-34 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc gas.result in-Some.field-0.now len-len-in_90.result from_u64-value.result
+      borrow-push-then-len-lt1024-8 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024-8 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024-8.new; }, value = from_u64-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_90, len-len-in_90, if-gas-ge2-in_90, if-len-lt1024-then-gas-ge2-8, gas, from_u64-value, prove-then-len-lt1024-9, borrow-push-then-len-lt1024-8, push-then-len-lt1024-8, ranges-returned-frame-stack, pc
+      in_91 : { is : in-Some.field-0.now ≡ 91; }
+      if-gas-ge1 : { is : 1 ≤ steps.gas; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 1; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_91, if-gas-ge1, gas, pc
+      in_94 : { is : in-Some.field-0.now ≡ 94; }
+      len-len-in_94 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_94.result; }; range : len-len-in_94.result < (address_space target); }
+      if-len-ge3-in_94 : { is : 3 ≤ len-len-in_94.result; }
+      item-to-then-len-ge3 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_94.result - 1, result = item-to-then-len-ge3.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-from : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_94.result - 2, result = item-from.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-count : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_94.result - 3, result = item-count.result; }; range-w0; range-w1; range-w2; range-w3; }
+      small-then-len-ge3 : { result : option-Option-Value ℕ; ensures : { value : ⟦result ≡ specs.small x⟧ where x = item-to-then-len-ge3.result, result = small-then-len-ge3.result; }; range-variants; }
+      in-Some-small-4 : { field-0 : ℕ; is : small-then-len-ge3.result ≡ option-Option-make-Some ℕ in-Some-small-4.field-0; }
+      ranges-destination : { destination : in-Some-small-4.field-0 < (address_space target); }
+      small-in-Some : { result : option-Option-Value ℕ; ensures : { value : ⟦result ≡ specs.small x⟧ where x = item-from.result, result = small-in-Some.result; }; range-variants; }
+      in-Some-small-5 : { field-0 : ℕ; is : small-in-Some.result ≡ option-Option-make-Some ℕ in-Some-small-5.field-0; }
+      ranges-source : { source : in-Some-small-5.field-0 < (address_space target); }
+      small-in-Some-2 : { result : option-Option-Value ℕ; ensures : { value : ⟦result ≡ specs.small x⟧ where x = item-count.result, result = small-in-Some-2.result; }; range-variants; }
+      in-Some-small-6 : { field-0 : ℕ; is : small-in-Some-2.result ≡ option-Option-make-Some ℕ in-Some-small-6.field-0; }
+      ranges-size : { size : in-Some-small-6.field-0 < (address_space target); }
+      len-have : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.memory; }, result = len-have.result; }; range : len-have.result < (address_space target); }
+      if-size-ge1 : { is : 1 ≤ in-Some-small-6.field-0; }
+      size_with-then-size-ge1 : { result : ℕ; ensures : { value : ⟦start + size + 31 < 2 ^ 64 → result ≡ specs.size_with current start size⟧ where current = len-have.result, start = in-Some-small-5.field-0, size = in-Some-small-6.field-0, result = size_with-then-size-ge1.result; }; range : size_with-then-size-ge1.result < (address_space target); }
+      if-size_with-have : { is : size_with-then-size-ge1.result ≡ len-have.result; }
+      size_with-then-size_with-have : { result : ℕ; ensures : { value : ⟦start + size + 31 < 2 ^ 64 → result ≡ specs.size_with current start size⟧ where current = len-have.result, start = in-Some-small-4.field-0, size = in-Some-small-6.field-0, result = size_with-then-size_with-have.result; }; range : size_with-then-size_with-have.result < (address_space target); }
+      if-size_with-have-then-size_with-have : { is : size_with-then-size_with-have.result ≡ len-have.result; }
+      if-source-have : { is : (in-Some-small-5.field-0 + in-Some-small-6.field-0) ≤ len-have.result; }
+      if-destination-have : { is : (in-Some-small-4.field-0 + in-Some-small-6.field-0) ≤ len-have.result; }
+      copy_cost-cost : { result : ℕ; ensures : { value : ⟦size ≤ 4294967296 → result ≡ 3 * specs.words size + 3⟧ where size = in-Some-small-6.field-0, result = copy_cost-cost.result; }; range : copy_cost-cost.result < (2 ^ 64); }
+      if-gas-cost-then-destination-have : { is : copy_cost-cost.result ≤ steps.gas; }
+      borrow-copy_bytes : { new : vec-Vec-Value ℕ alloc-Global-Value; }
+      copy_bytes : { result : ⊤; ensures : { value : ⟦memory.new ≡ specs.overwritten memory.old destination (take size (drop source memory.old))⟧ where memory = { old = steps.frame.memory; new = borrow-copy_bytes.new; }, source = in-Some-small-5.field-0, destination = in-Some-small-4.field-0, size = in-Some-small-6.field-0; }; }
+      ranges-returned-frame-memory : { frame-memory-facts; }
+      borrow-truncate-then-gas-cost : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      truncate-then-gas-cost : { result : ⊤; ensures : ⟦keeps : self.new ≡ take len self.old; drops : specs.vec.AllFrom len self.old T-Drop.dropped⟧ where self = { old = steps.frame.stack; new = borrow-truncate-then-gas-cost.new; }, len = len-len-in_94.result - 3; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - copy_cost-cost.result; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_94, len-len-in_94, if-len-ge3-in_94, item-to-then-len-ge3, item-from, item-count, small-then-len-ge3, in-Some-small-4, ranges-destination, small-in-Some, in-Some-small-5, ranges-source, small-in-Some-2, in-Some-small-6, ranges-size, len-have, if-size-ge1, size_with-then-size-ge1, if-size_with-have, size_with-then-size_with-have, if-size_with-have-then-size_with-have, if-source-have, if-destination-have, copy_cost-cost, if-gas-cost-then-destination-have, borrow-copy_bytes, copy_bytes, ranges-returned-frame-memory, borrow-truncate-then-gas-cost, truncate-then-gas-cost, ranges-returned-frame-stack, gas, pc
+      in_95 : { is : in-Some.field-0.now ≡ 95; }
+      len-len-in_95 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_95.result; }; range : len-len-in_95.result < (address_space target); }
+      if-gas-ge2-in_95 : { is : 2 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge2-9 : { is : len-len-in_95.result < 1024; }
+      ranges-ZERO-value : { value-w0; value-w1; value-w2; value-w3; }
+      prove-then-len-lt1024-10 : local-run-claim-35 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_95.result impl-U256-ZERO-value
+      borrow-push-then-len-lt1024-9 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-then-len-lt1024-9 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-then-len-lt1024-9.new; }, value = impl-U256-ZERO-value; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 2; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_95, len-len-in_95, if-gas-ge2-in_95, if-len-lt1024-then-gas-ge2-9, ranges-ZERO-value, prove-then-len-lt1024-10, borrow-push-then-len-lt1024-9, push-then-len-lt1024-9, ranges-returned-frame-stack, gas, pc
+      in_96 : { is : in-Some.field-0.now ≡ 96; }
+      len-len-in_96 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_96.result; }; range : len-len-in_96.result < (address_space target); }
+      if-gas-ge3-in_96 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3 : { is : len-len-in_96.result < 1024; }
+      get-then-len-lt1024 : { result : option-Option-Value (RefValue ℕ); ensures : { value : ⟦specs.slice.Gets (I-SliceIndex.fits index self) (I-SliceIndex.picks index self) result⟧ where self = deref-code.result, index = steps.pc + 1, result = get-then-len-lt1024.result; }; range-variants; }
+      in-Some-get : { field-0 : RefValue ℕ; is : get-then-len-lt1024.result ≡ option-Option-make-Some (RefValue ℕ) in-Some-get.field-0; }
+      ranges-byte : { byte : in-Some-get.field-0.now < (2 ^ 8); }
+      from_u64-value-in-Some : { result : U256-Value; ensures : ⟦value : specs.word result ≡ x⟧ where x = in-Some-get.field-0.now, result = from_u64-value-in-Some.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-in-Some : local-run-claim-36 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_96.result in-Some-get.field-0 from_u64-value-in-Some.result
+      borrow-push-in-Some : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some.new; }, value = from_u64-value-in-Some.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 2; range : pc.result < (address_space target); }
+      -- no longer known: in_96, len-len-in_96, if-gas-ge3-in_96, if-len-lt1024-then-gas-ge3, get-then-len-lt1024, in-Some-get, ranges-byte, from_u64-value-in-Some, prove-in-Some, borrow-push-in-Some, push-in-Some, ranges-returned-frame-stack, gas, pc
+      in_97 : { is : in-Some.field-0.now ≡ 97; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 3; range : end.result < (address_space target); }
+      len-len-in_97 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_97.result; }; range : len-len-in_97.result < (address_space target); }
+      if-gas-ge3-in_97 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-2 : { is : len-len-in_97.result < 1024; }
+      immediate : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 2, result = immediate.result; range-variants; }
+      in-Some-immediate : { field-0 : U256-Value; is : immediate.result ≡ option-Option-make-Some U256-Value in-Some-immediate.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-2 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-2.new; }, value = in-Some-immediate.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_97, end, len-len-in_97, if-gas-ge3-in_97, if-len-lt1024-then-gas-ge3-2, immediate, in-Some-immediate, ranges-value, borrow-push-in-Some-2, push-in-Some-2, ranges-returned-frame-stack, gas
+      in_98 : { is : in-Some.field-0.now ≡ 98; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 4; range : end.result < (address_space target); }
+      len-len-in_98 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_98.result; }; range : len-len-in_98.result < (address_space target); }
+      if-gas-ge3-in_98 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-3 : { is : len-len-in_98.result < 1024; }
+      immediate-then-len-lt1024 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 3, result = immediate-then-len-lt1024.result; range-variants; }
+      in-Some-immediate-2 : { field-0 : U256-Value; is : immediate-then-len-lt1024.result ≡ option-Option-make-Some U256-Value in-Some-immediate-2.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-3 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-3 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-3.new; }, value = in-Some-immediate-2.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_98, end, len-len-in_98, if-gas-ge3-in_98, if-len-lt1024-then-gas-ge3-3, immediate-then-len-lt1024, in-Some-immediate-2, ranges-value, borrow-push-in-Some-3, push-in-Some-3, ranges-returned-frame-stack, gas
+      in_99 : { is : in-Some.field-0.now ≡ 99; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 5; range : end.result < (address_space target); }
+      len-len-in_99 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_99.result; }; range : len-len-in_99.result < (address_space target); }
+      if-gas-ge3-in_99 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-4 : { is : len-len-in_99.result < 1024; }
+      immediate-then-len-lt1024-2 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 4, result = immediate-then-len-lt1024-2.result; range-variants; }
+      in-Some-immediate-3 : { field-0 : U256-Value; is : immediate-then-len-lt1024-2.result ≡ option-Option-make-Some U256-Value in-Some-immediate-3.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-4 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-4 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-4.new; }, value = in-Some-immediate-3.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_99, end, len-len-in_99, if-gas-ge3-in_99, if-len-lt1024-then-gas-ge3-4, immediate-then-len-lt1024-2, in-Some-immediate-3, ranges-value, borrow-push-in-Some-4, push-in-Some-4, ranges-returned-frame-stack, gas
+      in_100 : { is : in-Some.field-0.now ≡ 100; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 6; range : end.result < (address_space target); }
+      len-len-in_100 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_100.result; }; range : len-len-in_100.result < (address_space target); }
+      if-gas-ge3-in_100 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-5 : { is : len-len-in_100.result < 1024; }
+      immediate-then-len-lt1024-3 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 5, result = immediate-then-len-lt1024-3.result; range-variants; }
+      in-Some-immediate-4 : { field-0 : U256-Value; is : immediate-then-len-lt1024-3.result ≡ option-Option-make-Some U256-Value in-Some-immediate-4.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-5 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-5 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-5.new; }, value = in-Some-immediate-4.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_100, end, len-len-in_100, if-gas-ge3-in_100, if-len-lt1024-then-gas-ge3-5, immediate-then-len-lt1024-3, in-Some-immediate-4, ranges-value, borrow-push-in-Some-5, push-in-Some-5, ranges-returned-frame-stack, gas
+      in_101 : { is : in-Some.field-0.now ≡ 101; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 7; range : end.result < (address_space target); }
+      len-len-in_101 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_101.result; }; range : len-len-in_101.result < (address_space target); }
+      if-gas-ge3-in_101 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-6 : { is : len-len-in_101.result < 1024; }
+      immediate-then-len-lt1024-4 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 6, result = immediate-then-len-lt1024-4.result; range-variants; }
+      in-Some-immediate-5 : { field-0 : U256-Value; is : immediate-then-len-lt1024-4.result ≡ option-Option-make-Some U256-Value in-Some-immediate-5.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-6 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-6 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-6.new; }, value = in-Some-immediate-5.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_101, end, len-len-in_101, if-gas-ge3-in_101, if-len-lt1024-then-gas-ge3-6, immediate-then-len-lt1024-4, in-Some-immediate-5, ranges-value, borrow-push-in-Some-6, push-in-Some-6, ranges-returned-frame-stack, gas
+      in_102 : { is : in-Some.field-0.now ≡ 102; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 8; range : end.result < (address_space target); }
+      len-len-in_102 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_102.result; }; range : len-len-in_102.result < (address_space target); }
+      if-gas-ge3-in_102 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-7 : { is : len-len-in_102.result < 1024; }
+      immediate-then-len-lt1024-5 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 7, result = immediate-then-len-lt1024-5.result; range-variants; }
+      in-Some-immediate-6 : { field-0 : U256-Value; is : immediate-then-len-lt1024-5.result ≡ option-Option-make-Some U256-Value in-Some-immediate-6.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-7 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-7 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-7.new; }, value = in-Some-immediate-6.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_102, end, len-len-in_102, if-gas-ge3-in_102, if-len-lt1024-then-gas-ge3-7, immediate-then-len-lt1024-5, in-Some-immediate-6, ranges-value, borrow-push-in-Some-7, push-in-Some-7, ranges-returned-frame-stack, gas
+      in_103 : { is : in-Some.field-0.now ≡ 103; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 9; range : end.result < (address_space target); }
+      len-len-in_103 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_103.result; }; range : len-len-in_103.result < (address_space target); }
+      if-gas-ge3-in_103 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-8 : { is : len-len-in_103.result < 1024; }
+      immediate-then-len-lt1024-6 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 8, result = immediate-then-len-lt1024-6.result; range-variants; }
+      in-Some-immediate-7 : { field-0 : U256-Value; is : immediate-then-len-lt1024-6.result ≡ option-Option-make-Some U256-Value in-Some-immediate-7.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-8 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-8 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-8.new; }, value = in-Some-immediate-7.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_103, end, len-len-in_103, if-gas-ge3-in_103, if-len-lt1024-then-gas-ge3-8, immediate-then-len-lt1024-6, in-Some-immediate-7, ranges-value, borrow-push-in-Some-8, push-in-Some-8, ranges-returned-frame-stack, gas
+      in_104 : { is : in-Some.field-0.now ≡ 104; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 10; range : end.result < (address_space target); }
+      len-len-in_104 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_104.result; }; range : len-len-in_104.result < (address_space target); }
+      if-gas-ge3-in_104 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-9 : { is : len-len-in_104.result < 1024; }
+      immediate-then-len-lt1024-7 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 9, result = immediate-then-len-lt1024-7.result; range-variants; }
+      in-Some-immediate-8 : { field-0 : U256-Value; is : immediate-then-len-lt1024-7.result ≡ option-Option-make-Some U256-Value in-Some-immediate-8.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-9 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-9 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-9.new; }, value = in-Some-immediate-8.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_104, end, len-len-in_104, if-gas-ge3-in_104, if-len-lt1024-then-gas-ge3-9, immediate-then-len-lt1024-7, in-Some-immediate-8, ranges-value, borrow-push-in-Some-9, push-in-Some-9, ranges-returned-frame-stack, gas
+      in_105 : { is : in-Some.field-0.now ≡ 105; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 11; range : end.result < (address_space target); }
+      len-len-in_105 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_105.result; }; range : len-len-in_105.result < (address_space target); }
+      if-gas-ge3-in_105 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-10 : { is : len-len-in_105.result < 1024; }
+      immediate-then-len-lt1024-8 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 10, result = immediate-then-len-lt1024-8.result; range-variants; }
+      in-Some-immediate-9 : { field-0 : U256-Value; is : immediate-then-len-lt1024-8.result ≡ option-Option-make-Some U256-Value in-Some-immediate-9.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-10 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-10 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-10.new; }, value = in-Some-immediate-9.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_105, end, len-len-in_105, if-gas-ge3-in_105, if-len-lt1024-then-gas-ge3-10, immediate-then-len-lt1024-8, in-Some-immediate-9, ranges-value, borrow-push-in-Some-10, push-in-Some-10, ranges-returned-frame-stack, gas
+      in_106 : { is : in-Some.field-0.now ≡ 106; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 12; range : end.result < (address_space target); }
+      len-len-in_106 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_106.result; }; range : len-len-in_106.result < (address_space target); }
+      if-gas-ge3-in_106 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-11 : { is : len-len-in_106.result < 1024; }
+      immediate-then-len-lt1024-9 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 11, result = immediate-then-len-lt1024-9.result; range-variants; }
+      in-Some-immediate-10 : { field-0 : U256-Value; is : immediate-then-len-lt1024-9.result ≡ option-Option-make-Some U256-Value in-Some-immediate-10.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-11 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-11 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-11.new; }, value = in-Some-immediate-10.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_106, end, len-len-in_106, if-gas-ge3-in_106, if-len-lt1024-then-gas-ge3-11, immediate-then-len-lt1024-9, in-Some-immediate-10, ranges-value, borrow-push-in-Some-11, push-in-Some-11, ranges-returned-frame-stack, gas
+      in_107 : { is : in-Some.field-0.now ≡ 107; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 13; range : end.result < (address_space target); }
+      len-len-in_107 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_107.result; }; range : len-len-in_107.result < (address_space target); }
+      if-gas-ge3-in_107 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-12 : { is : len-len-in_107.result < 1024; }
+      immediate-then-len-lt1024-10 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 12, result = immediate-then-len-lt1024-10.result; range-variants; }
+      in-Some-immediate-11 : { field-0 : U256-Value; is : immediate-then-len-lt1024-10.result ≡ option-Option-make-Some U256-Value in-Some-immediate-11.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-12 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-12 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-12.new; }, value = in-Some-immediate-11.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_107, end, len-len-in_107, if-gas-ge3-in_107, if-len-lt1024-then-gas-ge3-12, immediate-then-len-lt1024-10, in-Some-immediate-11, ranges-value, borrow-push-in-Some-12, push-in-Some-12, ranges-returned-frame-stack, gas
+      in_108 : { is : in-Some.field-0.now ≡ 108; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 14; range : end.result < (address_space target); }
+      len-len-in_108 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_108.result; }; range : len-len-in_108.result < (address_space target); }
+      if-gas-ge3-in_108 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-13 : { is : len-len-in_108.result < 1024; }
+      immediate-then-len-lt1024-11 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 13, result = immediate-then-len-lt1024-11.result; range-variants; }
+      in-Some-immediate-12 : { field-0 : U256-Value; is : immediate-then-len-lt1024-11.result ≡ option-Option-make-Some U256-Value in-Some-immediate-12.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-13 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-13 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-13.new; }, value = in-Some-immediate-12.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_108, end, len-len-in_108, if-gas-ge3-in_108, if-len-lt1024-then-gas-ge3-13, immediate-then-len-lt1024-11, in-Some-immediate-12, ranges-value, borrow-push-in-Some-13, push-in-Some-13, ranges-returned-frame-stack, gas
+      in_109 : { is : in-Some.field-0.now ≡ 109; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 15; range : end.result < (address_space target); }
+      len-len-in_109 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_109.result; }; range : len-len-in_109.result < (address_space target); }
+      if-gas-ge3-in_109 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-14 : { is : len-len-in_109.result < 1024; }
+      immediate-then-len-lt1024-12 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 14, result = immediate-then-len-lt1024-12.result; range-variants; }
+      in-Some-immediate-13 : { field-0 : U256-Value; is : immediate-then-len-lt1024-12.result ≡ option-Option-make-Some U256-Value in-Some-immediate-13.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-14 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-14 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-14.new; }, value = in-Some-immediate-13.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_109, end, len-len-in_109, if-gas-ge3-in_109, if-len-lt1024-then-gas-ge3-14, immediate-then-len-lt1024-12, in-Some-immediate-13, ranges-value, borrow-push-in-Some-14, push-in-Some-14, ranges-returned-frame-stack, gas
+      in_110 : { is : in-Some.field-0.now ≡ 110; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 16; range : end.result < (address_space target); }
+      len-len-in_110 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_110.result; }; range : len-len-in_110.result < (address_space target); }
+      if-gas-ge3-in_110 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-15 : { is : len-len-in_110.result < 1024; }
+      immediate-then-len-lt1024-13 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 15, result = immediate-then-len-lt1024-13.result; range-variants; }
+      in-Some-immediate-14 : { field-0 : U256-Value; is : immediate-then-len-lt1024-13.result ≡ option-Option-make-Some U256-Value in-Some-immediate-14.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-15 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-15 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-15.new; }, value = in-Some-immediate-14.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_110, end, len-len-in_110, if-gas-ge3-in_110, if-len-lt1024-then-gas-ge3-15, immediate-then-len-lt1024-13, in-Some-immediate-14, ranges-value, borrow-push-in-Some-15, push-in-Some-15, ranges-returned-frame-stack, gas
+      in_111 : { is : in-Some.field-0.now ≡ 111; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 17; range : end.result < (address_space target); }
+      len-len-in_111 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_111.result; }; range : len-len-in_111.result < (address_space target); }
+      if-gas-ge3-in_111 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-16 : { is : len-len-in_111.result < 1024; }
+      immediate-then-len-lt1024-14 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 16, result = immediate-then-len-lt1024-14.result; range-variants; }
+      in-Some-immediate-15 : { field-0 : U256-Value; is : immediate-then-len-lt1024-14.result ≡ option-Option-make-Some U256-Value in-Some-immediate-15.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-16 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-16 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-16.new; }, value = in-Some-immediate-15.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_111, end, len-len-in_111, if-gas-ge3-in_111, if-len-lt1024-then-gas-ge3-16, immediate-then-len-lt1024-14, in-Some-immediate-15, ranges-value, borrow-push-in-Some-16, push-in-Some-16, ranges-returned-frame-stack, gas
+      in_112 : { is : in-Some.field-0.now ≡ 112; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 18; range : end.result < (address_space target); }
+      len-len-in_112 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_112.result; }; range : len-len-in_112.result < (address_space target); }
+      if-gas-ge3-in_112 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-17 : { is : len-len-in_112.result < 1024; }
+      immediate-then-len-lt1024-15 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 17, result = immediate-then-len-lt1024-15.result; range-variants; }
+      in-Some-immediate-16 : { field-0 : U256-Value; is : immediate-then-len-lt1024-15.result ≡ option-Option-make-Some U256-Value in-Some-immediate-16.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-17 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-17 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-17.new; }, value = in-Some-immediate-16.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_112, end, len-len-in_112, if-gas-ge3-in_112, if-len-lt1024-then-gas-ge3-17, immediate-then-len-lt1024-15, in-Some-immediate-16, ranges-value, borrow-push-in-Some-17, push-in-Some-17, ranges-returned-frame-stack, gas
+      in_113 : { is : in-Some.field-0.now ≡ 113; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 19; range : end.result < (address_space target); }
+      len-len-in_113 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_113.result; }; range : len-len-in_113.result < (address_space target); }
+      if-gas-ge3-in_113 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-18 : { is : len-len-in_113.result < 1024; }
+      immediate-then-len-lt1024-16 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 18, result = immediate-then-len-lt1024-16.result; range-variants; }
+      in-Some-immediate-17 : { field-0 : U256-Value; is : immediate-then-len-lt1024-16.result ≡ option-Option-make-Some U256-Value in-Some-immediate-17.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-18 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-18 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-18.new; }, value = in-Some-immediate-17.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_113, end, len-len-in_113, if-gas-ge3-in_113, if-len-lt1024-then-gas-ge3-18, immediate-then-len-lt1024-16, in-Some-immediate-17, ranges-value, borrow-push-in-Some-18, push-in-Some-18, ranges-returned-frame-stack, gas
+      in_114 : { is : in-Some.field-0.now ≡ 114; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 20; range : end.result < (address_space target); }
+      len-len-in_114 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_114.result; }; range : len-len-in_114.result < (address_space target); }
+      if-gas-ge3-in_114 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-19 : { is : len-len-in_114.result < 1024; }
+      immediate-then-len-lt1024-17 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 19, result = immediate-then-len-lt1024-17.result; range-variants; }
+      in-Some-immediate-18 : { field-0 : U256-Value; is : immediate-then-len-lt1024-17.result ≡ option-Option-make-Some U256-Value in-Some-immediate-18.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-19 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-19 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-19.new; }, value = in-Some-immediate-18.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_114, end, len-len-in_114, if-gas-ge3-in_114, if-len-lt1024-then-gas-ge3-19, immediate-then-len-lt1024-17, in-Some-immediate-18, ranges-value, borrow-push-in-Some-19, push-in-Some-19, ranges-returned-frame-stack, gas
+      in_115 : { is : in-Some.field-0.now ≡ 115; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 21; range : end.result < (address_space target); }
+      len-len-in_115 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_115.result; }; range : len-len-in_115.result < (address_space target); }
+      if-gas-ge3-in_115 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-20 : { is : len-len-in_115.result < 1024; }
+      immediate-then-len-lt1024-18 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 20, result = immediate-then-len-lt1024-18.result; range-variants; }
+      in-Some-immediate-19 : { field-0 : U256-Value; is : immediate-then-len-lt1024-18.result ≡ option-Option-make-Some U256-Value in-Some-immediate-19.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-20 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-20 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-20.new; }, value = in-Some-immediate-19.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_115, end, len-len-in_115, if-gas-ge3-in_115, if-len-lt1024-then-gas-ge3-20, immediate-then-len-lt1024-18, in-Some-immediate-19, ranges-value, borrow-push-in-Some-20, push-in-Some-20, ranges-returned-frame-stack, gas
+      in_116 : { is : in-Some.field-0.now ≡ 116; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 22; range : end.result < (address_space target); }
+      len-len-in_116 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_116.result; }; range : len-len-in_116.result < (address_space target); }
+      if-gas-ge3-in_116 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-21 : { is : len-len-in_116.result < 1024; }
+      immediate-then-len-lt1024-19 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 21, result = immediate-then-len-lt1024-19.result; range-variants; }
+      in-Some-immediate-20 : { field-0 : U256-Value; is : immediate-then-len-lt1024-19.result ≡ option-Option-make-Some U256-Value in-Some-immediate-20.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-21 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-21 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-21.new; }, value = in-Some-immediate-20.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_116, end, len-len-in_116, if-gas-ge3-in_116, if-len-lt1024-then-gas-ge3-21, immediate-then-len-lt1024-19, in-Some-immediate-20, ranges-value, borrow-push-in-Some-21, push-in-Some-21, ranges-returned-frame-stack, gas
+      in_117 : { is : in-Some.field-0.now ≡ 117; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 23; range : end.result < (address_space target); }
+      len-len-in_117 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_117.result; }; range : len-len-in_117.result < (address_space target); }
+      if-gas-ge3-in_117 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-22 : { is : len-len-in_117.result < 1024; }
+      immediate-then-len-lt1024-20 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 22, result = immediate-then-len-lt1024-20.result; range-variants; }
+      in-Some-immediate-21 : { field-0 : U256-Value; is : immediate-then-len-lt1024-20.result ≡ option-Option-make-Some U256-Value in-Some-immediate-21.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-22 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-22 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-22.new; }, value = in-Some-immediate-21.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_117, end, len-len-in_117, if-gas-ge3-in_117, if-len-lt1024-then-gas-ge3-22, immediate-then-len-lt1024-20, in-Some-immediate-21, ranges-value, borrow-push-in-Some-22, push-in-Some-22, ranges-returned-frame-stack, gas
+      in_118 : { is : in-Some.field-0.now ≡ 118; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 24; range : end.result < (address_space target); }
+      len-len-in_118 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_118.result; }; range : len-len-in_118.result < (address_space target); }
+      if-gas-ge3-in_118 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-23 : { is : len-len-in_118.result < 1024; }
+      immediate-then-len-lt1024-21 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 23, result = immediate-then-len-lt1024-21.result; range-variants; }
+      in-Some-immediate-22 : { field-0 : U256-Value; is : immediate-then-len-lt1024-21.result ≡ option-Option-make-Some U256-Value in-Some-immediate-22.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-23 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-23 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-23.new; }, value = in-Some-immediate-22.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_118, end, len-len-in_118, if-gas-ge3-in_118, if-len-lt1024-then-gas-ge3-23, immediate-then-len-lt1024-21, in-Some-immediate-22, ranges-value, borrow-push-in-Some-23, push-in-Some-23, ranges-returned-frame-stack, gas
+      in_119 : { is : in-Some.field-0.now ≡ 119; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 25; range : end.result < (address_space target); }
+      len-len-in_119 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_119.result; }; range : len-len-in_119.result < (address_space target); }
+      if-gas-ge3-in_119 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-24 : { is : len-len-in_119.result < 1024; }
+      immediate-then-len-lt1024-22 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 24, result = immediate-then-len-lt1024-22.result; range-variants; }
+      in-Some-immediate-23 : { field-0 : U256-Value; is : immediate-then-len-lt1024-22.result ≡ option-Option-make-Some U256-Value in-Some-immediate-23.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-24 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-24 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-24.new; }, value = in-Some-immediate-23.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_119, end, len-len-in_119, if-gas-ge3-in_119, if-len-lt1024-then-gas-ge3-24, immediate-then-len-lt1024-22, in-Some-immediate-23, ranges-value, borrow-push-in-Some-24, push-in-Some-24, ranges-returned-frame-stack, gas
+      in_120 : { is : in-Some.field-0.now ≡ 120; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 26; range : end.result < (address_space target); }
+      len-len-in_120 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_120.result; }; range : len-len-in_120.result < (address_space target); }
+      if-gas-ge3-in_120 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-25 : { is : len-len-in_120.result < 1024; }
+      immediate-then-len-lt1024-23 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 25, result = immediate-then-len-lt1024-23.result; range-variants; }
+      in-Some-immediate-24 : { field-0 : U256-Value; is : immediate-then-len-lt1024-23.result ≡ option-Option-make-Some U256-Value in-Some-immediate-24.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-25 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-25 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-25.new; }, value = in-Some-immediate-24.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_120, end, len-len-in_120, if-gas-ge3-in_120, if-len-lt1024-then-gas-ge3-25, immediate-then-len-lt1024-23, in-Some-immediate-24, ranges-value, borrow-push-in-Some-25, push-in-Some-25, ranges-returned-frame-stack, gas
+      in_121 : { is : in-Some.field-0.now ≡ 121; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 27; range : end.result < (address_space target); }
+      len-len-in_121 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_121.result; }; range : len-len-in_121.result < (address_space target); }
+      if-gas-ge3-in_121 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-26 : { is : len-len-in_121.result < 1024; }
+      immediate-then-len-lt1024-24 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 26, result = immediate-then-len-lt1024-24.result; range-variants; }
+      in-Some-immediate-25 : { field-0 : U256-Value; is : immediate-then-len-lt1024-24.result ≡ option-Option-make-Some U256-Value in-Some-immediate-25.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-26 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-26 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-26.new; }, value = in-Some-immediate-25.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_121, end, len-len-in_121, if-gas-ge3-in_121, if-len-lt1024-then-gas-ge3-26, immediate-then-len-lt1024-24, in-Some-immediate-25, ranges-value, borrow-push-in-Some-26, push-in-Some-26, ranges-returned-frame-stack, gas
+      in_122 : { is : in-Some.field-0.now ≡ 122; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 28; range : end.result < (address_space target); }
+      len-len-in_122 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_122.result; }; range : len-len-in_122.result < (address_space target); }
+      if-gas-ge3-in_122 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-27 : { is : len-len-in_122.result < 1024; }
+      immediate-then-len-lt1024-25 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 27, result = immediate-then-len-lt1024-25.result; range-variants; }
+      in-Some-immediate-26 : { field-0 : U256-Value; is : immediate-then-len-lt1024-25.result ≡ option-Option-make-Some U256-Value in-Some-immediate-26.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-27 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-27 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-27.new; }, value = in-Some-immediate-26.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_122, end, len-len-in_122, if-gas-ge3-in_122, if-len-lt1024-then-gas-ge3-27, immediate-then-len-lt1024-25, in-Some-immediate-26, ranges-value, borrow-push-in-Some-27, push-in-Some-27, ranges-returned-frame-stack, gas
+      in_123 : { is : in-Some.field-0.now ≡ 123; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 29; range : end.result < (address_space target); }
+      len-len-in_123 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_123.result; }; range : len-len-in_123.result < (address_space target); }
+      if-gas-ge3-in_123 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-28 : { is : len-len-in_123.result < 1024; }
+      immediate-then-len-lt1024-26 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 28, result = immediate-then-len-lt1024-26.result; range-variants; }
+      in-Some-immediate-27 : { field-0 : U256-Value; is : immediate-then-len-lt1024-26.result ≡ option-Option-make-Some U256-Value in-Some-immediate-27.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-28 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-28 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-28.new; }, value = in-Some-immediate-27.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_123, end, len-len-in_123, if-gas-ge3-in_123, if-len-lt1024-then-gas-ge3-28, immediate-then-len-lt1024-26, in-Some-immediate-27, ranges-value, borrow-push-in-Some-28, push-in-Some-28, ranges-returned-frame-stack, gas
+      in_124 : { is : in-Some.field-0.now ≡ 124; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 30; range : end.result < (address_space target); }
+      len-len-in_124 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_124.result; }; range : len-len-in_124.result < (address_space target); }
+      if-gas-ge3-in_124 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-29 : { is : len-len-in_124.result < 1024; }
+      immediate-then-len-lt1024-27 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 29, result = immediate-then-len-lt1024-27.result; range-variants; }
+      in-Some-immediate-28 : { field-0 : U256-Value; is : immediate-then-len-lt1024-27.result ≡ option-Option-make-Some U256-Value in-Some-immediate-28.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-29 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-29 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-29.new; }, value = in-Some-immediate-28.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_124, end, len-len-in_124, if-gas-ge3-in_124, if-len-lt1024-then-gas-ge3-29, immediate-then-len-lt1024-27, in-Some-immediate-28, ranges-value, borrow-push-in-Some-29, push-in-Some-29, ranges-returned-frame-stack, gas
+      in_125 : { is : in-Some.field-0.now ≡ 125; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 31; range : end.result < (address_space target); }
+      len-len-in_125 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_125.result; }; range : len-len-in_125.result < (address_space target); }
+      if-gas-ge3-in_125 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-30 : { is : len-len-in_125.result < 1024; }
+      immediate-then-len-lt1024-28 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 30, result = immediate-then-len-lt1024-28.result; range-variants; }
+      in-Some-immediate-29 : { field-0 : U256-Value; is : immediate-then-len-lt1024-28.result ≡ option-Option-make-Some U256-Value in-Some-immediate-29.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-30 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-30 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-30.new; }, value = in-Some-immediate-29.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_125, end, len-len-in_125, if-gas-ge3-in_125, if-len-lt1024-then-gas-ge3-30, immediate-then-len-lt1024-28, in-Some-immediate-29, ranges-value, borrow-push-in-Some-30, push-in-Some-30, ranges-returned-frame-stack, gas
+      in_126 : { is : in-Some.field-0.now ≡ 126; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 32; range : end.result < (address_space target); }
+      len-len-in_126 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_126.result; }; range : len-len-in_126.result < (address_space target); }
+      if-gas-ge3-in_126 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-31 : { is : len-len-in_126.result < 1024; }
+      immediate-then-len-lt1024-29 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 31, result = immediate-then-len-lt1024-29.result; range-variants; }
+      in-Some-immediate-30 : { field-0 : U256-Value; is : immediate-then-len-lt1024-29.result ≡ option-Option-make-Some U256-Value in-Some-immediate-30.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-31 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-31 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-31.new; }, value = in-Some-immediate-30.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_126, end, len-len-in_126, if-gas-ge3-in_126, if-len-lt1024-then-gas-ge3-31, immediate-then-len-lt1024-29, in-Some-immediate-30, ranges-value, borrow-push-in-Some-31, push-in-Some-31, ranges-returned-frame-stack, gas
+      in_127 : { is : in-Some.field-0.now ≡ 127; }
+      end : { result : ℕ; is : end.result ≡ steps.pc + 33; range : end.result < (address_space target); }
+      len-len-in_127 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_127.result; }; range : len-len-in_127.result < (address_space target); }
+      if-gas-ge3-in_127 : { is : 3 ≤ steps.gas; }
+      if-len-lt1024-then-gas-ge3-32 : { is : len-len-in_127.result < 1024; }
+      immediate-then-len-lt1024-30 : { result : option-Option-Value U256-Value; ensures : ⟦some : (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M))⟧ where code = deref-code.result, end = end.result, count = 32, result = immediate-then-len-lt1024-30.result; range-variants; }
+      in-Some-immediate-31 : { field-0 : U256-Value; is : immediate-then-len-lt1024-30.result ≡ option-Option-make-Some U256-Value in-Some-immediate-31.field-0; }
+      ranges-value : { value-w0; value-w1; value-w2; value-w3; }
+      borrow-push-in-Some-32 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      push-in-Some-32 : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = steps.frame.stack; new = borrow-push-in-Some-32.new; }, value = in-Some-immediate-31.field-0; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      -- no longer known: in_127, end, len-len-in_127, if-gas-ge3-in_127, if-len-lt1024-then-gas-ge3-32, immediate-then-len-lt1024-30, in-Some-immediate-31, ranges-value, borrow-push-in-Some-32, push-in-Some-32, ranges-returned-frame-stack, gas
+      in_128 : { is : in-Some.field-0.now ≡ 128; }
+      len-len-in_128 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_128.result; }; range : len-len-in_128.result < (address_space target); }
+      if-gas-ge3-in_128 : { is : 3 ≤ steps.gas; }
+      if-len-then-gas-ge3 : { is : 0 < len-len-in_128.result; }
+      if-len-lt1024-then-len : { is : len-len-in_128.result < 1024; }
+    goal overflow_sub-value-then-len-lt1024-2, line 1340 : 1 ≤ (len-len-in_128.result - 1)
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.engine.crate.needs use local-run-overflow_sub-value-then-len-lt1024-2-goal
+      pub local-run-overflow_sub-value-then-len-lt1024-2 {𝓁} : local-run-overflow_sub-value-then-len-lt1024-2-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      local-run-overflow_sub-value-then-len-lt1024-2 known = grind_qf
+
+found 2 errors
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 16.603s, Critical Path: 16.45s
+INFO: 7 processes: 9 action cache hit, 2 internal, 5 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

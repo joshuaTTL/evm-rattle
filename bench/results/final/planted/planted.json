@@ -1,0 +1,501 @@
+{
+ "commit": "e663f2e",
+ "variants": [
+  "reference",
+  "fast"
+ ],
+ "bugs": [
+  {
+   "name": "add-carry",
+   "what": "a wrong carry in `add`",
+   "level": "L2",
+   "file": "u256/src/lib.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 30.5,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-clause-sum,"
+     ],
+     "first_error": "error: `impl-U256-carrying_add` has goals that its tactic doesn't prove"
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 18.7,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-clause-sum,"
+     ],
+     "first_error": "error: `impl-U256-carrying_add` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "mulmod-early",
+   "what": "`MULMOD` reducing early (the product taken modulo 2^256 first)",
+   "level": "L2",
+   "file": "u256/src/modular.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 8.0,
+     "error_lines": 1,
+     "open_goals": [
+      "returns,",
+      "returns-clause-direct,"
+     ],
+     "first_error": "error: `modular-impl-U256-mulmod` has goals that its tactic doesn't prove"
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 7.0,
+     "error_lines": 1,
+     "open_goals": [
+      "returns,",
+      "returns-clause-direct,"
+     ],
+     "first_error": "error: `modular-impl-U256-mulmod` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "slt-swapped",
+   "what": "a signed comparison swapped",
+   "level": "L2",
+   "file": "u256/src/signed.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 7.9,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-then-negative-is_negative,",
+      "returns-then-negative-is_negative-clause-when_false,",
+      "returns-then-negative-is_negative-clause-when_true,"
+     ],
+     "first_error": "error: `signed-impl-U256-slt` has goals that its tactic doesn't prove"
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 7.0,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-then-negative-is_negative,",
+      "returns-then-negative-is_negative-clause-when_false,",
+      "returns-then-negative-is_negative-clause-when_true,"
+     ],
+     "first_error": "error: `signed-impl-U256-slt` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "memory-gas",
+   "what": "an off-by-one in memory expansion gas",
+   "level": "L3",
+   "file": "reference/src/frame.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 17.0,
+     "error_lines": 2,
+     "open_goals": [
+      "returns-clause-saturated,"
+     ],
+     "first_error": "error: change the statement, or bring in a hypothesis that rules out the values shown \u2014 `grind`: the goal does not follow."
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 17.5,
+     "error_lines": 2,
+     "open_goals": [
+      "returns-clause-saturated,"
+     ],
+     "first_error": "error: change the statement, or bring in a hypothesis that rules out the values shown \u2014 `grind`: the goal does not follow."
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "stack-1025",
+   "what": "a stack limit of 1025",
+   "level": "L3",
+   "file": "reference/src/frame.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.4,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-clause-step,"
+     ],
+     "first_error": "error: `frame-impl-Frame-push` has goals that its tactic doesn't prove"
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 17.6,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-clause-step,"
+     ],
+     "first_error": "error: `frame-impl-Frame-push` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "jump-unchecked",
+   "what": "a missed jump-destination check",
+   "level": "L3",
+   "file": "reference/src/ops.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 15.8,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-clause-step,"
+     ],
+     "first_error": "error: `ops-jump` has goals that its tactic doesn't prove"
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 17.7,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-clause-step,"
+     ],
+     "first_error": "error: `ops-jump` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "pop-order",
+   "what": "a pop in the wrong order (SUB's operands)",
+   "level": "L3",
+   "file": "reference/src/ops.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 15.8,
+     "error_lines": 1,
+     "open_goals": [],
+     "first_error": "error: computed as far as they go, the two types differ only where one has `known.in_ok-x.field-0.0.w0 + 18446744073709551616 * known.in_ok-x.field-0.0.w1 + 340282366920938463463374607431768211456 * known.in_ok-x.field-0.0.w2 + 627710173538"
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 18.0,
+     "error_lines": 1,
+     "open_goals": [],
+     "first_error": "error: computed as far as they go, the two types differ only where one has `known.in_ok-x.field-0.0.w0 + 18446744073709551616 * known.in_ok-x.field-0.0.w1 + 340282366920938463463374607431768211456 * known.in_ok-x.field-0.0.w2 + 627710173538"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "sar-fill",
+   "what": "a wrong `SAR` fill bit",
+   "level": "L2",
+   "file": "u256/src/signed.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.9,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-then-is_negative-clause-negative,"
+     ],
+     "first_error": "error: `signed-impl-U256-sar_bits` has goals that its tactic doesn't prove"
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 17.6,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-then-is_negative-clause-negative,"
+     ],
+     "first_error": "error: `signed-impl-U256-sar_bits` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "refund-kept",
+   "what": "a refund not rolled back on revert",
+   "level": "L4",
+   "file": "host/src/lib.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 9.6,
+     "error_lines": 2,
+     "open_goals": [
+      "returns-clause-refund_added,"
+     ],
+     "first_error": "error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` \u2014 `grind` found no proof."
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 6.9,
+     "error_lines": 2,
+     "open_goals": [
+      "returns-clause-refund_added,"
+     ],
+     "first_error": "error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` \u2014 `grind` found no proof."
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "cold-as-warm",
+   "what": "a cold access charged as warm",
+   "level": "L4",
+   "file": "reference/src/ops.rt",
+   "builds": {
+    "reference": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 17.6,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-clause-rule,"
+     ],
+     "first_error": "error: `ops-account_access_gas` has goals that its tactic doesn't prove"
+    },
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 17.4,
+     "error_lines": 1,
+     "open_goals": [
+      "returns-clause-rule,"
+     ],
+     "first_error": "error: `ops-account_access_gas` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-add-gas",
+   "what": "fast loop: the ADD arm charging 2",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.7,
+     "error_lines": 1,
+     "open_goals": [],
+     "first_error": "error: expected type `known.gas.result \u2261 known.steps.gas - 3`, but this has type `Equal \u2115 known.gas.result (known.steps.gas - 2)`"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-sub-order",
+   "what": "fast loop: the SUB arm with its operands swapped",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.5,
+     "error_lines": 1,
+     "open_goals": [
+      "prove-then-len-3,"
+     ],
+     "first_error": "error: `local-run` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-lt-gt",
+   "what": "fast loop: the LT arm computing GT",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.6,
+     "error_lines": 1,
+     "open_goals": [
+      "prove-then-len-11,"
+     ],
+     "first_error": "error: `local-run` has goals that its tactic doesn't prove"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-dup-deeper",
+   "what": "fast loop: the DUP1 arm copying the item one deeper",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.6,
+     "error_lines": 2,
+     "open_goals": [
+      "overflow_sub-value-then-len-lt1024-2,"
+     ],
+     "first_error": "error: computed as far as they go, the two types differ only where one has `0` (expected) and the other has `1` (found)"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-swap-deeper",
+   "what": "fast loop: the SWAP1 arm swapping with the item one deeper",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.6,
+     "error_lines": 2,
+     "open_goals": [
+      "swap_items-requires,"
+     ],
+     "first_error": "error: computed as far as they go, the two types first differ where one has `1` (expected) and the other has `2` (found)"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-push2-pc",
+   "what": "fast loop: the PUSH2 arm advancing the counter one short",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.6,
+     "error_lines": 1,
+     "open_goals": [],
+     "first_error": "error: computed as far as they go, the two types differ only where one has `known.pc.result` (expected) and the other has `known.end.result` (found)"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-mstore-offset",
+   "what": "fast loop: the MSTORE arm writing at offset + 1",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.5,
+     "error_lines": 1,
+     "open_goals": [],
+     "first_error": "error: computed as far as they go, the two types differ only where one has `known.in-Some-small-2.field-0` (expected) and the other has `known.in-Some-small-2.field-0 + 1` (found), in 2 places"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-growth-free",
+   "what": "fast loop: the MSTORE arm growing the memory without paying for it",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.5,
+     "error_lines": 1,
+     "open_goals": [],
+     "first_error": "error: computed as far as they go, the two types differ only where one has `3 - known.extension_cost-cost.result` (expected) and the other has `3` (found)"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-mload-cover",
+   "what": "fast loop: the MLOAD arm not checking that the memory covers the word",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.6,
+     "error_lines": 1,
+     "open_goals": [],
+     "first_error": "error: expected type `known.size_with.result \u2261 known.len-size.result`, but this has type `known.len-size.result \u2264 known.size_with.result`"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-no-writeback",
+   "what": "fast loop: the locals not written back before the plain path",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 16.8,
+     "error_lines": 7,
+     "open_goals": [
+      "returns-then-asks_host-clause-meaning,"
+     ],
+     "first_error": "error: expected type `known.args.frame.new \u2261 held known.steps.frame known.steps.pc known.steps.gas`, but this has type `Equal frame-Frame-Value known.args.frame.new known.steps.frame`"
+    }
+   },
+   "planted": true
+  },
+  {
+   "name": "fast-sload-arm",
+   "what": "fast loop: an arm for SLOAD, which asks the host, pushing zero",
+   "level": "L3",
+   "file": "interp/fast/src/local.rt",
+   "builds": {
+    "fast": {
+     "exit": 1,
+     "refused": true,
+     "seconds": 17.0,
+     "error_lines": 76,
+     "open_goals": [
+      "steps-preserved-112,"
+     ],
+     "first_error": "error: record `Rattle.engine.crate.needs.local-run-known-1149` has no field `local`"
+    }
+   },
+   "planted": true
+  }
+ ],
+ "note": "refused = the proved build of the shipped binary exits non-zero with the bug planted"
+}

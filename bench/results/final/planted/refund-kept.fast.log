@@ -1,0 +1,91 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1632 targets configured).
+[134 / 143] Checking the theorem of //host:host; 0s processwrapper-sandbox ... (2 actions, 1 running)
+[135 / 143] Checking the theorem of //host:host; 2s processwrapper-sandbox ... (3 actions running)
+ERROR: /home/ubuntu/work/plant-work/host/BUILD.bazel:3:15: Checking the theorem of //host:host failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //host:host) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name host --output bazel-out/k8-fastbuild/bin/host/host.theorem --threads 12 --logic-hashes ... (remaining 137 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
+  --> host/proofs/Journal.antt:47:46
+   |
+47 | impl-Host-revert-returns-clause-host known = grind (auto)
+   |                                              ^^^^^^^^^^^^
+      It did not look into `unwound (length known.args.self.old.journal - known.args.to.journal) known.args.self.old`, `length known.args.self.old.journal`
+      `take known.args.to.logs (unwound (length known.args.self.old.journal - known.args.to.journal) known.args.self.old).logs`
+      nor every instance of a hypothesis that holds for all values of a variable, so these may not break the goal: the goal fails, where it asks for `known.args.self.new.refund_added ≡ known.args.to.refund_added`
+      at `known.args.self.new.refund_added` = `1`, `known.args.to.refund_added` = `0`, `length known.args.self.old.journal` = `1`, `length known.args.self.old.journal - known.args.to.journal` = `1`, `known.loop-self.self.refund_added` = `1`, `known.saturating_sub-count.result` = `1`, `known.loop-self.for-counter` = `1`, `known.target.pointer_size` = `bits64`, `word_bytes known.target` = `8`,
+        `256 ^ word_bytes known.target` = `18446744073709551616`, `2 ^ usize_bits` = `18446744073709551616`, `known.args.to.journal` = `0`, and 22 more terms
+      the first search took no instance of `known.ranges-returned-self-logs.self-logs-facts.1`, `known.ranges-returned-self-doomed.self-doomed-facts.1`, `known.ranges-loop-self.self-accounts-facts.1` (if the goal needs one, list it with its arguments)
+      these don't unfold here, and an `unfolding` line may name them: `RattleSpecs.ThisTarget.usize_bits`, `native.List.replicate`, `std.List.zip_with`
+      (to paste this, add: from RattleGenerated.Prelude use usize_bits; from RattleLanguage.Target use bits64, word_bytes)
+
+error: `impl-Host-revert` has goals that its tactic doesn't prove
+    --> host/src/lib.rt:1024:5
+     |
+1024 |     pub fn revert(&mut self, to: Checkpoint)
+     |     ^
+    given loop-self : impl-Host-revert-loop-self → Type κ
+      -- impl-Host-revert-loop-self is { this-call : ThisCall; args : { self : MutValue Host-Value; to : Checkpoint-Value; }; self : MutValue Host-Value; self-initial : MutValue Host-Value; to : Checkpoint-Value; count : ℕ; for-counter : ℕ; for-counter-initial : ℕ; for-end : ℕ; target : Target; }
+      this-call : ThisCall
+      args : { self : MutValue Host-Value; to : Checkpoint-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { self-accounts-facts : vec-Vec-facts Account-Value alloc-Global-Value target (λ item. BothFacts (item.address.w0 < (2 ^ 64)) (BothFacts (item.address.w1 < (2 ^ 64)) (BothFacts (item.address.w2 < (2 ^ 64)) (BothFacts (item.address.w3 < (2 ^ 64)) (BothFacts (item.nonce < (2 ^ 64)) (BothFacts (item.balance.w0 < (2 ^ 64)) (BothFacts (item.balance.w1 < (2 ^ 64)) (BothFacts (item.balance.w2 < (2 ^ 64)) (BothFacts (item.balance.w3 < (2 ^ 64)) (BothFacts (vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) item.code) (BothFacts (vec-Vec-facts Slot-Value alloc-Global-Value target (λ item. BothFacts (item.key.w0 < (2 ^ 64)) (BothFacts (item.key.w1 < (2 ^ 64)) (BothFacts (item.key.w2 < (2 ^ 64)) (BothFacts (item.key.w3 < (2 ^ 64)) (BothFacts (item.value.w0 < (2 ^ 64)) (BothFacts (item.value.w1 < (2 ^ 64)) (BothFacts (item.value.w2 < (2 ^ 64)) (BothFacts (item.value.w3 < (2 ^ 64)) (BothFacts (item.original.w0 < (2 ^ 64)) (BothFacts (item.original.w1 < (2 ^ 64)) (BothFacts (item.original.w2 < (2 ^ 64)) (item.original.w3 < (2 ^ 64))))))))))))) (λ item. NoFact) item.storage) (BothFacts (length item.code_hash ≡ 32) (EachItem ℕ (λ item. item < (2 ^ 8)) item.code_hash))))))))))))) (λ item. NoFact) args.self.old.accounts; self-logs-facts : vec-Vec-facts Log-Value alloc-Global-Value target (λ item. BothFacts (item.address.w0 < (2 ^ 64)) (BothFacts (item.address.w1 < (2 ^ 64)) (BothFacts (item.address.w2 < (2 ^ 64)) (BothFacts (item.address.w3 < (2 ^ 64)) (BothFacts (vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) item.topics) (vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) item.data)))))) (λ item. NoFact) args.self.old.logs; self-doomed-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (address_space target)) (λ item. NoFact) args.self.old.doomed; self-refund_added : args.self.old.refund_added < (2 ^ 64); self-refund_removed : args.self.old.refund_removed < (2 ^ 64); self-journal-facts : vec-Vec-facts Entry-Value alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) args.self.old.journal; self-transient-facts : vec-Vec-facts Transient-Value alloc-Global-Value target (λ item. BothFacts (item.address.w0 < (2 ^ 64)) (BothFacts (item.address.w1 < (2 ^ 64)) (BothFacts (item.address.w2 < (2 ^ 64)) (BothFacts (item.address.w3 < (2 ^ 64)) (BothFacts (item.key.w0 < (2 ^ 64)) (BothFacts (item.key.w1 < (2 ^ 64)) (BothFacts (item.key.w2 < (2 ^ 64)) (BothFacts (item.key.w3 < (2 ^ 64)) (BothFacts (item.value.w0 < (2 ^ 64)) (BothFacts (item.value.w1 < (2 ^ 64)) (BothFacts (item.value.w2 < (2 ^ 64)) (item.value.w3 < (2 ^ 64))))))))))))) (λ item. NoFact) args.self.old.transient; to-journal : args.to.journal < (address_space target); to-logs : args.to.logs < (address_space target); to-refund_added : args.to.refund_added < (2 ^ 64); to-refund_removed : args.to.refund_removed < (2 ^ 64); to-doomed : args.to.doomed < (address_space target); }
+      len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = args.self.old.journal; }, result = len.result; }; range : len.result < (address_space target); }
+      saturating_sub-count : { result : ℕ; ensures : { value : ⟦result ≡ self - other⟧ where self = len.result, other = args.to.journal, result = saturating_sub-count.result; }; range : saturating_sub-count.result < (address_space target); }
+      loop-self : { self : Host-Value; for-counter : ℕ; is-between : loop-self.for-counter ≤ saturating_sub-count.result; invariant : impl-Host-revert.loop-self { this-call = this-call; args = args; self = { old = loop-self.self; new = args.self.new; }; to = args.to; count = saturating_sub-count.result; for-counter = loop-self.for-counter; for-end = saturating_sub-count.result; self-initial = args.self; for-counter-initial = 0; target = target; }; }
+      ranges-loop-self : { self-accounts-facts; self-logs-facts; self-doomed-facts; self-refund_added; self-refund_removed; self-journal-facts; self-transient-facts; for-counter : loop-self.for-counter < (address_space target); }
+      loop-self-test : { is : loop-self.for-counter < saturating_sub-count.result; }
+      borrow-pop : { new : vec-Vec-Value Entry-Value alloc-Global-Value; }
+      pop : { result : option-Option-Value Entry-Value; ensures : ⟦last : result ≡ specs.vec.get_elem? self.old (length self.old - 1); rest : self.new ≡ take (length self.old - 1) self.old; some : result ≡ None → length self.old ≡ 0⟧ where self = { old = loop-self.self.journal; new = borrow-pop.new; }, result = pop.result; }
+      ranges-returned-self-journal : { self-journal-facts; }
+      match-pop : { self : Host-Value; value : option-Option-Value Entry-Value; branch :
+      | inl way
+        in-Some : { field-0 : Entry-Value; is : pop.result ≡ option-Option-make-Some Entry-Value in-Some.field-0; }
+        ranges-entry : { entry-variants : { Header : (this-field-0 : ℕ) → (this-field-1 : Bool) → (this-field-2 : ℕ) → (this-field-3 : U256-Value) → (in-Some.field-0 ≡ Entry-make-Header this-field-0 this-field-1 this-field-2 this-field-3) → BothFacts (this-field-0 < (address_space target)) (BothFacts (this-field-2 < (2 ^ 64)) (BothFacts (this-field-3.w0 < (2 ^ 64)) (BothFacts (this-field-3.w1 < (2 ^ 64)) (BothFacts (this-field-3.w2 < (2 ^ 64)) (this-field-3.w3 < (2 ^ 64)))))); .. }; }
+        borrow-undo : { new : Host-Value; }
+        undo : { result : ⊤; ensures : ⟦logs : self.new.logs ≡ self.old.logs; doomed : self.new.doomed ≡ self.old.doomed; refund_added : self.new.refund_added ≡ self.old.refund_added; refund_removed : self.new.refund_removed ≡ self.old.refund_removed; journal : self.new.journal ≡ self.old.journal; host : self.new ≡ specs.undone self.old entry⟧ where self = { old = { accounts = loop-self.self.accounts; logs = loop-self.self.logs; doomed = loop-self.self.doomed; fault = loop-self.self.fault; refund_added = loop-self.self.refund_added; refund_removed = loop-self.self.refund_removed; journal = borrow-pop.new; transient = loop-self.self.transient; }; new = borrow-undo.new; }, entry = in-Some.field-0; }
+        ranges-returned-self : { self-accounts-facts; self-logs-facts; self-doomed-facts; self-refund_added; self-refund_removed; self-journal-facts; self-transient-facts; }
+        self-is : match-pop.self ≡ borrow-undo.new
+        value-is : match-pop.value ≡ option-Option-make-Some Entry-Value in-Some.field-0
+      | inr way
+        in-None : { is : pop.result ≡ option-Option-make-None Entry-Value; }
+        self-is : match-pop.self ≡ { accounts = loop-self.self.accounts; logs = loop-self.self.logs; doomed = loop-self.self.doomed; fault = loop-self.self.fault; refund_added = loop-self.self.refund_added; refund_removed = loop-self.self.refund_removed; journal = borrow-pop.new; transient = loop-self.self.transient; }
+        value-is : match-pop.value ≡ pop.result
+      }
+      ranges-match-pop : { self-accounts-facts; self-logs-facts; self-doomed-facts; self-refund_added; self-refund_removed; self-journal-facts; self-transient-facts; }
+      -- no longer known: loop-self-test, borrow-pop, pop, ranges-returned-self-journal, match-pop, ranges-match-pop
+      loop-self-test : { is : saturating_sub-count.result ≤ loop-self.for-counter; }
+      borrow-truncate : { new : vec-Vec-Value Log-Value alloc-Global-Value; }
+      truncate : { result : ⊤; ensures : ⟦keeps : self.new ≡ take len self.old; drops : specs.vec.AllFrom len self.old T-Drop.dropped⟧ where self = { old = loop-self.self.logs; new = borrow-truncate.new; }, len = args.to.logs; }
+      ranges-returned-self-logs : { self-logs-facts; }
+      borrow-truncate-2 : { new : vec-Vec-Value ℕ alloc-Global-Value; }
+      truncate-2 : { result : ⊤; ensures : ⟦keeps : self.new ≡ take len self.old; drops : specs.vec.AllFrom len self.old T-Drop.dropped⟧ where self = { old = loop-self.self.doomed; new = borrow-truncate-2.new; }, len = args.to.doomed; }
+      ranges-returned-self-doomed : { self-doomed-facts; }
+      end-self : args.self.new ≡ { accounts = loop-self.self.accounts; logs = borrow-truncate.new; doomed = borrow-truncate-2.new; fault = loop-self.self.fault; refund_added = loop-self.self.refund_added; refund_removed = args.to.refund_removed; journal = loop-self.self.journal; transient = loop-self.self.transient; }
+    goal returns-clause-refund_added, line 1043 : ⟦self.new.refund_added ≡ to.refund_added⟧ where self = args.self, to = args.to
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.host.crate.needs use impl-Host-revert-returns-clause-refund_added-goal
+      pub impl-Host-revert-returns-clause-refund_added {𝓁} : impl-Host-revert-returns-clause-refund_added-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-Host-revert-returns-clause-refund_added known = grind_qf
+
+found 2 errors
+[138 / 143] Checking the theorem of //tx:tx; 3s processwrapper-sandbox
+[139 / 143] [Prepa] Checking the typing of //tx:tx
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 6.860s, Critical Path: 6.55s
+INFO: 11 processes: 128 action cache hit, 2 internal, 9 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

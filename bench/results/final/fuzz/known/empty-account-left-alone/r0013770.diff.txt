@@ -1,0 +1,3 @@
+known revm deviation: empty-account-left-alone
+accounts: e0a0000000000000000000000000000000000e0a only in binary
+specification: agrees with the binary; the oracle (revm) deviates

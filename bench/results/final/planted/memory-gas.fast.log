@@ -1,0 +1,68 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1632 targets configured).
+[132 / 143] [Prepa] Checking the contracts of //tx:tx
+[134 / 143] Checking the theorem of //interp:engine; 0s processwrapper-sandbox ... (2 actions, 1 running)
+[135 / 143] Checking the theorem of //interp:engine; 2s processwrapper-sandbox ... (3 actions running)
+[136 / 143] Checking the theorem of //interp:engine; 3s processwrapper-sandbox ... (2 actions running)
+[137 / 143] Checking the theorem of //interp:engine; 6s processwrapper-sandbox ... (2 actions, 1 running)
+[138 / 143] Checking the theorem of //interp:engine; 7s processwrapper-sandbox
+ERROR: /home/ubuntu/work/plant-work/interp/BUILD.bazel:143:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 181 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: change the statement, or bring in a hypothesis that rules out the values shown — `grind`: the goal does not follow.
+  --> bazel-out/k8-fastbuild/bin/interp/proofs/Frame.antt:58:49
+   |
+58 |   let square = small_square known.words.result (grind) in
+   |                                                 ^^^^^
+      The hypotheses hold, and the goal fails, where it asks for `known.words.result < 4294967296`, at `known.words.result` = `4294967296`, `known.args.size_in_bytes` = `137438953440`, `known.saturating_add.result` = `137438953472`, `known.saturating_add.result / 32` = `4294967296`, `known.saturating_mul.result` = `12884901888`, `known.saturating_mul-2.result` = `18446744073709551615`,
+        `known.saturating_add-2.result` = `36028809903865855`, `min (known.args.size_in_bytes + 32) 18446744073709551615` = `137438953472`, `min (known.words.result * 3) 18446744073709551615` = `12884901888`, `min (known.words.result * known.words.result) 18446744073709551615`
+      = `18446744073709551615`, `known.saturating_mul-2.result / 512` = `36028797018963967`, `min (known.saturating_mul.result + known.saturating_mul-2.result / 512) 18446744073709551615`
+      = `36028809903865855`, and 2 more terms
+
+error: `frame-memory_cost` has goals that its tactic doesn't prove
+  --> bazel-out/k8-fastbuild/bin/interp/src/frame.rt:64:1
+   |
+64 | pub fn memory_cost(size_in_bytes: u64) -> u64
+   | ^
+      this-call : ThisCall
+      args : { size_in_bytes : ℕ; }
+      ranges : { size_in_bytes : args.size_in_bytes < (2 ^ 64); }
+      saturating_add : { result : ℕ; ensures : ⟦value : $at usize_bits λ bits. result ≡ min (self + other) (2 ^ bits - 1); bounds : self ≤ result × other ≤ result × result ≤ self + other⟧ where self = args.size_in_bytes, other = 32, result = saturating_add.result; range : saturating_add.result < (2 ^ 64); }
+      words : { result : ℕ; is : words.result ≡ saturating_add.result / 32; range : words.result < (2 ^ 64); }
+      saturating_mul : { result : ℕ; ensures : { value : ⟦$at usize_bits λ bits. result ≡ min (self * other) (2 ^ bits - 1)⟧ where self = words.result, other = 3, result = saturating_mul.result; }; range : saturating_mul.result < (2 ^ 64); }
+      saturating_mul-2 : { result : ℕ; ensures : { value : ⟦$at usize_bits λ bits. result ≡ min (self * other) (2 ^ bits - 1)⟧ where self = words.result, other = words.result, result = saturating_mul-2.result; }; range : saturating_mul-2.result < (2 ^ 64); }
+      saturating_add-2 : { result : ℕ; ensures : ⟦value : $at usize_bits λ bits. result ≡ min (self + other) (2 ^ bits - 1); bounds : self ≤ result × other ≤ result × result ≤ self + other⟧ where self = saturating_mul.result, other = saturating_mul-2.result / 512, result = saturating_add-2.result; range : saturating_add-2.result < (2 ^ 64); }
+    goal returns-clause-saturated, line 69 : ⟦result ≡ specs.saturated_memory_cost size_in_bytes⟧ where size_in_bytes = args.size_in_bytes, result = saturating_add-2.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.engine.contracts.frame-memory_cost-ensures-saturated {𝓁} record {} known.this-call known.args.size_in_bytes known.saturating_add-2.result`
+      -- at `Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌*◌ (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32) 3) 18446744073709551615) (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native…`
+      -- = `0`, `Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌*◌ (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32) (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 1844…`
+      -- = `0`, `Prim.Native.Nat.min (Prim.Native.Nat.◌*◌ (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32) (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32)) 18…`
+      -- = `0`, `Prim.Native.Nat.◌*◌ (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32) (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32)`
+      -- = `0`, `Prim.Native.Nat.min (Prim.Native.Nat.◌*◌ (Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32) 3) 18446744073709551615`
+      -- = `0`, `Prim.Native.Nat.◌/◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32` = `0`
+      -- `Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615` = `31`, `known.saturating_add-2.result` = `3`, `known.args.size_in_bytes` = `0`
+      -- `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.min (Prim.Native.Nat.◌+◌ known.args.size_in_bytes 31) 18446744073709551615) 32` = `31`, `known.saturating_add.result` = `32`, `known.words.result` = `1`
+      -- and 11 more terms
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.engine.crate.needs use frame-memory_cost-returns-clause-saturated-goal
+      pub frame-memory_cost-returns-clause-saturated {𝓁} : frame-memory_cost-returns-clause-saturated-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      frame-memory_cost-returns-clause-saturated known = grind_qf
+
+found 2 errors
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 17.476s, Critical Path: 17.12s
+INFO: 16 processes: 123 action cache hit, 2 internal, 14 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

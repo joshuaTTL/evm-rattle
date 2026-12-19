@@ -1,0 +1,56 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1632 targets configured).
+[132 / 143] [Prepa] Checking the theorem of //interp:engine
+[134 / 143] Checking the theorem of //interp:engine; 0s processwrapper-sandbox ... (2 actions, 1 running)
+[135 / 143] Checking the theorem of //interp:engine; 2s processwrapper-sandbox ... (3 actions running)
+[136 / 143] Checking the theorem of //interp:engine; 4s processwrapper-sandbox ... (2 actions running)
+[137 / 143] Checking the theorem of //interp:engine; 6s processwrapper-sandbox ... (2 actions, 1 running)
+[138 / 143] Checking the theorem of //interp:engine; 7s processwrapper-sandbox
+ERROR: /home/ubuntu/work/plant-work/interp/BUILD.bazel:143:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 181 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `ops-jump` has goals that its tactic doesn't prove
+   --> bazel-out/k8-fastbuild/bin/interp/src/ops.rt:700:1
+    |
+700 | fn jump(frame: &mut Frame) -> Result<(), Exit>
+    | ^
+      this-call : ThisCall
+      args : { frame : MutValue frame-Frame-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { frame-pc : args.frame.old.pc < (address_space target); frame-stack-facts : vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) args.frame.old.stack; frame-memory-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.memory; frame-gas_left : args.frame.old.gas_left < (2 ^ 64); frame-output-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.output; frame-return_data-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.return_data; frame-jump_destinations-facts : vec-Vec-facts Bool alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) args.frame.old.jump_destinations; frame-target : args.frame.old.target < (address_space target); }
+      borrow-one : { new : frame-Frame-Value; }
+      one-destination : { result : result-Result-Value U256-Value frame-Exit-Value; ensures : ⟦step : elim (specs.one frame.old cost) [ inl it ↦ (result ≡ Ok it.0) × (frame.new ≡ it.1) | inr exit ↦ result ≡ Err exit ]⟧ where frame = { old = args.frame.old; new = borrow-one.new; }, cost = 8, result = one-destination.result; range-variants : { Ok : (this-field-0 : U256-Value) → (one-destination.result ≡ result-Result-make-Ok U256-Value frame-Exit-Value this-field-0) → BothFacts (this-field-0.w0 < (2 ^ 64)) (BothFacts (this-field-0.w1 < (2 ^ 64)) (BothFacts (this-field-0.w2 < (2 ^ 64)) (this-field-0.w3 < (2 ^ 64)))); }; }
+      ranges-returned-frame : { frame-pc; frame-stack-facts; frame-memory-facts; frame-gas_left; frame-output-facts; frame-return_data-facts; frame-jump_destinations-facts; frame-target; }
+      in_err-destination : { field-0 : frame-Exit-Value; is : one-destination.result ≡ result-Result-make-Err U256-Value frame-Exit-Value in_err-destination.field-0; }
+      ranges-value-field-0 : { value-variants : { Halt : (this-field-0 : ℕ) → (in_err-destination.field-0 ≡ frame-Exit-make-Halt this-field-0) → this-field-0 < (2 ^ 32); .. }; }
+      end-frame : args.frame.new ≡ borrow-one.new
+      -- no longer known: in_err-destination, ranges-value-field-0, end-frame
+      in_ok-destination : { field-0 : U256-Value; is : one-destination.result ≡ result-Result-make-Ok U256-Value frame-Exit-Value in_ok-destination.field-0; }
+      ranges-value-field-0 : { value-w0 : in_ok-destination.field-0.w0 < (2 ^ 64); value-w1 : in_ok-destination.field-0.w1 < (2 ^ 64); value-w2 : in_ok-destination.field-0.w2 < (2 ^ 64); value-w3 : in_ok-destination.field-0.w3 < (2 ^ 64); }
+      position-target : { result : ℕ; ensures : { value : ⟦result ≡ specs.position x⟧ where x = in_ok-destination.field-0, result = position-target.result; }; range : position-target.result < (address_space target); }
+      end-frame : args.frame.new ≡ { pc = position-target.result; stack = borrow-one.new.stack; memory = borrow-one.new.memory; gas_left = borrow-one.new.gas_left; running = borrow-one.new.running; output = borrow-one.new.output; return_data = borrow-one.new.return_data; jump_destinations = borrow-one.new.jump_destinations; target = borrow-one.new.target; }
+    goal returns-clause-step, line 706 : ⟦elim (specs.jump frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ]⟧ where frame = args.frame, result = result-Result-make-Ok ⊤ frame-Exit-Value { }
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.engine.crate.needs use ops-jump-returns-clause-step-goal
+      pub ops-jump-returns-clause-step {𝓁} : ops-jump-returns-clause-step-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      ops-jump-returns-clause-step known = grind_qf
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 17.649s, Critical Path: 17.33s
+INFO: 17 processes: 122 action cache hit, 2 internal, 15 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully
