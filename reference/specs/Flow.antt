@@ -113,7 +113,7 @@ abbrev pub mload : frame-Frame → frame-Frame ⊎ frame-Exit
 mload f =
   and_then (popped f) (λ a.
   and_then (reached a.1 a.0 (of_word 32) 3) (λ it.
-  finished it.1 (of_word (of_big_endian (sliced it.1 it.0.start 32) % M))))
+  finished it.1 (of_word (of_big_endian (sliced it.1 it.0.start 32)))))
 
 -- MSTORE: pop the offset and the value, pay 3 and for the 32 bytes there, write the value as 32
 -- bytes with the most significant first, move on.

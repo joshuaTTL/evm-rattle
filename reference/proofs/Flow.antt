@@ -21,10 +21,10 @@ from Rattle.engine.specs.Machine use
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.engine.specs.Flow use copy_size
 from Rattle.engine.crate.proofs.FlowLists use
-    copy_size_cases, cost_small, extended_length, low_byte, range_shape, size_with_cases, sliced_length, size_with_covers, square_le, touched_area
+    copy_size_cases, cost_small, extended_length, low_byte, range_shape, size_with_cases, sliced_length, word_of_bytes, size_with_covers, square_le, touched_area
 
 -- MLOAD. The sum of the cost does not saturate, the grown memory holds the 32 bytes, so `slice`
--- gives them, and the word that is pushed is the word of their number.
+-- gives them. Their number is below 2^256, so the word that is pushed is the word of that number.
 pub ops-mload-returns-clause-step : goal.ops-mload-returns-clause-step-goal
 ops-mload-returns-clause-step known =
   let before = known.borrow-pop.new in
@@ -40,10 +40,16 @@ ops-mload-returns-clause-step known =
   let long = extended_length known.borrow-charge.new area.grown in
   let covered : area.start + 32 ≤ length known.borrow-extend.new.memory =
     grind only (long, known.extend.ensures.step, facts.1, facts.2) in
-  let pushed : value.result ≡ of_word (of_big_endian known.in_ok-slice.field-0.now % M) =
-    of_word_is value.result (of_big_endian known.in_ok-slice.field-0.now % M)
-      value.range-w0 value.range-w1 value.range-w2 value.range-w3 value.ensures.value in
-  grind (thirty_two, is, facts.0, covered, pushed)
+  let bytes = known.in_ok-slice.field-0.now in
+  let read : bytes ≡ sliced known.borrow-extend.new area.start 32 =
+    grind only (known.slice.ensures.value, known.in_ok-slice.is, covered) in
+  let count : length bytes ≡ 32 =
+    grind only (read, sliced_length known.borrow-extend.new area.start 32 covered) in
+  let whole = word_of_bytes bytes known.ranges-value-field-0-3.value-items count in
+  let pushed : value.result ≡ of_word (of_big_endian bytes) =
+    of_word_is value.result (of_big_endian bytes)
+      value.range-w0 value.range-w1 value.range-w2 value.range-w3 (value.ensures.value ∙ whole) in
+  grind (thirty_two, is, facts.0, covered, read, pushed)
 
 -- MSTORE. The sum of the cost does not saturate, and the grown memory holds the 32 bytes.
 pub ops-mstore-returns-clause-step : goal.ops-mstore-returns-clause-step-goal
