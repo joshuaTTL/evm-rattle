@@ -64,6 +64,7 @@ pub fn delegated_address(code: &[u8]) -> Option<U256>
 
 /// The code of a delegation to `address`: `0xef0100` and the address, or nothing for the zero
 /// address.
+#[inline]
 fn delegation_code(address: U256) -> Vec<u8>
     ensures rule { result ≡ specs.delegation_code address }
 {
@@ -78,6 +79,7 @@ fn delegation_code(address: U256) -> Vec<u8>
 }
 
 /// One authorization of the transaction. `Err` if recovering its authority is out of scope.
+#[inline]
 fn apply_authorization(host: &mut Host, chain_id: U256, auth: &Authorization) -> Result<(), Unsupported>
     ensures refused { elim result [ Ok unit ↦ (specs.authorized chain_id auth.now host.old).0 ≡ false | Err refusal ↦ ((specs.authorized chain_id auth.now host.old).0 ≡ true) × (refusal.reason ≡ 8) ] }
     ensures left { host.new ≡ (specs.authorized chain_id auth.now host.old).1 }

@@ -20,6 +20,10 @@ from Rattle.engine.specs.World use Aborts, Act, Acts, Proceeds, Unwinds
 from Rattle.engine.specs.Messages use
     Answer, Child, after_host, beneath, ended, entered, execute, generic_create, host_step, moved_on, process_message,
     turns
+from Rattle.engine.specs.Messages use
+    call, callcode, create, created, delegatecall, generic_call, message_called, process_create_message,
+    process_message_call, staticcall
+from Rattle.engine.types use system-Call
 from Rattle.u256.types use U256
 from Rattle.host.types use Host
 from std.Path use ap, subst, sym, ◌∙◌
@@ -346,3 +350,140 @@ ended_unsupported mark (Unwinds kept host) answer result reason left world is ac
 ended_unsupported mark (Aborts exit host) answer result reason left world is acts failed =
   let same : exit ≡ Unsupported reason = grind (acts.0, failed) in
   grind (is, same, acts.1)
+
+-- ---- More fuel never changes an answer
+
+-- A meaning of messages that answers wherever another does, with the same answer.
+abbrev pub Below : Child → Child → Type 0
+Below child more = (h : Host) (m : Message) (answer : Answer) → child h m ≡ Some answer → more h m ≡ Some answer
+
+pub generic_call_more : (child more : Child) (message : Message) (sent : system-Call) (f : frame-Frame) (h : Host)
+  (act : Act) → Below child more
+  → generic_call child message sent f h ≡ Some act → generic_call more message sent f h ≡ Some act
+generic_call_more child more message sent f h act grows is = grind (is, grows)
+
+pub call_more : (child more : Child) (message : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → Below child more → call child message f h ≡ Some act → call more message f h ≡ Some act
+call_more child more message f h act grows is = grind (is, grows)
+
+pub callcode_more : (child more : Child) (message : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → Below child more → callcode child message f h ≡ Some act → callcode more message f h ≡ Some act
+callcode_more child more message f h act grows is = grind (is, grows)
+
+pub delegatecall_more : (child more : Child) (message : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → Below child more → delegatecall child message f h ≡ Some act → delegatecall more message f h ≡ Some act
+delegatecall_more child more message f h act grows is = grind (is, grows)
+
+pub staticcall_more : (child more : Child) (message : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → Below child more → staticcall child message f h ≡ Some act → staticcall more message f h ≡ Some act
+staticcall_more child more message f h act grows is = grind (is, grows)
+
+pub created_more : (child more : Child) (h : Host) (m : Message) (answer : Answer)
+  → Below child more → created child h m ≡ Some answer → created more h m ≡ Some answer
+created_more child more h m answer grows is = grind (is, grows)
+
+pub generic_create_more : (child more : Child) (message : Message) (endowment address : U256) (init_code : List ℕ)
+  (f : frame-Frame) (h : Host) (act : Act) → Below child more
+  → generic_create child message endowment address init_code f h ≡ Some act
+  → generic_create more message endowment address init_code f h ≡ Some act
+generic_create_more child more message endowment address init_code f h act grows is = grind (is, grows)
+
+pub create_more : (child more : Child) (message : Message) (salted : Bool) (f : frame-Frame) (h : Host) (act : Act)
+  → Below child more → create child message salted f h ≡ Some act → create more message salted f h ≡ Some act
+create_more child more message salted f h act grows is = grind (is, grows)
+
+pub host_step_more : (child more : Child) (message : Message) (op : ℕ) (f : frame-Frame) (h : Host) (act : Act)
+  → Below child more → host_step child message op f h ≡ Some act → host_step more message op f h ≡ Some act
+host_step_more child more message op f h act grows is =
+  grind (is, call_more child more message f h act grows, callcode_more child more message f h act grows,
+    delegatecall_more child more message f h act grows, staticcall_more child more message f h act grows,
+    create_more child more message false f h act grows, create_more child more message true f h act grows)
+
+-- The rest and the instruction of the host both answer wherever others do.
+pub after_both : (rest more : frame-Frame → Host → Option Act) (start before : ℕ) (it other : Option Act) (act : Act)
+  → ((next : frame-Frame) (world : Host) → rest next world ≡ Some act → more next world ≡ Some act)
+  → ((inner : Act) → it ≡ Some inner → other ≡ Some inner)
+  → after_host rest start before it ≡ Some act → after_host more start before other ≡ Some act
+after_both rest more start before None other act grows same is = absurd (grind (is))
+after_both rest more start before (Some inner) None act grows same is = absurd (grind (same inner refl))
+after_both rest more start before (Some (Proceeds next world)) (Some o) act grows same is =
+  grind (is, grows next world, same (Proceeds next world) refl)
+after_both rest more start before (Some (Unwinds kept world)) (Some o) act grows same is =
+  grind (is, same (Unwinds kept world) refl)
+after_both rest more start before (Some (Aborts exit world)) (Some o) act grows same is =
+  grind (is, same (Aborts exit world) refl)
+
+pub round_both : (rest more : frame-Frame → Host → Option Act) (f : frame-Frame) (h : Host) (outcome : Outcome)
+  (step other : ℕ → frame-Frame → Option Act) (act : Act)
+  → ((next : frame-Frame) (world : Host) → rest next world ≡ Some act → more next world ≡ Some act)
+  → ((op : ℕ) (last : frame-Frame) (inner : Act) → step op last ≡ Some inner → other op last ≡ Some inner)
+  → round rest f h outcome step ≡ Some act → round more f h outcome other ≡ Some act
+round_both rest more f h (Stopped last Done) step other act grows same is = is
+round_both rest more f h (Stopped last (AtHost op)) step other act grows same is =
+  after_both rest more f.gas_left last.gas_left (step op last) (other op last) act grows (same op last) is
+round_both rest more f h (Reverted kept) step other act grows same is = is
+round_both rest more f h (Failed exit) step other act grows same is = is
+
+-- Messages that answer in more cases never change the answer of the turns.
+pub turns_more : (fuel : ℕ) (child more : Child) (env : Env) (m : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → Below child more → turns fuel child env m f h ≡ Some act → turns fuel more env m f h ≡ Some act
+turns_more zero child more env m f h act grows is = absurd (grind (is))
+turns_more (suc k) child more env m f h act grows is =
+  round_both (λ next world. turns k child env m next world) (λ next world. turns k more env m next world) f h
+    (run_frame env m f) (λ op last. host_step child m op last h) (λ op last. host_step more m op last h) act
+    (λ next world. turns_more k child more env m next world act grows)
+    (λ op last inner. host_step_more child more m op last h inner grows) is
+
+pub execute_more : (fuel : ℕ) (child more : Child) (env : Env) (m : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → Below child more → execute fuel child env m f h ≡ Some act → execute (suc fuel) more env m f h ≡ Some act
+execute_more fuel child more env m f h act grows is =
+  let both : turns fuel child env m f h ≡ Some act → turns (suc fuel) more env m f h ≡ Some act =
+    λ ran. more_turns fuel more env m f h act (turns_more fuel child more env m f h act grows ran) in
+  grind (is, both)
+
+pub bound_is : {A B : Type 0} (it : Option A) (rest : A → Option B) (a : A) (b : B)
+  → it ≡ Some a → rest a ≡ Some b → elim it [ None ↦ None | Some a ↦ rest a ] ≡ Some b
+bound_is None rest a b known is = absurd (grind (known))
+bound_is (Some x) rest a b known is = grind (known, is)
+
+-- More fuel never changes the answer of a message.
+pub more_fuel : (fuel : ℕ) (env : Env) → Below (process_message fuel env) (process_message (suc fuel) env)
+more_fuel zero env h m answer is = absurd (grind (is))
+more_fuel (suc k) env h m answer is =
+  let it = bound_some
+    (execute k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target)) (entered h m))
+    (λ act. ended (checkpoint h) act) answer is in
+  let next = execute_more k (process_message k env) (process_message (suc k) env) env m
+    (fresh m.code m.gas (index_of h m.current_target)) (entered h m) it.0 (more_fuel k env) it.1 in
+  bound_is
+    (execute (suc k) (process_message (suc k) env) env m (fresh m.code m.gas (index_of h m.current_target))
+      (entered h m))
+    (λ act. ended (checkpoint h) act) it.0 answer next it.2
+
+pub later_fuel : (extra fuel : ℕ) (env : Env) (h : Host) (m : Message) (answer : Answer)
+  → process_message fuel env h m ≡ Some answer → process_message (extra + fuel) env h m ≡ Some answer
+later_fuel zero fuel env h m answer is = grind (is)
+later_fuel (suc e) fuel env h m answer is =
+  let step = more_fuel (e + fuel) env h m answer (later_fuel e fuel env h m answer is) in
+  grind (step)
+
+-- Two fuels that both answer give the same answer: the answer of a message does not depend on
+-- the fuel.
+pub fuel_agrees : (one other : ℕ) (env : Env) (h : Host) (m : Message) (x y : Answer)
+  → process_message one env h m ≡ Some x → process_message other env h m ≡ Some y → x ≡ y
+fuel_agrees one other env h m x y first second =
+  grind (later_fuel other one env h m x first, later_fuel one other env h m y second)
+
+pub more_create_fuel : (fuel : ℕ) (env : Env) (h : Host) (m : Message) (answer : Answer)
+  → process_create_message fuel env h m ≡ Some answer → process_create_message (suc fuel) env h m ≡ Some answer
+more_create_fuel fuel env h m answer is =
+  created_more (process_message fuel env) (process_message (suc fuel) env) h m answer (more_fuel fuel env) is
+
+pub more_called_fuel : (fuel : ℕ) (env : Env) (h : Host) (m : Message) (answer : Answer)
+  → message_called fuel env h m ≡ Some answer → message_called (suc fuel) env h m ≡ Some answer
+more_called_fuel fuel env h m answer is = grind (is, more_fuel fuel env)
+
+pub more_call_fuel : (fuel : ℕ) (env : Env) (h : Host) (m : Message) (answer : Answer)
+  → process_message_call fuel env h m ≡ Some answer → process_message_call (suc fuel) env h m ≡ Some answer
+more_call_fuel fuel env h m answer is =
+  grind (is, more_create_fuel fuel env, more_called_fuel fuel env)
