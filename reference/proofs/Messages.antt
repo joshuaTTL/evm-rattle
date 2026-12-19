@@ -10,13 +10,18 @@ from Rattle.common.types use Halt as Halted
 from Rattle.common.types use Revert as Undone
 from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
 from Rattle.engine.types use Host as AtHost
-from Rattle.engine.specs.Machine use advanced, fresh
-from Rattle.engine.specs.Run use Ends, Failed, Outcome, Reverted, Stopped, run_frame
+from Rattle.engine.specs.Machine use advanced, fresh, popped
+from Rattle.engine.specs.Run use Ends, Failed, Outcome, Reverted, Stopped, run, run_frame
+from Rattle.engine.crate.proofs.RunReverts use run_never_fails_reverted
 from Rattle.host.types use Checkpoint
 from Rattle.host.specs.State use checkpoint
 from Rattle.host.specs.Journal use reverted
 from Rattle.host.specs.Accounts use index_of
 from Rattle.engine.specs.World use Aborts, Act, Acts, Proceeds, Unwinds
+from Rattle.engine.specs.World use
+    balance, extcodecopy, extcodehash, extcodesize, log_end, log_n, selfbalance, sload, sstore, tload, topics_from,
+    tstore, under
+from Rattle.engine.specs.Messages use precompile_ended, precompiled, selfdestruct
 from Rattle.engine.specs.Messages use
     Answer, Child, after_host, beneath, ended, entered, execute, generic_create, host_step, moved_on, process_message,
     turns
@@ -500,3 +505,183 @@ pub call_fuel_agrees : (one other : ℕ) (env : Env) (h : Host) (m : Message) (x
   → process_message_call one env h m ≡ Some x → process_message_call other env h m ≡ Some y → x ≡ y
 call_fuel_agrees one other env h m x y first second =
   grind (later_call_fuel other one env h m x first, later_call_fuel one other env h m y second)
+
+-- ---- No failure has the reason `Revert`
+
+-- A revert leaves its frame (`Unwinds`). So `ended` has an answer for every way that the code of a
+-- message ends, and a message is `None` only where its code is.
+
+pub balance_named : (f : frame-Frame) (h world : Host) → balance f h ≢ Aborts Revert world
+balance_named f h world is = grind (is)
+
+pub extcodesize_named : (f : frame-Frame) (h world : Host) → extcodesize f h ≢ Aborts Revert world
+extcodesize_named f h world is = grind (is)
+
+pub extcodecopy_named : (f : frame-Frame) (h world : Host) → extcodecopy f h ≢ Aborts Revert world
+extcodecopy_named f h world is = grind (is)
+
+pub extcodehash_named : (f : frame-Frame) (h world : Host) → extcodehash f h ≢ Aborts Revert world
+extcodehash_named f h world is = grind (is)
+
+pub selfbalance_named : (f : frame-Frame) (h world : Host) → selfbalance f h ≢ Aborts Revert world
+selfbalance_named f h world is = grind (is)
+
+pub sload_named : (f : frame-Frame) (h world : Host) → sload f h ≢ Aborts Revert world
+sload_named f h world is = grind (is)
+
+pub sstore_named : (is_static : Bool) (f : frame-Frame) (h world : Host) → sstore is_static f h ≢ Aborts Revert world
+sstore_named is_static f h world is = grind (is)
+
+pub tload_named : (target : U256) (f : frame-Frame) (h world : Host) → tload target f h ≢ Aborts Revert world
+tload_named target f h world is = grind (is)
+
+pub tstore_named : (target : U256) (is_static : Bool) (f : frame-Frame) (h world : Host)
+  → tstore target is_static f h ≢ Aborts Revert world
+tstore_named target is_static f h world is = grind (is)
+
+pub topics_named : (left : ℕ) (topics : List U256) (f : frame-Frame) → topics_from left topics f ≢ inr Revert
+topics_named zero topics f is = grind (is)
+topics_named (suc left) topics f is =
+  let rest : (more : List U256) (next : frame-Frame) → topics_from left more next ≢ inr Revert =
+    λ more next. topics_named left more next in
+  grind (is, rest)
+
+-- A part that stops the instruction with the reason `Revert`: the part itself failed so, or the
+-- rest did.
+pub under_aborts : {A : Type 0} (h : Host) (r : A ⊎ frame-Exit) (rest : A → Act) (world : Host)
+  → (r ≢ inr Revert) → under h r rest ≡ Aborts Revert world
+  → (v : A) × (r ≡ inl v) × (rest v ≡ Aborts Revert world)
+under_aborts h (inl v) rest world named is = (v, refl, is)
+under_aborts h (inr exit) rest world named is = absurd (grind (is, named))
+
+pub log_end_named : (target : U256) (is_static : Bool) (count : ℕ) (start size : U256) (topics : List U256)
+  (f : frame-Frame) (h world : Host) → log_end target is_static count start size topics f h ≢ Aborts Revert world
+log_end_named target is_static count start size topics f h world is = grind (is)
+
+pub popped_named : (f : frame-Frame) → popped f ≢ inr Revert
+popped_named f is = grind (is)
+
+pub log_named : (target : U256) (is_static : Bool) (count : ℕ) (f : frame-Frame) (h world : Host)
+  → log_n target is_static count f h ≢ Aborts Revert world
+log_named target is_static count f h world is =
+  let first = under_aborts h (popped f)
+    (λ a. under h (popped a.1) (λ b. under h (topics_from count [] b.1) (λ t.
+      log_end target is_static count a.0 b.0 t.0 t.1 h))) world (popped_named f) is in
+  let second = under_aborts h (popped first.0.1)
+    (λ b. under h (topics_from count [] b.1) (λ t.
+      log_end target is_static count first.0.0 b.0 t.0 t.1 h)) world (popped_named first.0.1) first.2 in
+  let third = under_aborts h (topics_from count [] second.0.1)
+    (λ t. log_end target is_static count first.0.0 second.0.0 t.0 t.1 h) world
+    (topics_named count [] second.0.1) second.2 in
+  log_end_named target is_static count first.0.0 second.0.0 third.0.0 third.0.1 h world third.2
+
+pub selfdestruct_named : (is_static : Bool) (f : frame-Frame) (h world : Host)
+  → selfdestruct is_static f h ≢ Aborts Revert world
+selfdestruct_named is_static f h world is = grind (is)
+
+pub call_named : (child : Child) (message : Message) (f : frame-Frame) (h world : Host)
+  → call child message f h ≢ Some (Aborts Revert world)
+call_named child message f h world is = grind (is)
+
+pub callcode_named : (child : Child) (message : Message) (f : frame-Frame) (h world : Host)
+  → callcode child message f h ≢ Some (Aborts Revert world)
+callcode_named child message f h world is = grind (is)
+
+pub delegatecall_named : (child : Child) (message : Message) (f : frame-Frame) (h world : Host)
+  → delegatecall child message f h ≢ Some (Aborts Revert world)
+delegatecall_named child message f h world is = grind (is)
+
+pub staticcall_named : (child : Child) (message : Message) (f : frame-Frame) (h world : Host)
+  → staticcall child message f h ≢ Some (Aborts Revert world)
+staticcall_named child message f h world is = grind (is)
+
+pub create_named : (child : Child) (message : Message) (salted : Bool) (f : frame-Frame) (h world : Host)
+  → create child message salted f h ≢ Some (Aborts Revert world)
+create_named child message salted f h world is = grind (is)
+
+pub host_step_named : (child : Child) (message : Message) (op : ℕ) (f : frame-Frame) (h world : Host)
+  → host_step child message op f h ≢ Some (Aborts Revert world)
+host_step_named child message op f h world is =
+  grind (is, balance_named f h world, extcodesize_named f h world, extcodecopy_named f h world,
+    extcodehash_named f h world, selfbalance_named f h world, sload_named f h world,
+    sstore_named message.is_static f h world, tload_named message.current_target f h world,
+    tstore_named message.current_target message.is_static f h world,
+    log_named message.current_target message.is_static (op - 160) f h world,
+    selfdestruct_named message.is_static f h world, call_named child message f h world,
+    callcode_named child message f h world, delegatecall_named child message f h world,
+    staticcall_named child message f h world, create_named child message false f h world,
+    create_named child message true f h world)
+
+pub after_named : (rest : frame-Frame → Host → Option Act) (start before : ℕ) (it : Option Act) (world : Host)
+  → ((next : frame-Frame) (other : Host) → rest next other ≢ Some (Aborts Revert world))
+  → (it ≢ Some (Aborts Revert world))
+  → after_host rest start before it ≢ Some (Aborts Revert world)
+after_named rest start before None world never named is = grind (is)
+after_named rest start before (Some (Proceeds next other)) world never named is = grind (is, never next other)
+after_named rest start before (Some (Unwinds kept other)) world never named is = grind (is)
+after_named rest start before (Some (Aborts exit other)) world never named is = grind (is, named)
+
+pub round_named : (rest : frame-Frame → Host → Option Act) (f : frame-Frame) (h : Host) (outcome : Outcome)
+  (step : ℕ → frame-Frame → Option Act) (world : Host)
+  → ((next : frame-Frame) (other : Host) → rest next other ≢ Some (Aborts Revert world))
+  → ((op : ℕ) (last : frame-Frame) → step op last ≢ Some (Aborts Revert world))
+  → (outcome ≢ Failed Revert)
+  → round rest f h outcome step ≢ Some (Aborts Revert world)
+round_named rest f h (Stopped last Done) step world never named failed is = grind (is)
+round_named rest f h (Stopped last (AtHost op)) step world never named failed is =
+  after_named rest f.gas_left last.gas_left (step op last) world never (named op last) is
+round_named rest f h (Reverted kept) step world never named failed is = grind (is)
+round_named rest f h (Failed exit) step world never named failed is = grind (is, failed)
+
+pub whole_named : (it : Option Outcome) → (it ≢ Some (Failed Revert))
+  → elim it [ None ↦ Failed (Unsupported 10) | Some outcome ↦ outcome ] ≢ Failed Revert
+whole_named None named is = grind (is)
+whole_named (Some outcome) named is = grind (is, named)
+
+pub turns_named : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h world : Host)
+  → turns fuel child env m f h ≢ Some (Aborts Revert world)
+turns_named zero child env m f h world is = grind (is)
+turns_named (suc k) child env m f h world is =
+  round_named (λ next other. turns k child env m next other) f h (run_frame env m f)
+    (λ op last. host_step child m op last h) world
+    (λ next other. turns_named k child env m next other world)
+    (λ op last. host_step_named child m op last h world)
+    (whole_named (run (suc f.gas_left) env m f) (run_never_fails_reverted (suc f.gas_left) env m f)) is
+
+pub precompiled_named : (address : ℕ) (input : List ℕ) (f : frame-Frame) (h world : Host)
+  → precompiled address input f h ≢ Some (Aborts Revert world)
+precompiled_named address input f h world is = grind (is)
+
+pub execute_named : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h world : Host)
+  → execute fuel child env m f h ≢ Some (Aborts Revert world)
+execute_named fuel child env m f h world is =
+  grind (is, turns_named fuel child env m f h world, λ (address : ℕ). precompiled_named address m.«data» f h world)
+
+-- `ended` has an answer for every end that is no failure with the reason `Revert`.
+pub ended_answers : (mark : Checkpoint) (act : Act) → ((world : Host) → act ≢ Aborts Revert world)
+  → (answer : Answer) × (ended mark act ≡ Some answer)
+ended_answers mark (Proceeds last world) named =
+  ((Ok (record { status = Success; gas_left = last.gas_left; output = last.output }), world), refl)
+ended_answers mark (Unwinds kept world) named =
+  ((Ok (record { status = Undone; gas_left = kept.gas_left; output = kept.output }), reverted world mark), refl)
+ended_answers mark (Aborts (Halt reason) world) named =
+  ((Ok (record { status = Halted reason; gas_left = 0; output = [] }), reverted world mark), refl)
+ended_answers mark (Aborts Revert world) named = absurd (named world refl)
+ended_answers mark (Aborts (Unsupported reason) world) named =
+  ((Err (record { reason = reason }), world), refl)
+
+-- A message whose code has an end has an answer: `process_message` is `None` only where
+-- `execute` is.
+pub message_ends : (k : ℕ) (env : Env) (h : Host) (m : Message) (act : Act)
+  → execute k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target)) (entered h m)
+      ≡ Some act
+  → (answer : Answer) × (process_message (suc k) env h m ≡ Some answer)
+message_ends k env h m act ran =
+  let named : (world : Host) → act ≢ Aborts Revert world =
+    λ world same. execute_named k (process_message k env) env m
+      (fresh m.code m.gas (index_of h m.current_target)) (entered h m) world (grind (ran, same)) in
+  let it = ended_answers (checkpoint h) act named in
+  (it.0,
+   bound_is
+     (execute k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target)) (entered h m))
+     (λ end. ended (checkpoint h) end) act it.0 ran it.1)

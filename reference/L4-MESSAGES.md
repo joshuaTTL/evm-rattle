@@ -200,6 +200,9 @@ loop-auth = λ now.
 | `later_fuel`, **`fuel_agrees`** | `process_message fuel … ≡ Some answer → process_message (extra + fuel) … ≡ Some answer`; two fuels that both answer give the same answer |
 | `more_create_fuel`, `more_called_fuel`, `more_call_fuel`, `later_call_fuel`, **`call_fuel_agrees`** | the same for `process_create_message`, `message_called` and `process_message_call` |
 
+| `…_named` (`balance_named` … `host_step_named`, `turns_named`, `precompiled_named`, **`execute_named`**) | no instruction, loop or message code ends in `Aborts Revert`: a revert leaves its frame (`Unwinds`); built on `RunReverts.run_never_fails_reverted` |
+| `ended_answers`, **`message_ends`** | `ended` has an answer for every other end; `execute k (process_message k env) … ≡ Some act → (answer : Answer) × (process_message (suc k) env h m ≡ Some answer)` |
+
 No contract needs these: a contract is used at the fuel of the hypothesis. They say that the
 fuel is no part of the meaning: `process_message_call fuel env h m`, where it is `Some`, is one
 answer for all fuels.
@@ -230,13 +233,20 @@ From `process_message_call(host, env, message)`:
 1. **A precompiled contract other than SHA-256 and the identity that runs** (`precompiled`): the
    contract of `precompiles::run` gives the whole result for the addresses 2 and 4 only. When it
    has more, add an arm to `specs.precompiled`; `execute` is proved by the default tactic.
-2. **`Aborts Revert` in `ended`**: a revert leaves its frame (`Unwinds`), and no specification
-   function gives a failure with the reason `Revert` and no frame; this is not proved, so `ended`
-   says nothing there.
-3. **Fuel that runs out.** No statement without fuel is proved: "for every input there are a fuel
-   and an answer" needs 1 and 2, and that the gas of a frame goes down at every turn (the check of
-   the loop, which the specification mirrors as `Aborts (Unsupported 10)`, never fires) and that
-   the depth is bounded by 1024.
+2. **Fuel that runs out.** No statement without fuel is proved. "For every input there are a
+   fuel and an answer" needs 1, and a bound on the fuel: each turn of the loop lowers the gas of
+   the frame (the specification mirrors the check of the loop, so this holds by its text) and no
+   message runs below depth 1024.
+
+`ended` is `None` for a failure with the reason `Revert` and no frame. That never happens, and it
+is proved: `execute_named` (no end of `execute` is `Aborts Revert`), so `message_ends`: where
+`execute k …` is `Some`, `process_message (suc k) …` is `Some`. A message is `None` only where
+its code is.
+
+The check of the loop on the gas is mirrored, not proved away: `after_host` gives
+`Aborts (Unsupported 10)` when a frame goes on with no less gas. That it never does needs
+`…_spends` lemmas for the calls and the creates (the gas that a message leaves is at most the gas
+that it was sent), which are not here.
 
 ## Planted bugs (each refused by `bazel build //reference:engine`, then restored)
 
