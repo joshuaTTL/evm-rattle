@@ -39,6 +39,10 @@ from Rattle.precompiles.specs.Gas use identity_run, sha256_run
 from Rattle.precompiles.specs.Runs use blake2f_run, ripemd160_run, unsupported_run
 from Rattle.precompiles.specs use modexp_run
 from Rattle.precompiles.specs.Gas use charged as charged_gas
+from Rattle.precompiles.specs use blake2f_charged, finished, modexp_charged, modexp_result
+from Rattle.precompiles.specs.Blake2 use output as blake2f_output
+from Rattle.precompiles.types use Halt as Refused
+from Rattle.precompiles.types use Unsupported as Beyond
 from Rattle.engine.crate.proofs.WorldLemmas use
     balance_quiet, balance_spends, extcodecopy_quiet, extcodecopy_spends, extcodehash_quiet, extcodehash_spends,
     extcodesize_quiet, extcodesize_spends, log_quiet, log_spends, selfbalance_quiet, selfbalance_spends,
@@ -1314,3 +1318,212 @@ host_step_quiet child message op f h kept world is =
     callcode_quiet child message f h kept world, delegatecall_quiet child message f h kept world,
     staticcall_quiet child message f h kept world, create_quiet child message false f h kept world,
     create_quiet child message true f h kept world)
+
+-- ---- A message gives back at most the gas that it was sent
+
+-- The frame that an instruction or a run of them leaves, if it leaves one, has at most `gas`.
+abbrev pub Fine : Act → ℕ → Type 0
+Fine act gas =
+  elim act [
+    Proceeds last world ↦ last.gas_left ≤ gas
+  | Unwinds kept world ↦ kept.gas_left ≤ gas
+  | Aborts exit world ↦ ⊤ ]
+
+pub fine_more : (act : Act) (less more : ℕ) → less ≤ more → Fine act less → Fine act more
+fine_more (Proceeds last world) less more least fine = omega (least, fine)
+fine_more (Unwinds kept world) less more least fine = omega (least, fine)
+fine_more (Aborts exit world) less more least fine = grind
+
+pub after_kept : (rest : frame-Frame → Host → Option Act) (start before : ℕ) (it : Option Act) (act : Act)
+  → before ≤ start
+  → ((next : frame-Frame) (world : Host) → next.gas_left < start → rest next world ≡ Some act
+      → Fine act next.gas_left)
+  → ((next : frame-Frame) (world : Host) → it ≡ Some (Proceeds next world) → next.gas_left < before)
+  → ((kept : frame-Frame) (world : Host) → it ≢ Some (Unwinds kept world))
+  → after_host rest start before it ≡ Some act → Fine act start
+after_kept rest start before None act least deeper spends quiet is = absurd (grind (is))
+after_kept rest start before (Some (Proceeds next world)) act least deeper spends quiet is =
+  let less = spends next world refl in
+  either_way next.running
+    (λ on. fine_more act next.gas_left start (omega (less, least))
+      (deeper next world (omega (less, least)) (grind (is, on, less, least))))
+    (λ off.
+      let same : Proceeds next world ≡ act = grind (is, off) in
+      let here : Fine (Proceeds next world) start = omega (less, least) in
+      subst (λ x. Fine x start) same here)
+after_kept rest start before (Some (Unwinds kept world)) act least deeper spends quiet is =
+  absurd (quiet kept world refl)
+after_kept rest start before (Some (Aborts exit world)) act least deeper spends quiet is =
+  let same : Aborts exit world ≡ act = grind (is) in
+  let here : Fine (Aborts exit world) start = grind in
+  subst (λ x. Fine x start) same here
+
+pub round_kept : (rest : frame-Frame → Host → Option Act) (f : frame-Frame) (h : Host) (outcome : Outcome)
+  (step : ℕ → frame-Frame → Option Act) (act : Act)
+  → Kept outcome f.gas_left
+  → ((next : frame-Frame) (world : Host) → next.gas_left < f.gas_left → rest next world ≡ Some act
+      → Fine act next.gas_left)
+  → ((op : ℕ) (last next : frame-Frame) (world : Host) → last.gas_left ≤ f.gas_left
+      → step op last ≡ Some (Proceeds next world) → next.gas_left < last.gas_left)
+  → ((op : ℕ) (last kept : frame-Frame) (world : Host) → step op last ≢ Some (Unwinds kept world))
+  → round rest f h outcome step ≡ Some act → Fine act f.gas_left
+round_kept rest f h (Stopped last Done) step act kept deeper spends quiet is =
+  let same : Proceeds last h ≡ act = grind (is) in
+  let here : Fine (Proceeds last h) f.gas_left = kept in
+  subst (λ x. Fine x f.gas_left) same here
+round_kept rest f h (Stopped last (AtHost op)) step act kept deeper spends quiet is =
+  after_kept rest f.gas_left last.gas_left (step op last) act kept deeper
+    (λ next world at. spends op last next world kept at) (λ frame world. quiet op last frame world) is
+round_kept rest f h (Reverted frame) step act kept deeper spends quiet is =
+  let same : Unwinds frame h ≡ act = grind (is) in
+  let here : Fine (Unwinds frame h) f.gas_left = kept in
+  subst (λ x. Fine x f.gas_left) same here
+round_kept rest f h (Failed exit) step act kept deeper spends quiet is =
+  let same : Aborts exit h ≡ act = grind (is) in
+  let here : Fine (Aborts exit h) f.gas_left = grind in
+  subst (λ x. Fine x f.gas_left) same here
+
+-- The loop of a frame never raises the gas.
+pub turns_kept : (n : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → Thrifty child → f.gas_left ≤ LIMIT → turns n child env m f h ≡ Some act → Fine act f.gas_left
+turns_kept zero child env m f h act thrifty small is = absurd (grind (is))
+turns_kept (suc k) child env m f h act thrifty small is =
+  round_kept (λ next world. turns k child env m next world) f h (run_frame env m f)
+    (λ op last. host_step child m op last h) act (frame_kept env m f)
+    (λ next world less ran. turns_kept k child env m next world act thrifty (omega (less, small)) ran)
+    (λ op last next world least at.
+      host_step_spends child m op last h next world thrifty (omega (least, small)) at)
+    (λ op last kept world. host_step_quiet child m op last h kept world) is
+
+-- A precompiled contract leaves at most the gas that it had.
+pub charged_less : (test : Bool) (gas cost left : ℕ)
+  → cond test (charged_gas gas cost) None ≡ Some left → left ≤ gas
+charged_less true gas cost left is = grind (is)
+charged_less false gas cost left is = absurd (grind (is))
+
+pub sha256_less : (input : List ℕ) (gas : ℕ) → (sha256_run input gas).0 ≤ gas
+sha256_less input gas = grind
+
+pub ripemd160_less : (input : List ℕ) (gas : ℕ) → (ripemd160_run input gas).0 ≤ gas
+ripemd160_less input gas = grind
+
+pub identity_less : (input : List ℕ) (gas : ℕ) → (identity_run input gas).0 ≤ gas
+identity_less input gas = grind
+
+pub unsupported_less : (address gas : ℕ) → (unsupported_run address gas).0 ≤ gas
+unsupported_less address gas = grind
+
+abbrev pub settle : Option ℕ → List ℕ → ℕ × Gave
+settle charged output = elim charged [ Some left ↦ (left, Returned output) | None ↦ (0, Refused) ]
+
+pub run_less : (charged : Option ℕ) (gas : ℕ) (output : List ℕ)
+  → ((left : ℕ) → charged ≡ Some left → left ≤ gas) → (settle charged output).0 ≤ gas
+run_less (Some left) gas output fits = fits left refl
+run_less None gas output fits = omega
+
+pub finished_less : (charged : Option ℕ) (gas : ℕ) (output : List ℕ)
+  → ((left : ℕ) → charged ≡ Some left → left ≤ gas) → (finished charged output).0 ≤ gas
+finished_less (Some left) gas output fits = fits left refl
+finished_less None gas output fits = omega
+
+pub modexp_less : (input : List ℕ) (gas : ℕ) → (modexp_run input gas).0 ≤ gas
+modexp_less input gas =
+  run_less (modexp_charged input gas) gas (modexp_result input) (λ left at. charged_less _ gas _ left at)
+
+pub blake2f_less : (input : List ℕ) (gas : ℕ) → (blake2f_run input gas).0 ≤ gas
+blake2f_less input gas =
+  finished_less (blake2f_charged input gas) gas (blake2f_output input) (λ left at. charged_less _ gas _ left at)
+
+-- One of the runs is the answer, and has what all of them have.
+pub one_run : (P : ℕ × Gave → Type 0) (address : ℕ) (end : ℕ × Gave → Act) (a b c x d e : ℕ × Gave)
+  → P a → P b → P c → P x → P d → P e
+  → (it : ℕ × Gave) × (P it)
+    × (cond (eqb address 2) (Some (end a)) (
+       cond (eqb address 3) (Some (end b)) (
+       cond (eqb address 4) (Some (end c)) (
+       cond (eqb address 5) (Some (end x)) (
+       cond (eqb address 9) (Some (end d)) (
+       Some (end e)))))) ≡ Some (end it))
+one_run P address end a b c x d e pa pb pc px pd pe =
+  either_way (eqb address 2) (λ on. (a, pa, grind (on))) (λ no2.
+  either_way (eqb address 3) (λ on. (b, pb, grind (on, no2))) (λ no3.
+  either_way (eqb address 4) (λ on. (c, pc, grind (on, no2, no3))) (λ no4.
+  either_way (eqb address 5) (λ on. (x, px, grind (on, no2, no3, no4))) (λ no5.
+  either_way (eqb address 9) (λ on. (d, pd, grind (on, no2, no3, no4, no5))) (λ no9.
+    (e, pe, grind (no2, no3, no4, no5, no9)))))))
+
+pub ended_fine : (gave : Gave) (left : ℕ) (f : frame-Frame) (h : Host) → left ≤ f.gas_left
+  → Fine (elim gave [
+      Returned output ↦ Proceeds (with_precompile_output f left output) h
+    | Refused ↦ Aborts (Halt 10) h
+    | Beyond reason ↦ Aborts (Unsupported reason) h ]) f.gas_left
+ended_fine (Returned output) left f h small = small
+ended_fine Refused left f h small = grind
+ended_fine (Beyond reason) left f h small = grind
+
+pub precompiled_kept : (address : ℕ) (input : List ℕ) (f : frame-Frame) (h : Host) (act : Act)
+  → precompiled address input f h ≡ Some act → Fine act f.gas_left
+precompiled_kept address input f h act is =
+  let it = one_run (λ r. r.0 ≤ f.gas_left) address (λ r. precompile_ended r f h)
+    (sha256_run input f.gas_left) (ripemd160_run input f.gas_left) (identity_run input f.gas_left)
+    (modexp_run input f.gas_left) (blake2f_run input f.gas_left) (unsupported_run address f.gas_left)
+    (sha256_less input f.gas_left) (ripemd160_less input f.gas_left) (identity_less input f.gas_left)
+    (modexp_less input f.gas_left) (blake2f_less input f.gas_left) (unsupported_less address f.gas_left) in
+  let same : precompile_ended it.0 f h ≡ act = some_same (precompile_ended it.0 f h) act (sym it.2 ∙ is) in
+  subst (λ x. Fine x f.gas_left) same (ended_fine it.0.1 it.0.0 f h it.1)
+
+pub pick_any : {A : Type 0} (P : A → Type 0) (test : Bool) (one other : A) → P one → P other
+  → P (cond test one other)
+pick_any P true one other first second = first
+pick_any P false one other first second = second
+
+-- What holds of the turns, of a message that does nothing and of every precompiled contract
+-- holds of `execute`.
+pub shape_holds : (P : Option Act → Type 0) (code_address : Option U256) (disabled : Bool)
+  (turned other : Option Act) (pre : U256 → Option Act)
+  → P turned → P other → ((a : U256) → P (pre a))
+  → P (elim code_address [
+        None ↦ turned
+      | Some a ↦ cond (is_precompile a) (cond disabled other (pre a)) turned ])
+shape_holds P None disabled turned other pre qt qo qp = qt
+shape_holds P (Some a) disabled turned other pre qt qo qp =
+  pick_any P (is_precompile a) (cond disabled other (pre a)) turned
+    (pick_any P disabled other (pre a) qo (qp a)) qt
+
+pub execute_kept : (k : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h : Host) (act : Act)
+  → Thrifty child → f.gas_left ≤ LIMIT → execute k child env m f h ≡ Some act → Fine act f.gas_left
+execute_kept k child env m f h act thrifty small is =
+  shape_holds (λ it. it ≡ Some act → Fine act f.gas_left) m.code_address m.disable_precompiles
+    (turns k child env m f h) (Some (Proceeds f h)) (λ a. precompiled a.w0 m.«data» f h)
+    (λ ran. turns_kept k child env m f h act thrifty small ran)
+    (λ same.
+      let here : Fine (Proceeds f h) f.gas_left = omega in
+      subst (λ x. Fine x f.gas_left) (some_same (Proceeds f h) act same) here)
+    (λ a ran. precompiled_kept a.w0 m.«data» f h act ran) is
+
+pub ended_kept : (mark : Checkpoint) (act : Act) (answer : Answer) (gas : ℕ)
+  → Fine act gas → ended mark act ≡ Some answer → gas_of answer ≤ gas
+ended_kept mark (Proceeds last world) answer gas fine is = grind (is, fine)
+ended_kept mark (Unwinds kept world) answer gas fine is = grind (is, fine)
+ended_kept mark (Aborts exit world) answer gas fine is = grind (is)
+
+-- A message gives back at most the gas that it was sent.
+pub message_thrifty : (fuel : ℕ) (env : Env) → Thrifty (process_message fuel env)
+message_thrifty zero env h m answer small is = absurd (grind (is))
+message_thrifty (suc k) env h m answer small is =
+  let it = bound_some
+    (execute k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target)) (entered h m))
+    (λ act. ended (checkpoint h) act) answer is in
+  ended_kept (checkpoint h) it.0 answer m.gas
+    (execute_kept k (process_message k env) env m (fresh m.code m.gas (index_of h m.current_target))
+      (entered h m) it.0 (message_thrifty k env) small it.1)
+    it.2
+
+-- So an instruction that asks the host and goes on leaves less gas than the frame had, whatever
+-- the fuel of the messages below.
+pub host_spends : (depth : ℕ) (env : Env) (message : Message) (op : ℕ) (f : frame-Frame) (h : Host)
+  (next : frame-Frame) (world : Host)
+  → f.gas_left ≤ LIMIT → host_step (process_message depth env) message op f h ≡ Some (Proceeds next world)
+  → next.gas_left < f.gas_left
+host_spends depth env message op f h next world small is =
+  host_step_spends (process_message depth env) message op f h next world (message_thrifty depth env) small is
