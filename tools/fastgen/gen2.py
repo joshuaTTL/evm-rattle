@@ -179,7 +179,7 @@ if gas >= BASE && len < LIMIT {
 for depth in range(16):
     arm(f'0x{0x80 + depth:02x}', 'DUP1 to DUP16' if depth == 0 else '', f'''let len = frame.stack.len();
 if gas >= VERY_LOW && {depth} < len && len < LIMIT {{
-    let value = item(&frame.stack, len - 1 - {depth});
+    let value = item_apart(&frame.stack, len - 1 - {depth});
     frame.stack.push(value);
     gas -= VERY_LOW;
     pc += 1;

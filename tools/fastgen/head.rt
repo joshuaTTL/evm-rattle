@@ -67,6 +67,16 @@ fn item(stack: &Vec<U256>, at: usize) -> U256
     stack[at]
 }
 
+/// The item at a place that the stack has, read a limb at a time (see `limbs`): for a copy of
+/// an item that an arithmetic instruction may have just left there.
+#[inline(always)]
+fn item_apart(stack: &Vec<U256>, at: usize) -> U256
+    requires { at < length stack.now }
+    ensures { result ≡ get_or stack.now at specs.zero }
+{
+    limbs(&stack[at])
+}
+
 /// Puts the result where the operand of an instruction that takes one was: on a stack of `len`
 /// items, at the top.
 #[inline(always)]

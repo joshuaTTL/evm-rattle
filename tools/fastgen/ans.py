@@ -105,7 +105,7 @@ def answer(goal, line, names):
         it = f"dup_n {d['depth']} {HELD}"
         goes = (f"dup_goes {d['depth']} {B} {first('len-len')}.result _ _ _ _\n"
                 f"      {small} {first('len-len')}.ensures.value {first('if-gas')}.is {first('if-len', 0)}.is {first('if-len', 1)}.is\n"
-                f"      {first('item')}.ensures.value {first('push')}.ensures.value known.gas.is known.pc.is")
+                f"      {first('item_apart')}.ensures.value {first('push')}.ensures.value known.gas.is known.pc.is")
     elif kind == 'swap':
         it = f"swap_n {d['depth']} {HELD}"
         goes = (f"swap_goes {d['depth']} {B} {first('len-len')}.result _ _ _\n"

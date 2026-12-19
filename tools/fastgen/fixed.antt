@@ -43,6 +43,12 @@ pub local-item-returns : goal.local-item-returns-goal
 local-item-returns known =
   grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value)
 
+-- The same item, read a limb at a time.
+pub local-item_apart-returns : goal.local-item_apart-returns-goal
+local-item_apart-returns known =
+  grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value,
+    known.limbs.ensures.value)
+
 -- The two writes of a swap.
 pub local-swap_items-returns : goal.local-swap_items-returns-goal
 local-swap_items-returns known =

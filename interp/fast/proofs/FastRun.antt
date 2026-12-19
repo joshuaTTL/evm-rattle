@@ -43,6 +43,12 @@ pub local-item-returns : goal.local-item-returns-goal
 local-item-returns known =
   grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value)
 
+-- The same item, read a limb at a time.
+pub local-item_apart-returns : goal.local-item_apart-returns-goal
+local-item_apart-returns known =
+  grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value,
+    known.limbs.ensures.value)
+
 -- The two writes of a swap.
 pub local-swap_items-returns : goal.local-swap_items-returns-goal
 local-swap_items-returns known =
@@ -1340,7 +1346,7 @@ local-run-steps-preserved-79 known =
     known.steps.invariant known.prove known.in_128.is refl refl
     (dup_goes 0 b known.steps.pc known.steps.gas known.len-len-in_128.result _ _ _ _
       known.prove.2 known.len-len-in_128.ensures.value known.if-gas-ge3-in_128.is known.if-len-then-gas-ge3.is known.if-len-lt1024-then-len.is
-      known.item-value-then-len-lt1024.ensures.value known.push-then-len-lt1024-10.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value.ensures.value known.push-then-len-lt1024-10.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x81, dup
@@ -1352,7 +1358,7 @@ local-run-steps-preserved-80 known =
     known.steps.invariant known.prove known.in_129.is refl refl
     (dup_goes 1 b known.steps.pc known.steps.gas known.len-len-in_129.result _ _ _ _
       known.prove.2 known.len-len-in_129.ensures.value known.if-gas-ge3-in_129.is known.if-len-then-gas-ge3-2.is known.if-len-lt1024-then-len-2.is
-      known.item-value-then-len-lt1024-2.ensures.value known.push-then-len-lt1024-11.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024.ensures.value known.push-then-len-lt1024-11.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x82, dup
@@ -1364,7 +1370,7 @@ local-run-steps-preserved-81 known =
     known.steps.invariant known.prove known.in_130.is refl refl
     (dup_goes 2 b known.steps.pc known.steps.gas known.len-len-in_130.result _ _ _ _
       known.prove.2 known.len-len-in_130.ensures.value known.if-gas-ge3-in_130.is known.if-len-then-gas-ge3-3.is known.if-len-lt1024-then-len-3.is
-      known.item-value-then-len-lt1024-3.ensures.value known.push-then-len-lt1024-12.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-2.ensures.value known.push-then-len-lt1024-12.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x83, dup
@@ -1376,7 +1382,7 @@ local-run-steps-preserved-82 known =
     known.steps.invariant known.prove known.in_131.is refl refl
     (dup_goes 3 b known.steps.pc known.steps.gas known.len-len-in_131.result _ _ _ _
       known.prove.2 known.len-len-in_131.ensures.value known.if-gas-ge3-in_131.is known.if-len-then-gas-ge3-4.is known.if-len-lt1024-then-len-4.is
-      known.item-value-then-len-lt1024-4.ensures.value known.push-then-len-lt1024-13.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-3.ensures.value known.push-then-len-lt1024-13.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x84, dup
@@ -1388,7 +1394,7 @@ local-run-steps-preserved-83 known =
     known.steps.invariant known.prove known.in_132.is refl refl
     (dup_goes 4 b known.steps.pc known.steps.gas known.len-len-in_132.result _ _ _ _
       known.prove.2 known.len-len-in_132.ensures.value known.if-gas-ge3-in_132.is known.if-len-then-gas-ge3-5.is known.if-len-lt1024-then-len-5.is
-      known.item-value-then-len-lt1024-5.ensures.value known.push-then-len-lt1024-14.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-4.ensures.value known.push-then-len-lt1024-14.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x85, dup
@@ -1400,7 +1406,7 @@ local-run-steps-preserved-84 known =
     known.steps.invariant known.prove known.in_133.is refl refl
     (dup_goes 5 b known.steps.pc known.steps.gas known.len-len-in_133.result _ _ _ _
       known.prove.2 known.len-len-in_133.ensures.value known.if-gas-ge3-in_133.is known.if-len-then-gas-ge3-6.is known.if-len-lt1024-then-len-6.is
-      known.item-value-then-len-lt1024-6.ensures.value known.push-then-len-lt1024-15.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-5.ensures.value known.push-then-len-lt1024-15.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x86, dup
@@ -1412,7 +1418,7 @@ local-run-steps-preserved-85 known =
     known.steps.invariant known.prove known.in_134.is refl refl
     (dup_goes 6 b known.steps.pc known.steps.gas known.len-len-in_134.result _ _ _ _
       known.prove.2 known.len-len-in_134.ensures.value known.if-gas-ge3-in_134.is known.if-len-then-gas-ge3-7.is known.if-len-lt1024-then-len-7.is
-      known.item-value-then-len-lt1024-7.ensures.value known.push-then-len-lt1024-16.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-6.ensures.value known.push-then-len-lt1024-16.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x87, dup
@@ -1424,7 +1430,7 @@ local-run-steps-preserved-86 known =
     known.steps.invariant known.prove known.in_135.is refl refl
     (dup_goes 7 b known.steps.pc known.steps.gas known.len-len-in_135.result _ _ _ _
       known.prove.2 known.len-len-in_135.ensures.value known.if-gas-ge3-in_135.is known.if-len-then-gas-ge3-8.is known.if-len-lt1024-then-len-8.is
-      known.item-value-then-len-lt1024-8.ensures.value known.push-then-len-lt1024-17.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-7.ensures.value known.push-then-len-lt1024-17.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x88, dup
@@ -1436,7 +1442,7 @@ local-run-steps-preserved-87 known =
     known.steps.invariant known.prove known.in_136.is refl refl
     (dup_goes 8 b known.steps.pc known.steps.gas known.len-len-in_136.result _ _ _ _
       known.prove.2 known.len-len-in_136.ensures.value known.if-gas-ge3-in_136.is known.if-len-then-gas-ge3-9.is known.if-len-lt1024-then-len-9.is
-      known.item-value-then-len-lt1024-9.ensures.value known.push-then-len-lt1024-18.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-8.ensures.value known.push-then-len-lt1024-18.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x89, dup
@@ -1448,7 +1454,7 @@ local-run-steps-preserved-88 known =
     known.steps.invariant known.prove known.in_137.is refl refl
     (dup_goes 9 b known.steps.pc known.steps.gas known.len-len-in_137.result _ _ _ _
       known.prove.2 known.len-len-in_137.ensures.value known.if-gas-ge3-in_137.is known.if-len-then-gas-ge3-10.is known.if-len-lt1024-then-len-10.is
-      known.item-value-then-len-lt1024-10.ensures.value known.push-then-len-lt1024-19.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-9.ensures.value known.push-then-len-lt1024-19.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x8a, dup
@@ -1460,7 +1466,7 @@ local-run-steps-preserved-89 known =
     known.steps.invariant known.prove known.in_138.is refl refl
     (dup_goes 10 b known.steps.pc known.steps.gas known.len-len-in_138.result _ _ _ _
       known.prove.2 known.len-len-in_138.ensures.value known.if-gas-ge3-in_138.is known.if-len-then-gas-ge3-11.is known.if-len-lt1024-then-len-11.is
-      known.item-value-then-len-lt1024-11.ensures.value known.push-then-len-lt1024-20.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-10.ensures.value known.push-then-len-lt1024-20.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x8b, dup
@@ -1472,7 +1478,7 @@ local-run-steps-preserved-90 known =
     known.steps.invariant known.prove known.in_139.is refl refl
     (dup_goes 11 b known.steps.pc known.steps.gas known.len-len-in_139.result _ _ _ _
       known.prove.2 known.len-len-in_139.ensures.value known.if-gas-ge3-in_139.is known.if-len-then-gas-ge3-12.is known.if-len-lt1024-then-len-12.is
-      known.item-value-then-len-lt1024-12.ensures.value known.push-then-len-lt1024-21.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-11.ensures.value known.push-then-len-lt1024-21.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x8c, dup
@@ -1484,7 +1490,7 @@ local-run-steps-preserved-91 known =
     known.steps.invariant known.prove known.in_140.is refl refl
     (dup_goes 12 b known.steps.pc known.steps.gas known.len-len-in_140.result _ _ _ _
       known.prove.2 known.len-len-in_140.ensures.value known.if-gas-ge3-in_140.is known.if-len-then-gas-ge3-13.is known.if-len-lt1024-then-len-13.is
-      known.item-value-then-len-lt1024-13.ensures.value known.push-then-len-lt1024-22.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-12.ensures.value known.push-then-len-lt1024-22.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x8d, dup
@@ -1496,7 +1502,7 @@ local-run-steps-preserved-92 known =
     known.steps.invariant known.prove known.in_141.is refl refl
     (dup_goes 13 b known.steps.pc known.steps.gas known.len-len-in_141.result _ _ _ _
       known.prove.2 known.len-len-in_141.ensures.value known.if-gas-ge3-in_141.is known.if-len-then-gas-ge3-14.is known.if-len-lt1024-then-len-14.is
-      known.item-value-then-len-lt1024-14.ensures.value known.push-then-len-lt1024-23.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-13.ensures.value known.push-then-len-lt1024-23.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x8e, dup
@@ -1508,7 +1514,7 @@ local-run-steps-preserved-93 known =
     known.steps.invariant known.prove known.in_142.is refl refl
     (dup_goes 14 b known.steps.pc known.steps.gas known.len-len-in_142.result _ _ _ _
       known.prove.2 known.len-len-in_142.ensures.value known.if-gas-ge3-in_142.is known.if-len-then-gas-ge3-15.is known.if-len-lt1024-then-len-15.is
-      known.item-value-then-len-lt1024-15.ensures.value known.push-then-len-lt1024-24.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-14.ensures.value known.push-then-len-lt1024-24.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x8f, dup
@@ -1520,7 +1526,7 @@ local-run-steps-preserved-94 known =
     known.steps.invariant known.prove known.in_143.is refl refl
     (dup_goes 15 b known.steps.pc known.steps.gas known.len-len-in_143.result _ _ _ _
       known.prove.2 known.len-len-in_143.ensures.value known.if-gas-ge3-in_143.is known.if-len-then-gas-ge3-16.is known.if-len-lt1024-then-len-16.is
-      known.item-value-then-len-lt1024-16.ensures.value known.push-then-len-lt1024-25.ensures.value known.gas.is known.pc.is)
+      known.item_apart-value-then-len-lt1024-15.ensures.value known.push-then-len-lt1024-25.ensures.value known.gas.is known.pc.is)
     refl
 
 -- 0x90, swap
