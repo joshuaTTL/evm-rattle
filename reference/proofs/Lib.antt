@@ -14,4 +14,5 @@ pub mod Run
 pub mod Calls
 pub mod WorldLemmas
 pub mod Rules
+pub mod System
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

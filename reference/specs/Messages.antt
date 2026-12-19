@@ -1,0 +1,136 @@
+-- Calls, creates and whole messages: what each leaves of the frame and of the host.
+--
+-- A call or a create runs another message, and that message runs calls of its own. So the meaning
+-- of an instruction that starts a message takes the meaning of the message that it starts as a
+-- parameter, `child`: a function from the host and the message to what the message returns and
+-- the host that it leaves, or `None` where that is not known (the fuel of `process_message` ran
+-- out). Every function here is written in the order in which the code runs, and names the host
+-- that is left in every case, also when the code fails.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌, ◌%◌, ◌^◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, max, min, not, ⊤
+from Rattle.common.types use Env, FrameResult, Message, Status, Success
+from Rattle.common.types use Halt as Halted
+from Rattle.common.types use Revert as Undone
+from Rattle.common.types use Unsupported as Refusal
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.engine.types use Halt, Revert, Unsupported, frame-Exit, frame-Frame, system-Call, system-Ranges
+from Rattle.engine.specs.Machine use
+    LIMIT, advanced, and_then, charged, extended, extension_cost, gave_back, popped, pushed, range, size_with,
+    sliced, with_gas, written
+from Rattle.engine.specs.Machine use zero as zero_word
+from Rattle.engine.specs.Arithmetic use with_running
+from Rattle.engine.specs.Calls use saturated_message_call_gas
+from Rattle.engine.specs.Rules use
+    call_extra_gas, callcode_extra_gas, code_deposit, create2_address, create_address, init_code_fits,
+    plain_call_extra_gas, saturated_create_gas, selfdestruct_gas
+from Rattle.engine.specs.World use Aborts, Act, Proceeds, Unwinds, access_cost, under, within
+from Rattle.host.types use Checkpoint, Host
+from Rattle.host.specs.State use
+    account_warm, balance, checked, checkpoint, increment_nonce, move_ether, nonce, set_balance, warm_account
+from Rattle.host.specs.Journal use reverted
+from Rattle.host.specs.Accounts use
+    clear_storage, code, doom, index_of, is_alive, is_created, is_deployable, mark_created, set_code, with_account
+from Rattle.u256.types use U256
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, word
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- Small parts
+
+-- The word 1.
+abbrev pub one_word : U256
+one_word = record { w0 = 1; w1 = 0; w2 = 0; w3 = 0 }
+
+-- The address that a word names: its low 160 bits.
+abbrev pub address_of : U256 → U256
+address_of x = of_word (word x % 2 ^ 160)
+
+-- Whether a message ended well.
+abbrev pub is_success : Status → Bool
+is_success status = elim status [ Success ↦ true | Undone ↦ false | Halted reason ↦ false ]
+
+-- The frame with other return data.
+abbrev pub with_return_data : frame-Frame → List ℕ → frame-Frame
+with_return_data f bytes = record {
+  pc = f.pc; stack = f.stack; memory = f.memory; gas_left = f.gas_left; running = f.running;
+  output = f.output; return_data = bytes; jump_destinations = f.jump_destinations;
+  target = f.target }
+
+-- `is_valid_delegation`: the code is 0xef0100 and 20 bytes of an address.
+abbrev pub is_valid_delegation : List ℕ → Bool
+is_valid_delegation bytes =
+  eqb (length bytes) 23 && eqb (get_or bytes 0 0) 239 && eqb (get_or bytes 1 0) 1 && eqb (get_or bytes 2 0) 0
+
+-- `get_delegated_code_address`: the address in the code of a delegation.
+abbrev pub delegated_address : List ℕ → Option U256
+delegated_address bytes =
+  cond (is_valid_delegation bytes) (Some (of_word (of_big_endian (take 20 (drop 3 bytes)) % M))) None
+
+-- ---- SELFDESTRUCT
+
+-- SELFDESTRUCT: pop the beneficiary; find its account (which adds one that is absent) and make it
+-- warm; read whether it is alive and the balance of the account that the frame runs as; pay; in
+-- a static frame halt (6); move the balance; if the account was created in this transaction, set
+-- its balance to zero and mark it for deletion; the frame stops.
+abbrev pub selfdestruct : Bool → frame-Frame → Host → Act
+selfdestruct is_static f h =
+  under h (popped f) (λ a.
+  let index = index_of h (address_of a.0) in
+  let found = with_account h (address_of a.0) in
+  let warmed = warm_account found index in
+  let read = checked (checked warmed index) f.target in
+  let amount = balance (checked warmed index) f.target in
+  under read
+    (charged a.1 (selfdestruct_gas (account_warm found index) (is_alive warmed index) (eqb (word amount) 0)))
+    (λ paid.
+  cond is_static (Aborts (Halt 6) read) (
+  let moved = move_ether read f.target index amount in
+  Proceeds (with_running paid false)
+    (cond (is_created moved f.target)
+      (doom (set_balance (checked moved f.target) f.target zero_word) f.target)
+      (checked moved f.target)))))
+
+-- ---- The operands of the calls
+
+-- `access_delegation` for the account at `index` with the address `address`: whether it
+-- delegates, the address whose code runs, that code, and the gas for touching the delegate.
+abbrev pub delegation : Host → ℕ → U256 → Bool × U256 × List ℕ × ℕ
+delegation h index address =
+  elim (delegated_address (code h index)) [
+    None ↦ (false, address, code h index, 0)
+  | Some delegate ↦
+      (true, delegate,
+       code (warm_account (with_account (checked h index) delegate) (index_of (checked h index) delegate))
+         (index_of (checked h index) delegate),
+       access_cost (with_account (checked h index) delegate) (index_of (checked h index) delegate)) ]
+
+-- The host that `access_delegation` leaves: the code was read, and a delegate was found, made
+-- warm and read.
+abbrev pub delegation_host : Host → ℕ → U256 → Host
+delegation_host h index address =
+  elim (delegated_address (code h index)) [
+    None ↦ checked h index
+  | Some delegate ↦
+      checked (warm_account (with_account (checked h index) delegate) (index_of (checked h index) delegate))
+        (index_of (checked h index) delegate) ]
+
+-- `pop_ranges`: pop the start and the size of the input and of the output; the ranges; the size
+-- that the memory grows to for both, and the gas for growing.
+abbrev pub ranges : frame-Frame → (system-Ranges × frame-Frame) ⊎ frame-Exit
+ranges f =
+  and_then (popped f) (λ a.
+  and_then (popped a.1) (λ b.
+  and_then (popped b.1) (λ c.
+  and_then (popped c.1) (λ d.
+  and_then (range a.0 b.0) (λ input.
+  and_then (range c.0 d.0) (λ output.
+  inl (record {
+    input_start = input.0; input_size = input.1; output_start = output.0; output_size = output.1;
+    grown = size_with (size_with (length d.1.memory) input.0 input.1) output.0 output.1;
+    cost = extension_cost d.1 (size_with (size_with (length d.1.memory) input.0 input.1) output.0 output.1) },
+    d.1)))))))

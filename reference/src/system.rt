@@ -7,12 +7,13 @@ use crate::ops::{COLD_ACCOUNT_ACCESS, access_cost, account_access_gas};
 use crate::{delegated_address, process_create_message, process_message};
 use common::{
     Env, HALT_INVALID_CONTRACT_PREFIX, HALT_OUT_OF_GAS, HALT_WRITE_IN_STATIC, MAX_CODE_SIZE, MAX_INIT_CODE_SIZE, Message,
-    STACK_DEPTH_LIMIT,
+    STACK_DEPTH_LIMIT, Status,
 };
 use host::Host;
 use u256::U256;
 
 ghost { use Rattle.u256.specs as u256specs };
+ghost { use Rattle.host.specs as hostspecs };
 
 const NEW_ACCOUNT: u64 = 25000;
 const CALL_VALUE: u64 = 9000;
@@ -23,6 +24,25 @@ const CREATE_BASE: u64 = 32000;
 const KECCAK256_PER_WORD: u64 = 6;
 const CODE_INIT_PER_WORD: u64 = 2;
 const CODE_DEPOSIT_PER_BYTE: u64 = 200;
+
+/// The address that a word names: its low 160 bits.
+#[inline]
+fn address_of(word: U256) -> U256
+    ensures value { result ≡ specs.address_of word }
+{
+    word.low_160()
+}
+
+/// `Status::is_success`, with its meaning: whether a message ended well.
+#[inline]
+pub fn succeeded(status: Status) -> bool
+    ensures value { result ≡ specs.is_success status }
+{
+    match status {
+        Status::Success => true,
+        _ => false,
+    }
+}
 
 /// `transfer_gas_cost` of CALL and CALLCODE.
 #[inline]
@@ -193,7 +213,10 @@ fn message_call_gas(value: U256, gas: U256, gas_left: u64, memory_cost: u64, ext
 
 /// `access_delegation`: whether the account delegates, the address whose code runs, that code, and
 /// the gas for touching a delegate.
-fn access_delegation(host: &mut Host, index: usize, address: U256) -> (bool, U256, Vec<u8>, u64) {
+fn access_delegation(host: &mut Host, index: usize, address: U256) -> (bool, U256, Vec<u8>, u64)
+    ensures value { result ≡ specs.delegation host.old index address }
+    ensures left { host.new ≡ specs.delegation_host host.old index address }
+{
     let code = host.code(index);
     match delegated_address(&code) {
         None => (false, address, code, 0),
@@ -278,7 +301,9 @@ struct Ranges {
     cost: u64,
 }
 
-fn pop_ranges(frame: &mut Frame) -> Result<Ranges, Exit> {
+fn pop_ranges(frame: &mut Frame) -> Result<Ranges, Exit>
+    ensures step { elim (specs.ranges frame.old) [ inl it ↦ (result ≡ Ok it.0) × (frame.new ≡ it.1) | inr exit ↦ result ≡ Err exit ] }
+{
     let input_start = frame.pop()?;
     let input_size = frame.pop()?;
     let output_start = frame.pop()?;
@@ -524,8 +549,10 @@ pub fn create(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, 
 }
 
 /// SELFDESTRUCT
-pub fn selfdestruct(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
-    let beneficiary = frame.pop()?.low_160();
+pub fn selfdestruct(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.selfdestruct message.now.is_static frame.old host.old) result frame.new host.new }
+{
+    let beneficiary = address_of(frame.pop()?);
     let beneficiary_index = host.index_of(beneficiary);
     let originator = frame.target;
     let warm = host.warm_account(beneficiary_index);

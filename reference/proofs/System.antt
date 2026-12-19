@@ -1,0 +1,26 @@
+-- The answers for the goals of `system.rt` and of the messages in `lib.rt` that the default
+-- tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod System {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from native.List use elements, get_elem?, get_or, lengths, replicate, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.engine.crate.needs {𝓁} as goal
+
+-- The memory grows to hold both ranges. Where it is already that large, growing costs nothing;
+-- else both sizes are small, and the cost is the exact one.
+pub system-pop_ranges-returns-clause-step : goal.system-pop_ranges-returns-clause-step-goal
+system-pop_ranges-returns-clause-step known =
+  let size = known.size_with-grown-2.result in
+  let memory = known.borrow-pop-4.new.memory in
+  let cases : (size ≡ length memory) ⊎ ((size + 31 < 2 ^ 37) × (length memory + 31 < 2 ^ 37)) = grind in
+  elim cases [
+    inl same ↦ grind (same, known.extension_cost-cost.ensures.none same)
+  | inr small ↦ grind (known.extension_cost-cost.ensures.cost small.0 small.1)
+  ]

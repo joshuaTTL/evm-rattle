@@ -37,7 +37,9 @@ const REFUND_AUTH_PER_EXISTING_ACCOUNT: u64 = 12500;
 const AUTH_REFUND: u64 = AUTH_PER_EMPTY_ACCOUNT - REFUND_AUTH_PER_EXISTING_ACCOUNT;
 
 /// `is_valid_delegation`: the code is `0xef0100` and an address.
-pub fn is_valid_delegation(code: &[u8]) -> bool {
+pub fn is_valid_delegation(code: &[u8]) -> bool
+    ensures rule { result ≡ specs.is_valid_delegation code.now }
+{
     if code.len() != 23 {
         return false;
     }
@@ -48,7 +50,9 @@ pub fn is_valid_delegation(code: &[u8]) -> bool {
 }
 
 /// `get_delegated_code_address`
-pub fn delegated_address(code: &[u8]) -> Option<U256> {
+pub fn delegated_address(code: &[u8]) -> Option<U256>
+    ensures rule { result ≡ specs.delegated_address code.now }
+{
     if !is_valid_delegation(code) {
         return None;
     }
