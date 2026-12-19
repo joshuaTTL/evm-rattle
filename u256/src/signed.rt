@@ -48,6 +48,7 @@ impl U256 {
             specs.HALF ≤ specs.word self → specs.HALF ≤ specs.word other
             → specs.word result ≡ (specs.M - specs.word self) / (specs.M - specs.word other)
         }
+        ensures value { specs.word result ≡ specs.sdiv_value (specs.word self) (specs.word other) }
     {
         if other.is_zero() {
             return U256::ZERO;
@@ -78,6 +79,7 @@ impl U256 {
             specs.HALF ≤ specs.word self → specs.HALF ≤ specs.word other
             → specs.word result ≡ (specs.M - (specs.M - specs.word self) % (specs.M - specs.word other)) % specs.M
         }
+        ensures value { specs.word result ≡ specs.smod_value (specs.word self) (specs.word other) }
     {
         if other.is_zero() {
             return U256::ZERO;
@@ -167,6 +169,7 @@ impl U256 {
             → specs.word result
                 ≡ specs.word value % 2 ^ (8 * (specs.word byte_num + 1)) + specs.M - 2 ^ (8 * (specs.word byte_num + 1))
         }
+        ensures direct { specs.word result ≡ specs.signextend_value (specs.word byte_num) (specs.word value) }
     {
         if !byte_num.fits_u64() {
             return value;

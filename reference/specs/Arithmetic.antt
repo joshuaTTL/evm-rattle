@@ -1,0 +1,100 @@
+-- STOP and the arithmetic instructions, 0x00 to 0x0b: what each makes of the frame, and which of
+-- them an opcode number names.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌
+from Rattle.engine.types use Halt, frame-Exit, frame-Frame
+from Rattle.engine.specs.Machine use advanced, and_then, binary, charged, finished, popped, ternary
+from Rattle.u256.types use U256
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Values use
+    addmod_value, byte_length, div_value, exp_value, mod_value, mulmod_value, sdiv_value,
+    signextend_value, smod_value
+from Rattle.u256.specs.Words use M, word
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+
+-- ---- Parts
+
+-- The frame that runs on, or that has stopped.
+abbrev pub with_running : frame-Frame → Bool → frame-Frame
+with_running f running = record {
+  pc = f.pc; stack = f.stack; memory = f.memory; gas_left = f.gas_left; running = running;
+  output = f.output; return_data = f.return_data; jump_destinations = f.jump_destinations;
+  target = f.target }
+
+-- Pop two operands, the top first, then charge a cost that depends on them.
+abbrev pub two_priced : frame-Frame → (U256 → U256 → ℕ) → (U256 × U256 × frame-Frame) ⊎ frame-Exit
+two_priced f cost =
+  and_then (popped f) (λ a.
+  and_then (popped a.1) (λ b.
+  and_then (charged b.1 (cost a.0 b.0)) (λ paid. inl (a.0, b.0, paid))))
+
+-- An instruction of two operands whose cost depends on them: pop both, charge `cost top second`,
+-- push `op top second`, move on.
+abbrev pub binary_priced :
+  (U256 → U256 → ℕ) → (U256 → U256 → U256) → frame-Frame → frame-Frame ⊎ frame-Exit
+binary_priced cost op f = and_then (two_priced f cost) (λ it. finished it.2 (op it.0 it.1))
+
+-- STOP: the frame stops running, and the counter moves on. It costs nothing and cannot fail.
+abbrev pub stopped : frame-Frame → frame-Frame ⊎ frame-Exit
+stopped f = inl (advanced (with_running f false) 1)
+
+-- The gas of EXP: 10, and 50 for each byte of the exponent.
+abbrev pub exp_cost : ℕ → ℕ
+exp_cost exponent = 10 + 50 * byte_length exponent
+
+-- ---- The instructions, by opcode. The first operand is the top of the stack.
+
+abbrev pub STOP : frame-Frame → frame-Frame ⊎ frame-Exit
+STOP f = stopped f
+
+abbrev pub ADD : frame-Frame → frame-Frame ⊎ frame-Exit
+ADD f = binary 3 (λ x y. of_word ((word x + word y) % M)) f
+
+abbrev pub MUL : frame-Frame → frame-Frame ⊎ frame-Exit
+MUL f = binary 5 (λ x y. of_word ((word x * word y) % M)) f
+
+abbrev pub SUB : frame-Frame → frame-Frame ⊎ frame-Exit
+SUB f = binary 3 (λ x y. of_word ((word x + M - word y) % M)) f
+
+abbrev pub DIV : frame-Frame → frame-Frame ⊎ frame-Exit
+DIV f = binary 5 (λ x y. of_word (div_value (word x) (word y))) f
+
+abbrev pub SDIV : frame-Frame → frame-Frame ⊎ frame-Exit
+SDIV f = binary 5 (λ x y. of_word (sdiv_value (word x) (word y))) f
+
+abbrev pub MOD : frame-Frame → frame-Frame ⊎ frame-Exit
+MOD f = binary 5 (λ x y. of_word (mod_value (word x) (word y))) f
+
+abbrev pub SMOD : frame-Frame → frame-Frame ⊎ frame-Exit
+SMOD f = binary 5 (λ x y. of_word (smod_value (word x) (word y))) f
+
+abbrev pub ADDMOD : frame-Frame → frame-Frame ⊎ frame-Exit
+ADDMOD f = ternary 8 (λ x y n. of_word (addmod_value (word x) (word y) (word n))) f
+
+abbrev pub MULMOD : frame-Frame → frame-Frame ⊎ frame-Exit
+MULMOD f = ternary 8 (λ x y n. of_word (mulmod_value (word x) (word y) (word n))) f
+
+abbrev pub EXP : frame-Frame → frame-Frame ⊎ frame-Exit
+EXP f = binary_priced (λ x y. exp_cost (word y)) (λ x y. of_word (exp_value (word x) (word y))) f
+
+abbrev pub SIGNEXTEND : frame-Frame → frame-Frame ⊎ frame-Exit
+SIGNEXTEND f = binary 5 (λ b x. of_word (signextend_value (word b) (word x))) f
+
+-- The instruction that an opcode number of this group names. Any other number is an invalid
+-- opcode (halt 4).
+abbrev pub arithmetic : ℕ → frame-Frame → frame-Frame ⊎ frame-Exit
+arithmetic op f =
+  cond (eqb op 0) (STOP f)
+  (cond (eqb op 1) (ADD f)
+  (cond (eqb op 2) (MUL f)
+  (cond (eqb op 3) (SUB f)
+  (cond (eqb op 4) (DIV f)
+  (cond (eqb op 5) (SDIV f)
+  (cond (eqb op 6) (MOD f)
+  (cond (eqb op 7) (SMOD f)
+  (cond (eqb op 8) (ADDMOD f)
+  (cond (eqb op 9) (MULMOD f)
+  (cond (eqb op 10) (EXP f)
+  (cond (eqb op 11) (SIGNEXTEND f)
+  (inr (Halt 4)))))))))))))

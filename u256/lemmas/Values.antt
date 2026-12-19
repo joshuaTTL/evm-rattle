@@ -1,0 +1,189 @@
+-- The values of the opcodes (specs/Values.antt) from the case-by-case contracts, and the size of
+-- a number in bytes from its size in bits.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from native.Nat use pow-add, pow-succ', pow-zero
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌≡◌
+from Rattle.u256.specs.Words use W, M, HALF
+from Rattle.u256.specs.Values use
+    byte_length, bytes_within, div_value, mod_value, signextend_value
+from Rattle.u256.specs.Lemmas.Quotients use div_unique
+
+-- ---- DIV and MOD
+
+-- A quotient that multiplies back when the divisor is not zero, and is zero when it is.
+pub div_value_of : (n d q r : ℕ) → (0 < d → q * d + r ≡ n) → (0 < d → r < d) → (d ≡ 0 → q ≡ 0)
+  → q ≡ div_value n d
+div_value_of n d q r whole below by_zero =
+  let cases : (d ≡ 0) ⊎ (0 < d) = omega in
+  elim cases [
+    inl none ↦ grind (by_zero none)
+  | inr some ↦ let is = (div_unique n d q r (whole some) (below some)).0 in grind
+  ]
+
+-- The same for the remainder.
+pub mod_value_of : (n d q r : ℕ) → (0 < d → q * d + r ≡ n) → (0 < d → r < d) → (d ≡ 0 → r ≡ 0)
+  → r ≡ mod_value n d
+mod_value_of n d q r whole below by_zero =
+  let cases : (d ≡ 0) ⊎ (0 < d) = omega in
+  elim cases [
+    inl none ↦ grind (by_zero none)
+  | inr some ↦ let is = (div_unique n d q r (whole some) (below some)).1 in grind
+  ]
+
+-- ---- SIGNEXTEND
+
+-- The three cases of SIGNEXTEND are its value.
+pub signextend_value_of : (b v r : ℕ)
+  → (31 ≤ b → r ≡ v)
+  → (b < 31 → v % 2 ^ (8 * (b + 1)) < 2 ^ (8 * (b + 1) - 1) → r ≡ v % 2 ^ (8 * (b + 1)))
+  → (b < 31 → 2 ^ (8 * (b + 1) - 1) ≤ v % 2 ^ (8 * (b + 1))
+      → r ≡ v % 2 ^ (8 * (b + 1)) + M - 2 ^ (8 * (b + 1)))
+  → r ≡ signextend_value b v
+signextend_value_of b v r whole positive negative =
+  let cases : (31 ≤ b) ⊎ (b < 31) = omega in
+  elim cases [
+    inl far ↦ grind (whole far)
+  | inr near ↦
+      let signs : (v % 2 ^ (8 * (b + 1)) < 2 ^ (8 * (b + 1) - 1))
+                ⊎ (2 ^ (8 * (b + 1) - 1) ≤ v % 2 ^ (8 * (b + 1))) = omega in
+      elim signs [
+        inl lt ↦ grind (positive near lt)
+      | inr ge ↦ grind (negative near ge)
+      ]
+  ]
+
+-- ---- The size in bytes
+
+-- Zero has no bytes, whatever the fuel.
+pub bytes_of_zero : (fuel : ℕ) → bytes_within fuel 0 ≡ 0
+bytes_of_zero zero = refl
+bytes_of_zero (suc fuel) = refl
+
+-- A number with a highest bit is not zero.
+pub no_bits : (e n : ℕ) → e ≡ 0 → (0 < n → 2 ^ (n - 1) ≤ e) → n ≡ 0
+no_bits e n none reached =
+  let cases : (n ≡ 0) ⊎ (0 < n) = omega in
+  elim cases [
+    inl empty ↦ empty
+  | inr some ↦
+      let low = reached some in
+      let pos = two-pow-pos (n - 1) in
+      absurd omega
+  ]
+
+-- A number that is not zero has a bit.
+pub some_bits : (e n : ℕ) → 0 < e → e < 2 ^ n → 0 < n
+some_bits e n some above =
+  let cases : (n ≡ 0) ⊎ (0 < n) = omega in
+  elim cases [
+    inl empty ↦
+      let one : 2 ^ 0 ≡ 1 = pow-zero 2 in
+      let small : e < 2 ^ 0 = grind in
+      absurd omega
+  | inr has ↦ has
+  ]
+
+-- A number of n bits (it is below 2^n, and reaches 2^(n-1) unless n is 0) has (n + 7) / 8 bytes,
+-- with any fuel that is at least the number.
+pub bytes_within_is : (fuel e n : ℕ) → e ≤ fuel → e < 2 ^ n → (0 < n → 2 ^ (n - 1) ≤ e)
+  → bytes_within fuel e ≡ (n + 7) / 8
+bytes_within_is zero e n fits above reached =
+  let none : e ≡ 0 = omega in
+  let empty : n ≡ 0 = no_bits e n none reached in
+  grind
+bytes_within_is (suc fuel) e n fits above reached =
+  let cases : (e ≡ 0) ⊎ (0 < e) = omega in
+  elim cases [
+    inl none ↦
+      let empty : n ≡ 0 = no_bits e n none reached in
+      grind
+  | inr some ↦
+      let has : 0 < n = some_bits e n some above in
+      let low : 2 ^ (n - 1) ≤ e = reached has in
+      let byte : 2 ^ 8 ≡ 256 = refl in
+      let sizes : (n ≤ 8) ⊎ (8 < n) = omega in
+      elim sizes [
+        inl few ↦
+          let most : 2 ^ n ≤ 2 ^ 8 = two-pow-le-two-pow n 8 few in
+          let gone : e / 256 ≡ 0 = omega in
+          let rest : bytes_within fuel 0 ≡ 0 = bytes_of_zero fuel in
+          let step : bytes_within (suc fuel) e ≡ 1 + bytes_within fuel (e / 256) = grind in
+          let last : (n + 7) / 8 ≡ 1 = omega in
+          grind
+      | inr many ↦
+          let whole : n - 8 + 8 ≡ n = omega in
+          let before : n - 9 + 8 ≡ n - 1 = omega in
+          let upper : 2 ^ (n - 8 + 8) ≡ 2 ^ (n - 8) * 2 ^ 8 = pow-add 2 (n - 8) 8 in
+          let lower : 2 ^ (n - 9 + 8) ≡ 2 ^ (n - 9) * 2 ^ 8 = pow-add 2 (n - 9) 8 in
+          let upper_is : 2 ^ n ≡ 2 ^ (n - 8) * 256 = grind in
+          let lower_is : 2 ^ (n - 1) ≡ 2 ^ (n - 9) * 256 = grind in
+          let above_rest : e / 256 < 2 ^ (n - 8) = omega in
+          let same : n - 8 - 1 ≡ n - 9 = omega in
+          let reached_rest : 0 < n - 8 → 2 ^ (n - 8 - 1) ≤ e / 256 =
+            λ any. let least : 2 ^ (n - 9) ≤ e / 256 = omega in grind in
+          let fits_rest : e / 256 ≤ fuel = omega in
+          let rest = bytes_within_is fuel (e / 256) (n - 8) fits_rest above_rest reached_rest in
+          let step : bytes_within (suc fuel) e ≡ 1 + bytes_within fuel (e / 256) = grind in
+          let sum : 1 + (n - 8 + 7) / 8 ≡ (n + 7) / 8 = omega in
+          grind
+      ]
+  ]
+
+-- The gas of EXP counts the bytes of the exponent from its bit length: `bit_length` gives n.
+pub byte_length_is : (e n : ℕ) → e < 2 ^ n → (0 < n → 2 ^ (n - 1) ≤ e) → byte_length e ≡ (n + 7) / 8
+byte_length_is e n above reached = bytes_within_is e e n omega above reached
+
+-- ---- What the size in bytes means: `byte_length e` is the least k with e < 256 ^ k.
+
+-- A number is below 256 to the count of its bytes.
+pub bytes_within_above : (fuel e : ℕ) → e ≤ fuel → e < 256 ^ bytes_within fuel e
+bytes_within_above zero e fits =
+  let one : 256 ^ 0 ≡ 1 = pow-zero 256 in
+  let none : bytes_within zero e ≡ 0 = refl in
+  grind
+bytes_within_above (suc fuel) e fits =
+  let one : 256 ^ 0 ≡ 1 = pow-zero 256 in
+  let cases : (e ≡ 0) ⊎ (0 < e) = omega in
+  elim cases [
+    inl none ↦ grind
+  | inr some ↦
+      let k = bytes_within fuel (e / 256) in
+      let fits_rest : e / 256 ≤ fuel = omega in
+      let rest : e / 256 < 256 ^ k = bytes_within_above fuel (e / 256) fits_rest in
+      let next : 256 ^ suc k ≡ 256 * 256 ^ k = pow-succ' 256 k in
+      let same : 1 + k ≡ suc k = omega in
+      let step : bytes_within (suc fuel) e ≡ 1 + k = grind in
+      let whole : e < 256 ^ suc k = omega in
+      grind
+  ]
+
+-- No smaller count will do.
+pub bytes_within_least : (fuel e k : ℕ) → e ≤ fuel → e < 256 ^ k → bytes_within fuel e ≤ k
+bytes_within_least zero e k fits below =
+  let none : bytes_within zero e ≡ 0 = refl in
+  grind
+bytes_within_least (suc fuel) e k fits below =
+  let one : 256 ^ 0 ≡ 1 = pow-zero 256 in
+  let cases : (e ≡ 0) ⊎ (0 < e) = omega in
+  elim cases [
+    inl none ↦ grind
+  | inr some ↦
+      let has : 0 < k = let empty : (k ≡ 0) ⊎ (0 < k) = omega in
+        elim empty [ inl flat ↦ let small : e < 256 ^ 0 = grind in absurd omega | inr positive ↦ positive ] in
+      let same : suc (k - 1) ≡ k = omega in
+      let next : 256 ^ suc (k - 1) ≡ 256 * 256 ^ (k - 1) = pow-succ' 256 (k - 1) in
+      let split : 256 ^ k ≡ 256 * 256 ^ (k - 1) = grind in
+      let below_rest : e / 256 < 256 ^ (k - 1) = omega in
+      let fits_rest : e / 256 ≤ fuel = omega in
+      let rest : bytes_within fuel (e / 256) ≤ k - 1 = bytes_within_least fuel (e / 256) (k - 1) fits_rest below_rest in
+      let step : bytes_within (suc fuel) e ≡ 1 + bytes_within fuel (e / 256) = grind in
+      omega
+  ]
+
+pub byte_length_above : (e : ℕ) → e < 256 ^ byte_length e
+byte_length_above e = bytes_within_above e e omega
+
+pub byte_length_least : (e k : ℕ) → e < 256 ^ k → byte_length e ≤ k
+byte_length_least e k below = bytes_within_least e e k omega below
