@@ -163,6 +163,23 @@ All on the proved O3 binary `~/work/scratch/fast/p5b` (sha256 945b8e06cbe5...), 
   - `p5b`, 18:43 to 18:48, load average 8.3 to 8.6 (a busy machine: spreads up to 85%),
     `~/work/scratch/fast/bench-v5b/`: fast 1.03 against evmone-advanced, reference 1.86.
 
+## Checks after the second rebase (copy based on the main repository at 3657b90, 18:50)
+
+`interp/` brought up with `tools/sync_interp.sh` (`system.rt`, `Lib.antt` twice, `Calls.antt`
+twice); `local.rt` unchanged. Proved O3 binaries `~/work/scratch/fast/p6` (fast, sha256
+84bbd89ce85d...) and `~/work/scratch/fast/ref4` (reference, ecf64832e63a...), both built in
+this tree.
+
+- `bazel build //cli:evm-rattle --define=variant=fast`: exit 0. `bazel build //cli:evm-rattle`:
+  exit 0.
+- Conformance on `p6`: entries 14664: pass 11990, fail 0, unsupported 2674, harness-error 0.
+- `tools/compare_variants.py p6 ref4`: compared 14664 jobs: 0 differ.
+- Fuzz on `p6`, seed 1, 100000 cases: 98788 match, 0 mismatch, 0 extended mismatch, no variant
+  mismatch, 117 known revm deviation, 1095 unsupported, 0 error.
+- `bench/run_bench.py --target-ms 300 --runs 10`, 18:51 to 18:56, load average 10.3 at the start
+  and 4.1 at the end, `~/work/scratch/fast/bench-v6/`: geometric mean of time against
+  evmone-advanced: fast 1.02, reference 1.85, revm 1.17, evmone-baseline 0.79.
+
 ## Log
 
 - 16:32 **L0 and L1 for the fast variant** (commit b4c0ba7, "v1"): checked style, `auto` closes
