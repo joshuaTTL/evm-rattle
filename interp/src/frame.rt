@@ -18,7 +18,9 @@ pub enum Exit {
 }
 
 /// A check that can't fail did: the run has no answer.
-pub fn fault() -> Exit {
+pub fn fault() -> Exit
+    ensures { result ≡ types.Unsupported 10 }
+{
     Exit::Unsupported(UNSUPPORTED_INTERNAL_FAULT)
 }
 

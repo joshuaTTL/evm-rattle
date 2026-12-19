@@ -3,7 +3,7 @@
 //!
 //! Gas sums saturate. That is exact wherever the frame can pay, and a saturated sum can't be paid.
 
-use crate::frame::{Exit, Frame, buffer_read, position, range, words_of};
+use crate::frame::{Exit, Frame, buffer_read, fault, position, range, words_of};
 use crate::system;
 use common::{Env, HALT_INVALID_JUMP, HALT_INVALID_OPCODE, HALT_OUT_OF_BOUNDS_READ, HALT_OUT_OF_GAS, HALT_WRITE_IN_STATIC, Message};
 use host::Host;
@@ -350,7 +350,9 @@ fn comparison(frame: &mut Frame, op: u8) -> Result<(), Exit>
 
 // ---- 0x20: KECCAK256
 
-fn keccak(frame: &mut Frame) -> Result<(), Exit> {
+fn keccak(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.keccak frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let size = frame.pop()?;
     let area = touch(frame, start, size)?;
@@ -473,12 +475,12 @@ fn extcodehash(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
     done(frame, hash)
 }
 
-fn environment(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit>
-    ensures step { elim (specs.environment env.now message.now op frame.old) [ None ↦ ⊤ | Some expected ↦ (host.new ≡ host.old) × elim expected [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] ] }
+/// The instructions 0x30 to 0x3f that stay in the frame. The others are in `host_step`.
+fn environment(frame: &mut Frame, env: &Env, message: &Message, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.environment env.now message.now op frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
 {
     match op {
         0x30 => constant(frame, BASE, message.current_target),
-        0x31 => balance(frame, host),
         0x32 => constant(frame, BASE, env.origin),
         0x33 => constant(frame, BASE, message.caller),
         0x34 => constant(frame, BASE, message.value),
@@ -488,11 +490,8 @@ fn environment(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message,
         0x38 => constant(frame, BASE, length(message.code.len())),
         0x39 => codecopy(frame, message),
         0x3a => constant(frame, BASE, env.gas_price),
-        0x3b => extcodesize(frame, host),
-        0x3c => extcodecopy(frame, host),
         0x3d => returndatasize(frame),
         0x3e => returndatacopy(frame),
-        0x3f => extcodehash(frame, host),
         _ => Err(Exit::Halt(HALT_INVALID_OPCODE)),
     }
 }
@@ -532,8 +531,9 @@ fn blobhash(frame: &mut Frame, env: &Env) -> Result<(), Exit>
     done(frame, hash)
 }
 
-fn block(frame: &mut Frame, host: &mut Host, env: &Env, op: u8) -> Result<(), Exit>
-    ensures step { elim (specs.block env.now op frame.old) [ None ↦ ⊤ | Some expected ↦ (host.new ≡ host.old) × elim expected [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] ] }
+/// The instructions 0x40 to 0x4a that stay in the frame. SELFBALANCE is in `host_step`.
+fn block(frame: &mut Frame, env: &Env, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.block env.now op frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
 {
     match op {
         0x40 => blockhash(frame, env),
@@ -543,7 +543,6 @@ fn block(frame: &mut Frame, host: &mut Host, env: &Env, op: u8) -> Result<(), Ex
         0x44 => constant(frame, BASE, env.prev_randao),
         0x45 => constant(frame, BASE, env.block_gas_limit),
         0x46 => constant(frame, BASE, env.chain_id),
-        0x47 => selfbalance(frame, host),
         0x48 => constant(frame, BASE, env.base_fee),
         0x49 => blobhash(frame, env),
         0x4a => constant(frame, BASE, env.blob_gas_price),
@@ -750,31 +749,29 @@ fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit>
     Ok(())
 }
 
-fn storage(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Result<(), Exit>
-    ensures step { elim (specs.storage message.now.code op frame.old) [ None ↦ ⊤ | Some expected ↦ (host.new ≡ host.old) × elim expected [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] ] }
+/// The instructions 0x50 to 0x5f that stay in the frame. SLOAD, SSTORE, TLOAD and TSTORE are in
+/// `host_step`.
+fn storage(frame: &mut Frame, message: &Message, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.storage message.now.code op frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
 {
     match op {
         0x50 => pop(frame),
         0x51 => mload(frame),
         0x52 => mstore(frame),
         0x53 => mstore8(frame),
-        0x54 => sload(frame, host),
-        0x55 => sstore(frame, host, message),
         0x56 => jump(frame),
         0x57 => jumpi(frame),
         0x58 => pc(frame),
         0x59 => msize(frame),
         0x5a => gas(frame),
         0x5b => jumpdest(frame),
-        0x5c => tload(frame, host, message),
-        0x5d => tstore(frame, host, message),
         0x5e => mcopy(frame),
         0x5f => push_n(frame, &message.code, 0),
         _ => Err(Exit::Halt(HALT_INVALID_OPCODE)),
     }
 }
 
-// ---- 0x80 to 0xa4: DUP, SWAP and LOG
+// ---- 0x80 to 0xa4: DUP, SWAP and LOG (LOG is sent from `host_step`)
 
 /// DUP1 to DUP16: pushes a copy of the item that is `depth` below the top.
 fn dup_n(frame: &mut Frame, depth: usize) -> Result<(), Exit>
@@ -820,17 +817,6 @@ fn log_n(frame: &mut Frame, host: &mut Host, message: &Message, topic_count: usi
     Ok(())
 }
 
-fn log(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Result<(), Exit> {
-    match op {
-        0xa0 => log_n(frame, host, message, 0),
-        0xa1 => log_n(frame, host, message, 1),
-        0xa2 => log_n(frame, host, message, 2),
-        0xa3 => log_n(frame, host, message, 3),
-        0xa4 => log_n(frame, host, message, 4),
-        _ => Err(Exit::Halt(HALT_INVALID_OPCODE)),
-    }
-}
-
 // ---- 0xf0 to 0xff: frames
 
 fn return_(frame: &mut Frame) -> Result<(), Exit>
@@ -859,23 +845,51 @@ fn revert(frame: &mut Frame) -> Result<(), Exit>
     Err(Exit::Revert)
 }
 
-fn frames(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit> {
+/// RETURN and REVERT, the instructions 0xf0 to 0xff that stay in the frame. Those that call,
+/// create or destroy are in `host_step`.
+fn frames(frame: &mut Frame, op: u8) -> Result<(), Exit>
+    ensures step { specs.Does (specs.frames op frame.old) result frame.new }
+{
     match op {
-        0xf0 => system::create(frame, host, env, message, false),
-        0xf1 => system::call(frame, host, env, message),
-        0xf2 => system::callcode(frame, host, env, message),
         0xf3 => return_(frame),
-        0xf4 => system::delegatecall(frame, host, env, message),
-        0xf5 => system::create(frame, host, env, message, true),
-        0xfa => system::staticcall(frame, host, env, message),
         0xfd => revert(frame),
-        0xff => system::selfdestruct(frame, host, message),
         _ => Err(Exit::Halt(HALT_INVALID_OPCODE)),
     }
 }
 
-/// Runs the instruction `op` at the frame's program counter.
-pub fn step(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit> {
+// ---- One instruction: by itself, or with the host
+
+/// Where a run inside the frame stopped: the frame is done, or the instruction at the counter,
+/// which has this opcode, asks the host.
+#[derive(Drop)]
+pub enum Stop {
+    Done,
+    Host(u8),
+}
+
+/// Whether the instruction asks the host: it reads or writes an account, the storage or the
+/// logs, or it starts another frame. `host_step` runs these, and `local` every other.
+pub fn asks_host(op: u8) -> bool
+    ensures { result ≡ specs.asks_host op }
+{
+    // BALANCE, EXTCODESIZE, EXTCODECOPY, EXTCODEHASH, SELFBALANCE
+    op == 0x31 || op == 0x3b || op == 0x3c || op == 0x3f || op == 0x47
+        // SLOAD, SSTORE, TLOAD, TSTORE
+        || op == 0x54 || op == 0x55 || op == 0x5c || op == 0x5d
+        // LOG0 to LOG4
+        || (op >= 0xa0 && op <= 0xa4)
+        // CREATE, CALL, CALLCODE, DELEGATECALL, CREATE2, STATICCALL, SELFDESTRUCT
+        || op == 0xf0 || op == 0xf1 || op == 0xf2 || op == 0xf4 || op == 0xf5 || op == 0xfa || op == 0xff
+}
+
+/// Runs the instruction `op` at the program counter of the frame, for an instruction that does
+/// not ask the host. It is never called with one that does, and would answer with the fault.
+pub fn local(frame: &mut Frame, env: &Env, message: &Message, op: u8) -> Result<(), Exit>
+    ensures step { specs.Does (specs.local env.now message.now op frame.old) result frame.new }
+{
+    if asks_host(op) {
+        return Err(fault());
+    }
     // The low four bits, as a count: the item of a DUP or a SWAP.
     let low = (op % 16) as usize;
     match op / 16 {
@@ -884,15 +898,43 @@ pub fn step(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op
         0x2 => {
             if op == 0x20 { keccak(frame) } else { Err(Exit::Halt(HALT_INVALID_OPCODE)) }
         }
-        0x3 => environment(frame, host, env, message, op),
-        0x4 => block(frame, host, env, op),
-        0x5 => storage(frame, host, message, op),
+        0x3 => environment(frame, env, message, op),
+        0x4 => block(frame, env, op),
+        0x5 => storage(frame, message, op),
         0x6 => push_n(frame, &message.code, low.saturating_add(1)),
         0x7 => push_n(frame, &message.code, low.saturating_add(17)),
         0x8 => dup_n(frame, low),
         0x9 => swap_n(frame, low.saturating_add(1)),
-        0xa => log(frame, host, message, op),
-        0xf => frames(frame, host, env, message, op),
+        0xf => frames(frame, op),
         _ => Err(Exit::Halt(HALT_INVALID_OPCODE)),
+    }
+}
+
+/// Runs the instruction `op` at the program counter of the frame, for an instruction that asks
+/// the host (`asks_host`). It is never called with another, and would answer with the fault.
+pub fn host_step(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit> {
+    match op {
+        0x31 => balance(frame, host),
+        0x3b => extcodesize(frame, host),
+        0x3c => extcodecopy(frame, host),
+        0x3f => extcodehash(frame, host),
+        0x47 => selfbalance(frame, host),
+        0x54 => sload(frame, host),
+        0x55 => sstore(frame, host, message),
+        0x5c => tload(frame, host, message),
+        0x5d => tstore(frame, host, message),
+        0xa0 => log_n(frame, host, message, 0),
+        0xa1 => log_n(frame, host, message, 1),
+        0xa2 => log_n(frame, host, message, 2),
+        0xa3 => log_n(frame, host, message, 3),
+        0xa4 => log_n(frame, host, message, 4),
+        0xf0 => system::create(frame, host, env, message, false),
+        0xf1 => system::call(frame, host, env, message),
+        0xf2 => system::callcode(frame, host, env, message),
+        0xf4 => system::delegatecall(frame, host, env, message),
+        0xf5 => system::create(frame, host, env, message, true),
+        0xfa => system::staticcall(frame, host, env, message),
+        0xff => system::selfdestruct(frame, host, message),
+        _ => Err(fault()),
     }
 }

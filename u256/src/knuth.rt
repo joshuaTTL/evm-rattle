@@ -7,85 +7,37 @@
 
 #[inline]
 fn at4(a: &[u64; 4], i: usize) -> u64 {
-    match i {
-        0 => a[0],
-        1 => a[1],
-        2 => a[2],
-        3 => a[3],
-        _ => 0,
-    }
+    if i < 4 { a[i] } else { 0 }
 }
 
 #[inline]
 fn at8(a: &[u64; 8], i: usize) -> u64 {
-    match i {
-        0 => a[0],
-        1 => a[1],
-        2 => a[2],
-        3 => a[3],
-        4 => a[4],
-        5 => a[5],
-        6 => a[6],
-        7 => a[7],
-        _ => 0,
-    }
+    if i < 8 { a[i] } else { 0 }
 }
 
 #[inline]
 fn at9(a: &[u64; 9], i: usize) -> u64 {
-    match i {
-        0 => a[0],
-        1 => a[1],
-        2 => a[2],
-        3 => a[3],
-        4 => a[4],
-        5 => a[5],
-        6 => a[6],
-        7 => a[7],
-        8 => a[8],
-        _ => 0,
-    }
+    if i < 9 { a[i] } else { 0 }
 }
 
 #[inline]
 fn put4(a: &mut [u64; 4], i: usize, x: u64) {
-    match i {
-        0 => a[0] = x,
-        1 => a[1] = x,
-        2 => a[2] = x,
-        3 => a[3] = x,
-        _ => {}
+    if i < 4 {
+        a[i] = x;
     }
 }
 
 #[inline]
 fn put8(a: &mut [u64; 8], i: usize, x: u64) {
-    match i {
-        0 => a[0] = x,
-        1 => a[1] = x,
-        2 => a[2] = x,
-        3 => a[3] = x,
-        4 => a[4] = x,
-        5 => a[5] = x,
-        6 => a[6] = x,
-        7 => a[7] = x,
-        _ => {}
+    if i < 8 {
+        a[i] = x;
     }
 }
 
 #[inline]
 fn put9(a: &mut [u64; 9], i: usize, x: u64) {
-    match i {
-        0 => a[0] = x,
-        1 => a[1] = x,
-        2 => a[2] = x,
-        3 => a[3] = x,
-        4 => a[4] = x,
-        5 => a[5] = x,
-        6 => a[6] = x,
-        7 => a[7] = x,
-        8 => a[8] = x,
-        _ => {}
+    if i < 9 {
+        a[i] = x;
     }
 }
 
@@ -111,6 +63,29 @@ fn significant(v: &[u64; 4]) -> usize {
     }
 }
 
+/// The same for eight limbs.
+fn significant8(u: &[u64; 8]) -> usize {
+    if u[7] != 0 {
+        8
+    } else if u[6] != 0 {
+        7
+    } else if u[5] != 0 {
+        6
+    } else if u[4] != 0 {
+        5
+    } else if u[3] != 0 {
+        4
+    } else if u[2] != 0 {
+        3
+    } else if u[1] != 0 {
+        2
+    } else if u[0] != 0 {
+        1
+    } else {
+        0
+    }
+}
+
 const BASE: u128 = 1 << 64;
 
 /// `high * 2^64 + low`
@@ -119,30 +94,38 @@ fn join(high: u64, low: u64) -> u128 {
     ((high as u128) << 64) | (low as u128)
 }
 
-/// A guess at `(u / v, u % v)`, in little-endian limbs. Zeros when `v` is zero.
-pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
-    let mut q = [0u64; 8];
-    let mut r = [0u64; 4];
+/// A guess at `(u / v, u % v)`, in little-endian limbs, written into `q` and `r`, which the
+/// caller gives filled with zeros. Zeros when `v` is zero.
+pub fn knuth(u: &[u64; 8], v: &[u64; 4], q: &mut [u64; 8], r: &mut [u64; 4]) {
     let n = significant(v);
     if n == 0 {
-        return (q, r);
+        return;
+    }
+    // The dividend has `m` limbs in use. With fewer than the divisor's it is the remainder.
+    let m = significant8(u);
+    if m < n {
+        r[0] = u[0];
+        r[1] = u[1];
+        r[2] = u[2];
+        r[3] = u[3];
+        return;
     }
     if n == 1 {
         let d = v[0] as u128;
         let mut rem: u64 = 0;
-        for k in 0..8usize {
-            let i = 7usize.wrapping_sub(k);
+        for k in 0..m {
+            let i = m.wrapping_sub(1).wrapping_sub(k);
             let cur = join(rem, at8(u, i));
             match (cur.checked_div(d), cur.checked_rem(d)) {
                 (Some(digit), Some(left)) => {
-                    put8(&mut q, i, low_half(digit));
+                    put8(q, i, low_half(digit));
                     rem = low_half(left);
                 }
                 _ => {}
             }
         }
         r[0] = rem;
-        return (q, r);
+        return;
     }
 
     // Normalize, so that the divisor's top bit is set.
@@ -171,7 +154,8 @@ pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
 
     let top = at4(&vn, n.wrapping_sub(1)) as u128;
     let second = at4(&vn, n.wrapping_sub(2)) as u128;
-    let digits = 9usize.wrapping_sub(n);
+    // The quotient has at most `m - n + 1` limbs; the ones above are zero.
+    let digits = m.wrapping_add(1).wrapping_sub(n);
     for k in 0..digits {
         let j = digits.wrapping_sub(1).wrapping_sub(k);
         let num = join(at9(&un, j.wrapping_add(n)), at9(&un, j.wrapping_add(n).wrapping_sub(1)));
@@ -180,10 +164,7 @@ pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
             Some(estimate) => estimate,
             None => 0,
         };
-        let mut rhat = match num.checked_rem(top) {
-            Some(left) => left,
-            None => 0,
-        };
+        let mut rhat = num.wrapping_sub(qhat.wrapping_mul(top));
         // The estimate is at most two too large, and each correction takes one off.
         for _ in 0..2u32 {
             if rhat < BASE && (qhat >= BASE || qhat.wrapping_mul(second) > ((rhat << 64) | third)) {
@@ -217,19 +198,18 @@ pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
             let last = at9(&un, j.wrapping_add(n)).wrapping_add(if c { 1 } else { 0 });
             put9(&mut un, j.wrapping_add(n), last);
         }
-        put8(&mut q, j, digit);
+        put8(q, j, digit);
     }
 
     // The remainder is the low n limbs, shifted back.
     if s == 0 || s >= 64 {
         for i in 0..n {
-            put4(&mut r, i, at9(&un, i));
+            put4(r, i, at9(&un, i));
         }
     } else {
         let back = 64u32.wrapping_sub(s);
         for i in 0..n {
-            put4(&mut r, i, at9(&un, i).wrapping_shr(s) | at9(&un, i.wrapping_add(1)).wrapping_shl(back));
+            put4(r, i, at9(&un, i).wrapping_shr(s) | at9(&un, i.wrapping_add(1)).wrapping_shl(back));
         }
     }
-    (q, r)
 }

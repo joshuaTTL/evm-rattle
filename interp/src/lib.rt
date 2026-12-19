@@ -3,7 +3,8 @@
 //!
 //! Two crates have this file, `address.rt`, `ops.rt` and `system.rt` word for word: the plain
 //! interpreter in `reference/`, which is the definition, and the fast one in `interp/`. They differ
-//! in `frame.rt` (how jump destinations are kept) and in `run.rt` (the loop over instructions).
+//! in `frame.rt` (how jump destinations are kept) and in `local.rt` (the loop over the instructions
+//! that stay inside the frame).
 //!
 //! The one deliberate difference from the specification is the state: it copies the state before
 //! each message and restores the copy on failure, and this crate asks the host for a checkpoint and
@@ -14,6 +15,7 @@
 
 mod address;
 mod frame;
+mod local;
 mod ops;
 mod run;
 mod system;

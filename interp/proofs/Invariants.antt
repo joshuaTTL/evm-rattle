@@ -9,9 +9,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 use Rattle.engine.crate.given as given
-from Rattle.engine.crate.given use run-run-given
+from Rattle.engine.crate.given use local-plain-given, local-run-given, run-run-given
 from Rattle.engine.crate.given use frame-impl-Frame-write-given, frame-valid_jump_destinations-given
 from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten
+from Rattle.engine.specs.Run use Outcome, run
+from RattleGenerated.Prelude use Some
 from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -28,11 +30,8 @@ execute-size frame host env message = 8 * (1025 - message.now.depth) + 5
 abbrev pub run-run-size {𝓁} : given.run-run-size-type {𝓁}
 run-run-size frame host env message = 8 * (1025 - message.now.depth) + 4
 
-abbrev pub ops-step-size {𝓁} : given.ops-step-size-type {𝓁}
-ops-step-size frame host env message op = 8 * (1025 - message.now.depth) + 3
-
-abbrev pub ops-frames-size {𝓁} : given.ops-frames-size-type {𝓁}
-ops-frames-size frame host env message op = 8 * (1025 - message.now.depth) + 2
+abbrev pub ops-host_step-size {𝓁} : given.ops-host_step-size-type {𝓁}
+ops-host_step-size frame host env message op = 8 * (1025 - message.now.depth) + 3
 
 abbrev pub system-call-size {𝓁} : given.system-call-size-type {𝓁}
 system-call-size frame host env message = 8 * (1025 - message.now.depth) + 1
@@ -56,7 +55,17 @@ abbrev pub system-generic_create-size {𝓁} : given.system-generic_create-size-
 system-generic_create-size frame host env message endowment contract_address init_code = 8 * (1025 - message.now.depth)
 
 abbrev pub run-run {𝓁} : run-run-given {𝓁, _}
-run-run = record { steps = λ _. Unit {0}; steps-measure = λ now. now.gas }
+run-run = record { turns = λ _. Unit {0}; turns-measure = λ now. now.frame.gas_left }
+
+-- The fast loop inside the frame. It has no contract yet, so its invariant says nothing; it ends
+-- because the gas in its local variable goes down. (The plain crate has the invariant for the
+-- contract here: see reference/proofs/Invariants.antt and reference/L3-LOOP.md.)
+abbrev pub local-run {𝓁} : local-run-given {𝓁, _}
+local-run = record { steps = λ _. Unit {0}; steps-measure = λ now. now.gas }
+
+-- The plain loop, for a frame that comes in not running.
+abbrev pub local-plain {𝓁} : local-plain-given {𝓁, _}
+local-plain = record { loop-frame = λ _. Unit {0}; loop-frame-measure = λ now. now.frame.gas_left }
 
 -- What is marked so far, and the marks of the code that is left, are the marks of the whole code.
 abbrev pub frame-valid_jump_destinations {𝓁} : frame-valid_jump_destinations-given {𝓁, _}

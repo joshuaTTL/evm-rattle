@@ -95,11 +95,85 @@ Times are UTC, read with `date` on the server.
   design again, v3 is kept as the fallback, and the helper rebases on the main repository and
   shares the reference's contracts, specs and proofs for `frame.rt` and `ops.rt`. Hand-back
   moved to about 19:15.
-- The instructions that ask the host (BALANCE, EXTCODE*, SELFBALANCE, SLOAD, SSTORE, TLOAD,
-  TSTORE, LOG, CREATE*, CALL*, SELFDESTRUCT) get no contract in this plan. Both variants run
-  the same source text for them. A statement about them needs a model of the host (accounts,
-  storage, journal), and for calls a model of the whole recursion, which is L4. Decided to
-  finish the frame-local theorem for both variants first and to look at the host after that.
+- 18:05 **The shape of L3, decided.** A contract can't name another Rattle function, so "the
+  fast interpreter returns what the reference returns" is stated as: both equal one
+  specification function. A specification of the instructions that ask the host (BALANCE,
+  EXTCODE*, SELFBALANCE, SLOAD, SSTORE, TLOAD, TSTORE, LOG, CREATE*, CALL*, SELFDESTRUCT) would
+  need a model of the whole state, of calls and of the precompiled contracts, which is not
+  within reach. My first plan said nothing about a frame that reaches such an instruction;
+  that leaves most real frames out. New plan, which covers every frame and is what "against an
+  abstract host" asks for:
+  - the loop is split. `local::run(frame, env, message)` has **no host parameter**: it runs
+    instructions until the frame finishes, fails, or the next instruction asks the host, and
+    then returns which one (`Stop::Host(op)`) with the frame untouched at that instruction.
+    `run::run` is the outer loop: `local::run`, then `ops::host_step` for that instruction,
+    and again.
+  - `local.rt` is the only file that differs between the variants. Both versions get the same
+    contract: the result and the frame left equal `specs.run` of the frame at the start.
+  - the outer loop, the host instructions, calls, creates and the transaction code are the
+    same source text in both variants and get no contract at this level.
+  So what the build checks at L3 is: from any frame value, up to the next host instruction,
+  both variants leave the same frame (stack, memory, pc, gas, output), stop at the same host
+  instruction or finish with the same result. That the whole frame and the whole transaction
+  then agree follows because the rest is the same code given the same values; that last step
+  is an argument about the language (a function's result depends only on its arguments), not
+  a goal the build checks, and RESULTS.md will say so and will not count it as L4.
+- 18:06 Division made faster (the proved reference binary runs `loop_divmod` in 45 ms where it
+  took 60; revm takes 30). The quotient guess (`u256/src/knuth.rt`, Knuth's algorithm D) now
+  works only on the limbs of the dividend that are in use, and writes into the caller's
+  arrays. That routine has no contract and needs none: `div_rem` and `U512::rem` return its
+  answer only after multiplying back, and otherwise divide a bit at a time, so the L2
+  contracts of DIV, MOD, SDIV, SMOD, ADDMOD and MULMOD stand unchanged and `bazel build //u256`
+  proves them again. To see that the slow path is not what the tests exercise, a test binary
+  whose slow path returns a wrong answer (unproved, never shipped) passes the suite (11,990),
+  40,000 fuzz programs against revm (seed 777, 0 mismatch) and gives the same benchmark
+  results. Proved build exit 0, binary da92dc7d…, suite 11,990 pass.
+  Tried and dropped: limb access by comparison instead of a `match` (no change), the trial
+  remainder by multiplying back instead of a second division (no change; kept, it is shorter).
+  Not done: a reciprocal instead of the hardware division (about 17 % of that workload).
+- 18:08 A helper starts on the first functional contracts of `host` in `~/work/evm-rattle-host`
+  (refund counter, checkpoint and revert of the counters and logs, the accessed sets, reading
+  and writing storage). This is toward L4, not part of L3: with the L3 shape above, a bug in
+  the state code (a refund not rolled back, a cold access charged as warm) is the same in both
+  variants and no L3 contract can see it. Contracts on the host itself can.
+- Scope reminder (spec, "Out of scope"): the elliptic-curve precompiles and signature recovery
+  stay `UNSUPPORTED`; they are the whole of the 2,674 unsupported entries (bls12-381 1,256,
+  p256verify 406, ecrecover 302, bn254 pairing 252, kzg 196, bn254 mul 147, bn254 add 110,
+  sender recovery 3, authority recovery 2). Not to be implemented in this run.
+- L4 as the spec states it (one whole transaction, fast against reference, machine-checked)
+  would need every shared function (host, calls, creates, precompiles, transaction code) to
+  equal a specification function, because a contract can only compare a result with a
+  specification, never two programs. That is a functional mirror of some 3,000 lines with a
+  proof for each loop; I judge it out of reach in the time left and will report L4 as not
+  reached, with what is proved toward it listed.
+- 18:12 **The server's disk filled up** (145 GB): every working copy of a helper has its own
+  Bazel output base of about 7.5 GB, and there were thirteen. Removed the copies and output
+  bases of the eight helpers whose work is merged (signed, frame, hash, opsA to opsD, div);
+  70 GB free. The three running helpers were told to rerun anything that failed in those five
+  minutes. `git fsck` of the main repository is clean. New copies are made without the
+  benchmark build folders (51 MB instead of 1.2 GB).
+- 18:14 A helper starts on the gas arithmetic of calls and of the transaction in
+  `~/work/evm-rattle-gas` (the 63/64 rule and the stipend, the refund cap and the calldata
+  floor, the intrinsic cost, the blob gas price). Toward L4, like the host contracts.
+- 18:27 **L3, reference side, merged** (commit d593495; proved build exit 0, binary d01d0a3e…,
+  suite 11,990 pass, speed of the reference unchanged within noise). `reference/src/local.rt`
+  holds the inner loop `local::run(frame, env, message)` with two proved clauses:
+  `meaning` (for every fuel, if `specs.run fuel …` answers, the result and the frame left are
+  its answer) and `whole` (the same against `specs.run_frame`, which needs no fuel: the helper
+  proved that `specs.run` with fuel `gas_left + 1` always answers). KECCAK256 has its complete
+  contract. The run-time gas check of the inner loop is proved never to fire (every local
+  instruction that goes on lowers the gas), so the specification has no case for it.
+  `reference/L3-LOOP.md` says what the fast loop must prove for the same clauses.
+  Changes forced by the split and logged here because they replace proved text with other
+  proved text: the dispatchers `environment`, `block`, `storage` lost their host arms and their
+  specifications went from `Option` to plain; `step` and `log` are gone (`ops::local` and
+  `ops::host_step` replace them); two size entries of removed functions left
+  `proofs/Invariants.antt`.
+
+
+
+
+
 
 
 
