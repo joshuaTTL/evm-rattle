@@ -2,74 +2,116 @@
 //!
 //! Nothing here can fail at run time. A limb outside a vector reads as zero and a write outside
 //! it does nothing, arithmetic on limbs wraps or carries, and every loop has a fixed count.
+//!
+//! What a vector means is `specs.number`: the sum of limb `i` times `2 ^ (64 * i)`. Each function
+//! but Knuth's division says what number its result is.
+
+ghost { from native.List use get_or, replicate, set };
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian };
+ghost { from Rattle.u256.specs.Words use W };
 
 /// The limb at `i`, or zero past the end.
 #[inline]
-fn at(limbs: &[u64], i: usize) -> u64 {
-    match limbs.get(i) {
-        Some(limb) => *limb,
-        None => 0,
-    }
+fn at(limbs: &[u64], i: usize) -> u64
+    ensures value { result ≡ get_or limbs.now i 0 }
+{
+    if i < limbs.len() { limbs[i] } else { 0 }
 }
 
 /// Sets the limb at `i`, if there is one.
 #[inline]
-fn put(limbs: &mut [u64], i: usize, value: u64) {
-    if let Some(place) = limbs.get_mut(i) {
-        *place = value;
+fn put(limbs: &mut [u64], i: usize, value: u64)
+    ensures value { limbs.new ≡ set limbs.old i value }
+{
+    if i < limbs.len() {
+        limbs[i] = value;
     }
 }
 
 /// `count` limbs of zero.
-fn zeros(count: usize) -> Vec<u64> {
+fn zeros(count: usize) -> Vec<u64>
+    ensures value { result ≡ replicate count 0 }
+{
     let mut limbs = Vec::new();
     limbs.resize(count, 0u64);
     limbs
 }
 
+/// The byte at `i`, or zero past the end.
+#[inline]
+fn byte_at(bytes: &[u8], i: usize) -> u8
+    ensures value { result ≡ get_or bytes.now i 0 }
+{
+    if i < bytes.len() { bytes[i] } else { 0 }
+}
+
 /// The number that the big-endian bytes spell.
-pub fn from_be_bytes(bytes: &[u8]) -> Vec<u64> {
-    let mut limbs = zeros(bytes.len().saturating_add(7) / 8);
-    // The place of the next byte, counted from the end.
-    let mut place = bytes.len();
-    for &byte in bytes {
-        place = place.wrapping_sub(1);
-        let shift = ((place % 8) as u32).wrapping_mul(8);
-        let limb = at(&limbs, place / 8) | (byte as u64).wrapping_shl(shift);
-        put(&mut limbs, place / 8, limb);
+///
+/// The bytes are read from the last one. `limb` is the limb that is being filled, and `weight`
+/// is what its next byte counts.
+pub fn from_be_bytes(bytes: &[u8]) -> Vec<u64>
+    ensures value { specs.number result ≡ of_big_endian bytes.now }
+{
+    let len = bytes.len();
+    let mut limbs = Vec::new();
+    let mut limb = 0u64;
+    let mut weight = 1u64;
+    for k in 0..len {
+        let byte = byte_at(bytes, len.wrapping_sub(1).wrapping_sub(k));
+        limb = limb.wrapping_add((byte as u64).wrapping_mul(weight));
+        if k % 8 == 7 {
+            limbs.push(limb);
+            limb = 0;
+            weight = 1;
+        } else {
+            weight = weight.wrapping_mul(256);
+        }
+    }
+    if len % 8 != 0 {
+        limbs.push(limb);
     }
     limbs
 }
 
+/// Byte `place` of the number, counted from the least significant.
+fn byte_of(limbs: &[u64], place: usize) -> u8
+    ensures value { result ≡ specs.number limbs.now / 2 ^ (8 * place) % 256 }
+{
+    let shift = ((place % 8) as u32).wrapping_mul(8);
+    let all = at(limbs, place / 8).wrapping_shr(shift).to_le_bytes();
+    all[0]
+}
+
 /// The low `len` bytes of the number, big-endian.
-pub fn to_be_bytes(limbs: &[u64], len: usize) -> Vec<u8> {
+pub fn to_be_bytes(limbs: &[u64], len: usize) -> Vec<u8>
+    ensures value { result ≡ big_endian len (specs.number limbs.now) }
+{
     let mut bytes = Vec::new();
     for k in 0..len {
         let place = len.wrapping_sub(1).wrapping_sub(k);
-        let shift = ((place % 8) as u32).wrapping_mul(8);
-        let all = at(limbs, place / 8).wrapping_shr(shift).to_le_bytes();
-        bytes.push(all[0]);
+        bytes.push(byte_of(limbs, place));
     }
     bytes
 }
 
-/// Drops the high limbs that are zero.
-pub fn trim(limbs: &mut Vec<u64>) {
-    for _ in 0..limbs.len() {
-        match limbs.last() {
-            Some(top) => {
-                if *top != 0 {
-                    return;
-                }
-            }
-            None => return,
+/// Drops the high limbs that are zero: the number stays, and only zero is left empty.
+pub fn trim(limbs: &mut Vec<u64>)
+    ensures value { specs.number limbs.new ≡ specs.number limbs.old }
+    ensures trimmed { specs.number limbs.new ≡ 0 → limbs.new ≡ [] }
+{
+    for round in 0..limbs.len() {
+        let top = at(limbs, limbs.len().wrapping_sub(1));
+        if top != 0 {
+            return;
         }
         limbs.pop();
     }
 }
 
 /// The product, with `a.len() + b.len()` limbs.
-pub fn mul(a: &[u64], b: &[u64]) -> Vec<u64> {
+pub fn mul(a: &[u64], b: &[u64]) -> Vec<u64>
+    ensures value { specs.number result ≡ specs.number a.now * specs.number b.now }
+{
     let mut product = zeros(a.len().saturating_add(b.len()));
     for i in 0..a.len() {
         let x = at(a, i);

@@ -1,0 +1,251 @@
+-- Numbers as vectors of limbs: the goals of `bigint.rt` that need a lemma.
+from RattleGenerated.Prelude use ThisTarget
+mod Bigint {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, max, min, refl, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.specs.Bigint use number
+from Rattle.precompiles.specs.Lemmas.Limbs use
+    Limbs, byte_of_number, limb_le, mul_row, mul_step, number_append, number_replicate, number_set,
+    number_take_next, number_zeros, read_full, read_part, tail_next, write_next, zero_replicate
+from Rattle.u256.specs.Words use W
+from native.List use
+    elements, get_or, get_or-eq_default, get_or-set-ne, length-replicate, length-set, length-take, lengths, replicate, set, set_of_length-le, take-length,
+    take_of_length-le
+from RattleLanguage.Target use address_space
+from std.List use append-nil, append_assoc, ◌∷◌
+from std.Path use ap, sym, ◌∙◌
+use Rattle.precompiles.crate.needs {𝓁} as goal
+
+-- ---- Reading and writing one limb
+
+pub bigint-at-returns : goal.bigint-at-returns-goal
+bigint-at-returns known =
+  elim known.if-i-len.branch [
+    inl way ↦ grind (with_elements, way.element-limbs.is, way.value-is)
+  | inr way ↦ grind (with_elements, way.if-i-len.is, way.value-is, known.len.ensures.value)
+  ]
+
+pub bigint-byte_at-returns : goal.bigint-byte_at-returns-goal
+bigint-byte_at-returns known =
+  elim known.if-i-len.branch [
+    inl way ↦ grind (with_elements, way.element-bytes.is, way.value-is)
+  | inr way ↦ grind (with_elements, way.if-i-len.is, way.value-is, known.len.ensures.value)
+  ]
+
+pub bigint-put-returns : goal.bigint-put-returns-goal
+bigint-put-returns known =
+  elim known.if-i-len.branch [
+    inl way ↦ grind (known.end-limbs, way.limbs-is)
+  | inr way ↦
+      let outside : length known.args.limbs.old ≤ known.args.i = grind (auto, way.if-i-len.is, known.len.ensures.value) in
+      grind (known.end-limbs, way.limbs-is, set_of_length-le known.args.limbs.old known.args.i known.args.value outside)
+  ]
+
+-- ---- From bytes
+
+pub bigint-from_be_bytes-loop-k-preserved : goal.bigint-from_be_bytes-loop-k-preserved-goal
+bigint-from_be_bytes-loop-k-preserved known =
+  let inv = known.loop-k.invariant in
+  let bytes = known.args.bytes.now in
+  let k = known.loop-k.k in
+  let inside : k < length bytes = grind (auto, inv.0, known.loop-k-test.is) in
+  let place : known.wrapping_sub-2.result ≡ length bytes - 1 - k =
+    grind (auto, inv.0, inside, known.wrapping_sub.ensures.exact, known.wrapping_sub-2.ensures.exact) in
+  let next : (k + 1) % address_space known.target ≡ k + 1 = grind (auto, inside) in
+  let tail = tail_next bytes k inside in
+  let byte : known.byte_at-byte.result ≡ get_or bytes (length bytes - 1 - k) 0 =
+    grind (known.byte_at-byte.ensures.value, place) in
+  elim known.if-k-eq7.branch [
+    inl way ↦
+      let all = read_full (number known.loop-k.limbs) known.loop-k.limb known.byte_at-byte.result
+        known.loop-k.weight k (of_big_endian (drop (length bytes - k) bytes)) known.wrapping_mul.result
+        known.wrapping_add-limb.result way.if-k-eq7.is inv.2 inv.3 known.byte_at-byte.range
+        known.wrapping_mul.ensures.value known.wrapping_add-limb.ensures.value inv.4 in
+      let pushed = number_append known.loop-k.limbs [ known.wrapping_add-limb.result ] in
+      (inv.0,
+       grind (auto, next, all.1, inv.1, way.limbs-is, way.push.ensures.value),
+       grind (next, all.2, way.weight-is),
+       grind (next, all.2, way.weight-is, way.limb-is),
+       grind (next, all.0, all.1, inv.0, inv.1, way.limbs-is, way.limb-is, way.push.ensures.value, pushed, tail, byte))
+  | inr way ↦
+      let all = read_part (number known.loop-k.limbs) known.loop-k.limb known.byte_at-byte.result
+        known.loop-k.weight k (of_big_endian (drop (length bytes - k) bytes)) known.wrapping_mul.result
+        known.wrapping_add-limb.result way.wrapping_mul-weight.result way.if-k-eq7.is inv.2 inv.3
+        known.byte_at-byte.range known.wrapping_mul.ensures.value known.wrapping_add-limb.ensures.value
+        way.wrapping_mul-weight.ensures.value inv.4 in
+      let same : (k + 1) / 8 ≡ k / 8 = grind (auto, way.if-k-eq7.is) in
+      (inv.0,
+       grind (next, same, inv.1, way.limbs-is),
+       grind (next, all.1, way.weight-is),
+       grind (next, all.2, way.weight-is, way.limb-is),
+       grind (next, all.0, inv.0, way.limbs-is, way.limb-is, tail, byte))
+  ]
+
+pub bigint-from_be_bytes-returns : goal.bigint-from_be_bytes-returns-goal
+bigint-from_be_bytes-returns known =
+  let inv = known.loop-k.invariant in
+  let bytes = known.args.bytes.now in
+  let all : known.loop-k.k ≡ length bytes = grind (auto, inv.0, known.loop-k-test.is, known.loop-k.is-between) in
+  let whole : drop (length bytes - known.loop-k.k) bytes ≡ bytes = grind (all) in
+  elim known.if-len-ne0.branch [
+    inl way ↦
+      let pushed = number_append known.loop-k.limbs [ known.loop-k.limb ] in
+      grind (all, whole, inv.1, inv.4, way.limbs-is, way.push-then-len-ne0.ensures.value, pushed)
+  | inr way ↦
+      let none : known.loop-k.limb ≡ 0 = grind (auto, all, inv.0, inv.2, inv.3, way.if-len-ne0.is) in
+      grind (all, whole, inv.4, none, way.limbs-is)
+  ]
+
+-- ---- To bytes
+
+pub bigint-byte_of-returns : goal.bigint-byte_of-returns-goal
+bigint-byte_of-returns known =
+  let p = known.args.place in
+  let limbs = known.args.limbs.now in
+  let is = byte_of_number limbs known.ranges.limbs-items p in
+  let shift : known.wrapping_mul-shift.result ≡ 8 * (p % 8) = grind (auto, known.wrapping_mul-shift.ensures.value) in
+  let moved : known.wrapping_shr.result ≡ get_or limbs (p / 8) 0 / 2 ^ (8 * (p % 8)) =
+    grind (auto, shift, known.wrapping_shr.ensures.value, known.at.ensures.value) in
+  let low : known.element-all.value ≡ known.wrapping_shr.result % 256 =
+    grind (with_elements, known.element-all.is, known.to_le_bytes-all.ensures.value) in
+  grind (is, moved, low)
+
+pub bigint-to_be_bytes-loop-k-preserved : goal.bigint-to_be_bytes-loop-k-preserved-goal
+bigint-to_be_bytes-loop-k-preserved known =
+  let k = known.loop-k.k in
+  let len = known.args.len in
+  let inside : k < len = known.loop-k-test.is in
+  let place : known.wrapping_sub-place.result ≡ len - 1 - k =
+    grind (auto, inside, known.wrapping_sub.ensures.exact, known.wrapping_sub-place.ensures.exact) in
+  let next : (k + 1) % address_space known.target ≡ k + 1 = grind (auto, inside, known.ranges.len) in
+  let all = write_next known.loop-k.bytes known.borrow-push.new (number known.args.limbs.now) len k
+    known.wrapping_sub-place.result known.byte_of.result inside place known.byte_of.ensures.value
+    known.push.ensures.value known.loop-k.invariant in
+  grind (next, all)
+
+pub bigint-to_be_bytes-returns : goal.bigint-to_be_bytes-returns-goal
+bigint-to_be_bytes-returns known =
+  let all : known.loop-k.k ≡ known.args.len = grind (auto, known.loop-k-test.is, known.loop-k.is-between) in
+  grind (all, known.loop-k.invariant, append-nil known.loop-k.bytes)
+
+-- ---- Trimming
+
+-- A top limb that is not zero: the number is not zero.
+pub bigint-trim-returns-then-top-ne0-clause-trimmed : goal.bigint-trim-returns-then-top-ne0-clause-trimmed-goal
+bigint-trim-returns-then-top-ne0-clause-trimmed known = λ none.
+  let le = limb_le known.loop-round.limbs known.wrapping_sub.result in
+  grind (auto, le, none, known.end-limbs, known.at-top.ensures.value, known.deref.ensures.value, known.if-top-ne0.is)
+
+-- A top limb that is zero counts nothing.
+pub bigint-trim-loop-round-preserved : goal.bigint-trim-loop-round-preserved-goal
+bigint-trim-loop-round-preserved known =
+  let inv = known.loop-round.invariant in
+  let old = known.loop-round.limbs in
+  let n = length old in
+  let some : 0 < n = grind (auto, inv.1, known.loop-round-test.is, known.len.ensures.value) in
+  let top : get_or old (n - 1) 0 ≡ 0 =
+    grind (auto, some, known.at-top.ensures.value, known.deref.ensures.value, known.if-top-ne0.is,
+      known.wrapping_sub.ensures.exact, known.len-2.ensures.value) in
+  let same : n - 1 + 1 ≡ n = omega in
+  let step = number_take_next old (n - 1) in
+  let whole : take n old ≡ old = take-length old in
+  let kept : number known.borrow-pop.new ≡ number old = grind (step, same, whole, top, known.pop.ensures.rest) in
+  let shorter : length known.borrow-pop.new ≡ n - 1 =
+    grind (auto, known.pop.ensures.rest, length-take (n - 1) old) in
+  let next : (known.loop-round.round + 1) % address_space known.target ≡ known.loop-round.round + 1 =
+    grind (auto, known.loop-round-test.is) in
+  (grind (kept, inv.0), grind (auto, shorter, next, some, inv.1))
+
+-- ---- The product
+
+pub bigint-mul-loop-i-init : goal.bigint-mul-loop-i-init-goal
+bigint-mul-loop-i-init known =
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let n = known.saturating_add.result in
+  let count : n ≡ length a + length b =
+    grind (auto, known.saturating_add.ensures.value, known.len.ensures.value, known.len-2.ensures.value,
+      known.ranges.a-length, known.ranges.b-length) in
+  let none : ℕ = 0 in
+  let is : known.zeros-product.result ≡ replicate n none = known.zeros-product.ensures.value in
+  (grind (auto, is, count, length-replicate n none),
+   grind (is, number_replicate n),
+   λ k above. grind (is, zero_replicate n k))
+
+pub bigint-mul-loop-j-preserved : goal.bigint-mul-loop-j-preserved-goal
+bigint-mul-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.loop-i.i in
+  let j = known.loop-j.j in
+  let p = known.loop-j.product in
+  let q = known.borrow-deref_mut.new in
+  let k = known.wrapping_add-k.result in
+  let low = known.carrying_mul_add-low.result.0 in
+  let high = known.carrying_mul_add-low.result.1 in
+  let i_in : i < length a = grind (auto, known.loop-i-test.is, known.len-3.ensures.value) in
+  let j_in : j < length b = grind (auto, known.loop-j-test.is, known.len-4.ensures.value) in
+  let is_k : k ≡ i + j =
+    grind (auto, i_in, j_in, known.ranges.a-length, known.ranges.b-length, known.wrapping_add-k.ensures.value) in
+  let inside : k < length p = grind (auto, is_k, i_in, j_in, inv.0) in
+  let is_q : q ≡ set p k low =
+    grind (auto, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.put.ensures.value) in
+  let is_old : known.at-2.result ≡ get_or p k 0 = grind (auto, known.at-2.ensures.value, known.deref.ensures.value) in
+  let next : (j + 1) % address_space known.target ≡ j + 1 = grind (auto, j_in, known.ranges.b-length) in
+  let more = number_take_next b j in
+  let step = mul_step p q i j k known.at-x.result known.at.result known.at-2.result low high known.loop-j.carry
+    (number (take i a) * number b) (number (take j b)) is_k inside is_q is_old
+    known.carrying_mul_add-low.ensures.value inv.2 in
+  (grind (auto, is_q, inv.0, length-set p k low),
+   inv.1,
+   grind (next, step, more, known.at.ensures.value),
+   λ n above.
+     let other : k ≢ n = grind (auto, is_k, j_in, above) in
+     grind (is_q, get_or-set-ne p k n low 0 other, inv.3 n above))
+
+pub bigint-mul-loop-i-preserved : goal.bigint-mul-loop-i-preserved-goal
+bigint-mul-loop-i-preserved known =
+  let inv = known.loop-j.invariant in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.loop-i.i in
+  let p = known.loop-j.product in
+  let q = known.borrow-deref_mut-2.new in
+  let top = known.wrapping_add.result in
+  let carry = known.loop-j.carry in
+  let i_in : i < length a = grind (auto, known.loop-i-test.is, known.len-3.ensures.value) in
+  let done : known.loop-j.j ≡ length b =
+    grind (auto, known.loop-j-test.is, known.loop-j.is-between, known.len-4.ensures.value) in
+  let is_top : top ≡ i + length b =
+    grind (auto, i_in, known.ranges.a-length, known.ranges.b-length, known.wrapping_add.ensures.value,
+      known.len-5.ensures.value) in
+  let inside : top < length p = grind (auto, is_top, i_in, inv.0) in
+  let is_q : q ≡ set p top carry =
+    grind (auto, known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.put-2.ensures.value) in
+  let reach : i + length b ≤ top = omega in
+  let zero : get_or p top 0 ≡ 0 = inv.3 top reach in
+  let kept : number p + W ^ (i + length b) * carry
+      ≡ number (take i a) * number b + W ^ i * known.at-x.result * number (take (length b) b) =
+    grind (inv.2, done) in
+  let row = mul_row a b p q i known.at-x.result carry top is_top inside is_q zero inv.1 kept in
+  let next : (i + 1) % address_space known.target ≡ i + 1 = grind (auto, i_in, known.ranges.a-length) in
+  (grind (auto, is_q, inv.0, length-set p top carry),
+   grind (next, row),
+   λ n above.
+     let other : top ≢ n = grind (auto, is_top, next, above) in
+     let far : i + length b ≤ n = grind (auto, next, above) in
+     grind (is_q, get_or-set-ne p top n carry 0 other, inv.3 n far))
+
+pub bigint-mul-returns : goal.bigint-mul-returns-goal
+bigint-mul-returns known =
+  let inv = known.loop-i.invariant in
+  let a = known.args.a.now in
+  let done : known.loop-i.i ≡ length a =
+    grind (auto, known.loop-i-test.is, known.loop-i.is-between, known.len-3.ensures.value) in
+  grind (done, inv.1, take-length a)

@@ -9,6 +9,14 @@ from Rattle.precompiles.specs.Sha256 use be_words, block_word, extended, hashed,
 from native.List use drop, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
+-- For `bigint.rt` and `modexp.rt`.
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.crate.given use
+    bigint-from_be_bytes-given, bigint-mul-given, bigint-to_be_bytes-given, bigint-trim-given
+from Rattle.precompiles.specs.Bigint use number
+from Rattle.u256.specs.Words use W
+from native.List use get_or, length
 
 -- The first t words of the array are the schedule as far as it has been extended.
 abbrev pub sha256-schedule {𝓁} : sha256-schedule-given {𝓁, _}
@@ -36,4 +44,46 @@ sha256-hash_blocks = record {
 abbrev pub sha256-digest_of {𝓁} : sha256-digest_of-given {𝓁, _}
 sha256-digest_of = record {
   loop-word = λ now. now.digest ++ be_words now.word-iterator ≡ be_words now.state.now;
+}
+
+-- ---- Numbers as vectors of limbs (`bigint.rt`)
+-- The limbs that are full, and the one that is being filled, are the bytes that have been read.
+abbrev pub bigint-from_be_bytes {𝓁} : bigint-from_be_bytes-given {𝓁, _}
+bigint-from_be_bytes = record {
+  loop-k = λ now.
+    (now.len ≡ length now.bytes.now)
+    × (length now.limbs ≡ now.k / 8)
+    × (now.weight ≡ 256 ^ (now.k % 8))
+    × (now.limb < now.weight)
+    × (number now.limbs + W ^ (now.k / 8) * now.limb ≡ of_big_endian (drop (length now.bytes.now - now.k) now.bytes.now));
+}
+
+-- The bytes so far, then the low bytes that are left.
+abbrev pub bigint-to_be_bytes {𝓁} : bigint-to_be_bytes-given {𝓁, _}
+bigint-to_be_bytes = record {
+  loop-k = λ now.
+    now.bytes ++ big_endian (now.len - now.k) (number now.limbs.now) ≡ big_endian now.len (number now.limbs.now);
+}
+
+-- The number stays, and each round takes one limb off.
+abbrev pub bigint-trim {𝓁} : bigint-trim-given {𝓁, _}
+bigint-trim = record {
+  loop-round = λ now.
+    (number now.limbs.old ≡ number now.args.limbs.old)
+    × (length now.limbs.old + now.round ≡ length now.args.limbs.old);
+}
+
+-- The rows of `a` that are done, times `b`. The limbs above them are still zero.
+abbrev pub bigint-mul {𝓁} : bigint-mul-given {𝓁, _}
+bigint-mul = record {
+  loop-i = λ now.
+    (length now.product ≡ length now.a.now + length now.b.now)
+    × (number now.product ≡ number (take now.i now.a.now) * number now.b.now)
+    × ((k : ℕ) → now.i + length now.b.now ≤ k → get_or now.product k 0 ≡ 0);
+  loop-j = λ now.
+    (length now.product ≡ length now.a.now + length now.b.now)
+    × (now.x ≡ get_or now.a.now now.i 0)
+    × (number now.product + W ^ (now.i + now.j) * now.carry
+        ≡ number (take now.i now.a.now) * number now.b.now + W ^ now.i * now.x * number (take now.j now.b.now))
+    × ((k : ℕ) → now.i + length now.b.now ≤ k → get_or now.product k 0 ≡ 0);
 }
