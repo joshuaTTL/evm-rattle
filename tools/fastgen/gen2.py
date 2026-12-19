@@ -6,8 +6,10 @@ out = sys.argv[1]
 armsout = sys.argv[2]
 stage = int(sys.argv[3]) if len(sys.argv) > 3 else 9
 
-HEAD = open('/home/ubuntu/work/scratch/l3fast/head.rt').read()
-TAIL = open('/home/ubuntu/work/scratch/l3fast/tail.rt').read()
+import os
+HERE = os.path.dirname(os.path.abspath(__file__))
+HEAD = open(os.path.join(HERE, 'head.rt')).read()
+TAIL = open(os.path.join(HERE, 'tail.rt')).read()
 
 arms = []   # (text, [descriptor for each continue in order])
 def arm(pattern, name, body, descs):
@@ -218,7 +220,7 @@ if gas >= VERY_LOW && len >= 1 && len <= LIMIT {
         }
     }
 }''', [dict(kind='mload', op=0x51)])
-arm('0x52', 'MSTORE, when the memory already has the room', '''let len = frame.stack.len();
+arm('0x52', 'MSTORE, when the memory already has the room or the frame can pay for it', '''let len = frame.stack.len();
 if gas >= VERY_LOW && len >= 2 {
     let x = item(&frame.stack, len - 1);
     if let Some(start) = small(x) {
@@ -232,8 +234,24 @@ if gas >= VERY_LOW && len >= 2 {
             pc += 1;
             continue;
         }
+        // MSTORE that grows the memory, when the frame can pay for it. (A memory of 2^36
+        // bytes is more than any frame can pay for.)
+        let grown = frame.size_with(size, start, 32);
+        if size <= 0x1000000000 && grown >= 32 && start <= grown - 32 {
+            let cost = frame.extension_cost(grown);
+            if gas - VERY_LOW >= cost {
+                let value = item(&frame.stack, len - 2);
+                frame.extend(grown);
+                write_word(&mut frame.memory, start, value);
+                frame.stack.pop();
+                frame.stack.pop();
+                gas = gas - VERY_LOW - cost;
+                pc += 1;
+                continue;
+            }
+        }
     }
-}''', [dict(kind='mstore', op=0x52)])
+}''', [dict(kind='mstore', op=0x52), dict(kind='mstore_grows', op=0x52)])
 arm('0x53', 'MSTORE8, when the memory already has the room', '''let len = frame.stack.len();
 if gas >= VERY_LOW && len >= 2 {
     let x = item(&frame.stack, len - 1);

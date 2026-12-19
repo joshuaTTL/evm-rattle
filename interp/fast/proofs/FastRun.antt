@@ -29,7 +29,7 @@ from Rattle.engine.crate.proofs.FastLemmas use
     At, binary_goes, dup_goes, fresh_goes, gas_goes, held, jump_goes, jumpdest_goes, jumpi_goes, jumpi_stays,
     made, next, pop_goes, push0_goes, swap_goes, ternary_goes, unary_goes
 from Rattle.engine.crate.proofs.FastLemmas use
-    bytes_copied, calldata_value, mcopy_goes, mload_goes, mstore8_goes, mstore_goes, push1_goes, push_goes, stored,
+    bytes_copied, calldata_value, grown_runs, mcopy_goes, mload_goes, mstore8_goes, mstore_goes, mstore_grows, push1_goes, push_goes, stored,
     word_written
 from native.List use
     drop-drop, elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
@@ -177,8 +177,8 @@ local-run-returns-then-gas_left-gas-clause-whole known =
 
 -- Where the loop goes round after `ops::local`: the locals are read from the frame that the
 -- instruction left, which runs.
-pub local-run-steps-preserved-110 : goal.local-run-steps-preserved-110-goal
-local-run-steps-preserved-110 known =
+pub local-run-steps-preserved-111 : goal.local-run-steps-preserved-111-goal
+local-run-steps-preserved-111 known =
   let f = held known.steps.frame known.steps.pc known.steps.gas in
   (λ fuel outcome is.
      at_next fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
@@ -660,9 +660,25 @@ local-run-steps-preserved-35 known =
       known.pop-then-holds_word.ensures.rest known.pop-then-holds_word-2.ensures.rest known.gas.is known.pc.is)
     refl
 
--- 0x53, mstore8
+-- 0x52, mstore_grows
 pub local-run-steps-preserved-36 : goal.local-run-steps-preserved-36-goal
 local-run-steps-preserved-36 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 82 (MSTORE (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_82.is refl refl
+    (mstore_grows b known.borrow-extend.new known.steps.pc known.steps.gas known.len-len-in_82.result _ _ known.in-Some-small-2.field-0 known.len-size-in-Some.result known.size_with-grown.result known.extension_cost-cost.result _ _ _ _ _
+      known.prove.2 known.len-len-in_82.ensures.value known.if-gas-ge3-in_82.is known.if-len-ge2-then-gas-ge3-14.is
+      known.item-x-then-len-ge2.ensures.value (sym known.small-then-len-ge2.ensures.value ∙ known.in-Some-small-2.is)
+      known.len-size-in-Some.ensures.value known.size_with-grown.ensures.value known.if-size-le68719476736.is
+      known.extension_cost-cost.ensures.cost known.if-gas-cost.is known.extend.ensures.step
+      known.item-value-then-gas-cost.ensures.value known.write_word-then-gas-cost.ensures.value
+      known.pop-then-gas-cost.ensures.rest known.pop-then-gas-cost-2.ensures.rest known.gas.is known.pc.is)
+    (grown_runs b known.borrow-extend.new known.size_with-grown.result known.extend.ensures.step)
+
+-- 0x53, mstore8
+pub local-run-steps-preserved-37 : goal.local-run-steps-preserved-37-goal
+local-run-steps-preserved-37 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 83 (MSTORE8 (held b known.steps.pc known.steps.gas)) _
@@ -676,8 +692,8 @@ local-run-steps-preserved-36 known =
     refl
 
 -- 0x56, jump
-pub local-run-steps-preserved-37 : goal.local-run-steps-preserved-37-goal
-local-run-steps-preserved-37 known =
+pub local-run-steps-preserved-38 : goal.local-run-steps-preserved-38-goal
+local-run-steps-preserved-38 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 86 (JUMP (held b known.steps.pc known.steps.gas)) _
@@ -690,8 +706,8 @@ local-run-steps-preserved-37 known =
     refl
 
 -- 0x57, jumpi_stay
-pub local-run-steps-preserved-38 : goal.local-run-steps-preserved-38-goal
-local-run-steps-preserved-38 known =
+pub local-run-steps-preserved-39 : goal.local-run-steps-preserved-39-goal
+local-run-steps-preserved-39 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 87 (JUMPI (held b known.steps.pc known.steps.gas)) _
@@ -703,8 +719,8 @@ local-run-steps-preserved-38 known =
     refl
 
 -- 0x57, jumpi_go
-pub local-run-steps-preserved-39 : goal.local-run-steps-preserved-39-goal
-local-run-steps-preserved-39 known =
+pub local-run-steps-preserved-40 : goal.local-run-steps-preserved-40-goal
+local-run-steps-preserved-40 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 87 (JUMPI (held b known.steps.pc known.steps.gas)) _
@@ -718,8 +734,8 @@ local-run-steps-preserved-39 known =
     refl
 
 -- 0x58, fresh
-pub local-run-steps-preserved-40 : goal.local-run-steps-preserved-40-goal
-local-run-steps-preserved-40 known =
+pub local-run-steps-preserved-41 : goal.local-run-steps-preserved-41-goal
+local-run-steps-preserved-41 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 88 (constant (held b known.steps.pc known.steps.gas) 2 (of_word known.steps.pc)) _
@@ -730,8 +746,8 @@ local-run-steps-preserved-40 known =
     refl
 
 -- 0x59, fresh
-pub local-run-steps-preserved-41 : goal.local-run-steps-preserved-41-goal
-local-run-steps-preserved-41 known =
+pub local-run-steps-preserved-42 : goal.local-run-steps-preserved-42-goal
+local-run-steps-preserved-42 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 89 (constant (held b known.steps.pc known.steps.gas) 2 (of_word (length known.steps.frame.memory))) _
@@ -742,8 +758,8 @@ local-run-steps-preserved-41 known =
     refl
 
 -- 0x5a, gas
-pub local-run-steps-preserved-42 : goal.local-run-steps-preserved-42-goal
-local-run-steps-preserved-42 known =
+pub local-run-steps-preserved-43 : goal.local-run-steps-preserved-43-goal
+local-run-steps-preserved-43 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 90 (GAS (held b known.steps.pc known.steps.gas)) _
@@ -754,8 +770,8 @@ local-run-steps-preserved-42 known =
     refl
 
 -- 0x5b, jumpdest
-pub local-run-steps-preserved-43 : goal.local-run-steps-preserved-43-goal
-local-run-steps-preserved-43 known =
+pub local-run-steps-preserved-44 : goal.local-run-steps-preserved-44-goal
+local-run-steps-preserved-44 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 91 (JUMPDEST (held b known.steps.pc known.steps.gas)) _
@@ -764,8 +780,8 @@ local-run-steps-preserved-43 known =
     refl
 
 -- 0x5e, mcopy
-pub local-run-steps-preserved-44 : goal.local-run-steps-preserved-44-goal
-local-run-steps-preserved-44 known =
+pub local-run-steps-preserved-45 : goal.local-run-steps-preserved-45-goal
+local-run-steps-preserved-45 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 94 (MCOPY (held b known.steps.pc known.steps.gas)) _
@@ -780,13 +796,13 @@ local-run-steps-preserved-44 known =
       known.size_with-then-size-ge1.ensures.value known.if-size_with-have.is
       known.size_with-then-size_with-have.ensures.value known.if-size_with-have-then-size_with-have.is
       known.if-source-have.is known.if-destination-have.is
-      known.copy_cost-cost.ensures.value known.if-gas-cost.is
+      known.copy_cost-cost.ensures.value known.if-gas-cost-then-destination-have.is
       known.copy_bytes.ensures.value known.truncate-then-gas-cost.ensures.keeps known.gas.is known.pc.is)
     refl
 
 -- 0x5f, push0
-pub local-run-steps-preserved-45 : goal.local-run-steps-preserved-45-goal
-local-run-steps-preserved-45 known =
+pub local-run-steps-preserved-46 : goal.local-run-steps-preserved-46-goal
+local-run-steps-preserved-46 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 95 (push_n known.args.message.now.code 0 (held b known.steps.pc known.steps.gas)) _
@@ -808,8 +824,8 @@ local-run-prove-in-Some known =
   (inside, value)
 
 -- 0x60, push1
-pub local-run-steps-preserved-46 : goal.local-run-steps-preserved-46-goal
-local-run-steps-preserved-46 known =
+pub local-run-steps-preserved-47 : goal.local-run-steps-preserved-47-goal
+local-run-steps-preserved-47 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 96 (push_n known.args.message.now.code 1 (held b known.steps.pc known.steps.gas)) _
@@ -820,8 +836,8 @@ local-run-steps-preserved-46 known =
     refl
 
 -- 0x61, push
-pub local-run-steps-preserved-47 : goal.local-run-steps-preserved-47-goal
-local-run-steps-preserved-47 known =
+pub local-run-steps-preserved-48 : goal.local-run-steps-preserved-48-goal
+local-run-steps-preserved-48 known =
   let b = known.steps.frame in
   let read = known.immediate.ensures.some known.in-Some-immediate.field-0 known.in-Some-immediate.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -836,8 +852,8 @@ local-run-steps-preserved-47 known =
     refl
 
 -- 0x62, push
-pub local-run-steps-preserved-48 : goal.local-run-steps-preserved-48-goal
-local-run-steps-preserved-48 known =
+pub local-run-steps-preserved-49 : goal.local-run-steps-preserved-49-goal
+local-run-steps-preserved-49 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024.ensures.some known.in-Some-immediate-2.field-0 known.in-Some-immediate-2.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -852,8 +868,8 @@ local-run-steps-preserved-48 known =
     refl
 
 -- 0x63, push
-pub local-run-steps-preserved-49 : goal.local-run-steps-preserved-49-goal
-local-run-steps-preserved-49 known =
+pub local-run-steps-preserved-50 : goal.local-run-steps-preserved-50-goal
+local-run-steps-preserved-50 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-2.ensures.some known.in-Some-immediate-3.field-0 known.in-Some-immediate-3.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -868,8 +884,8 @@ local-run-steps-preserved-49 known =
     refl
 
 -- 0x64, push
-pub local-run-steps-preserved-50 : goal.local-run-steps-preserved-50-goal
-local-run-steps-preserved-50 known =
+pub local-run-steps-preserved-51 : goal.local-run-steps-preserved-51-goal
+local-run-steps-preserved-51 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-3.ensures.some known.in-Some-immediate-4.field-0 known.in-Some-immediate-4.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -884,8 +900,8 @@ local-run-steps-preserved-50 known =
     refl
 
 -- 0x65, push
-pub local-run-steps-preserved-51 : goal.local-run-steps-preserved-51-goal
-local-run-steps-preserved-51 known =
+pub local-run-steps-preserved-52 : goal.local-run-steps-preserved-52-goal
+local-run-steps-preserved-52 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-4.ensures.some known.in-Some-immediate-5.field-0 known.in-Some-immediate-5.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -900,8 +916,8 @@ local-run-steps-preserved-51 known =
     refl
 
 -- 0x66, push
-pub local-run-steps-preserved-52 : goal.local-run-steps-preserved-52-goal
-local-run-steps-preserved-52 known =
+pub local-run-steps-preserved-53 : goal.local-run-steps-preserved-53-goal
+local-run-steps-preserved-53 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-5.ensures.some known.in-Some-immediate-6.field-0 known.in-Some-immediate-6.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -916,8 +932,8 @@ local-run-steps-preserved-52 known =
     refl
 
 -- 0x67, push
-pub local-run-steps-preserved-53 : goal.local-run-steps-preserved-53-goal
-local-run-steps-preserved-53 known =
+pub local-run-steps-preserved-54 : goal.local-run-steps-preserved-54-goal
+local-run-steps-preserved-54 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-6.ensures.some known.in-Some-immediate-7.field-0 known.in-Some-immediate-7.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -932,8 +948,8 @@ local-run-steps-preserved-53 known =
     refl
 
 -- 0x68, push
-pub local-run-steps-preserved-54 : goal.local-run-steps-preserved-54-goal
-local-run-steps-preserved-54 known =
+pub local-run-steps-preserved-55 : goal.local-run-steps-preserved-55-goal
+local-run-steps-preserved-55 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-7.ensures.some known.in-Some-immediate-8.field-0 known.in-Some-immediate-8.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -948,8 +964,8 @@ local-run-steps-preserved-54 known =
     refl
 
 -- 0x69, push
-pub local-run-steps-preserved-55 : goal.local-run-steps-preserved-55-goal
-local-run-steps-preserved-55 known =
+pub local-run-steps-preserved-56 : goal.local-run-steps-preserved-56-goal
+local-run-steps-preserved-56 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-8.ensures.some known.in-Some-immediate-9.field-0 known.in-Some-immediate-9.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -964,8 +980,8 @@ local-run-steps-preserved-55 known =
     refl
 
 -- 0x6a, push
-pub local-run-steps-preserved-56 : goal.local-run-steps-preserved-56-goal
-local-run-steps-preserved-56 known =
+pub local-run-steps-preserved-57 : goal.local-run-steps-preserved-57-goal
+local-run-steps-preserved-57 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-9.ensures.some known.in-Some-immediate-10.field-0 known.in-Some-immediate-10.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -980,8 +996,8 @@ local-run-steps-preserved-56 known =
     refl
 
 -- 0x6b, push
-pub local-run-steps-preserved-57 : goal.local-run-steps-preserved-57-goal
-local-run-steps-preserved-57 known =
+pub local-run-steps-preserved-58 : goal.local-run-steps-preserved-58-goal
+local-run-steps-preserved-58 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-10.ensures.some known.in-Some-immediate-11.field-0 known.in-Some-immediate-11.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -996,8 +1012,8 @@ local-run-steps-preserved-57 known =
     refl
 
 -- 0x6c, push
-pub local-run-steps-preserved-58 : goal.local-run-steps-preserved-58-goal
-local-run-steps-preserved-58 known =
+pub local-run-steps-preserved-59 : goal.local-run-steps-preserved-59-goal
+local-run-steps-preserved-59 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-11.ensures.some known.in-Some-immediate-12.field-0 known.in-Some-immediate-12.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1012,8 +1028,8 @@ local-run-steps-preserved-58 known =
     refl
 
 -- 0x6d, push
-pub local-run-steps-preserved-59 : goal.local-run-steps-preserved-59-goal
-local-run-steps-preserved-59 known =
+pub local-run-steps-preserved-60 : goal.local-run-steps-preserved-60-goal
+local-run-steps-preserved-60 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-12.ensures.some known.in-Some-immediate-13.field-0 known.in-Some-immediate-13.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1028,8 +1044,8 @@ local-run-steps-preserved-59 known =
     refl
 
 -- 0x6e, push
-pub local-run-steps-preserved-60 : goal.local-run-steps-preserved-60-goal
-local-run-steps-preserved-60 known =
+pub local-run-steps-preserved-61 : goal.local-run-steps-preserved-61-goal
+local-run-steps-preserved-61 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-13.ensures.some known.in-Some-immediate-14.field-0 known.in-Some-immediate-14.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1044,8 +1060,8 @@ local-run-steps-preserved-60 known =
     refl
 
 -- 0x6f, push
-pub local-run-steps-preserved-61 : goal.local-run-steps-preserved-61-goal
-local-run-steps-preserved-61 known =
+pub local-run-steps-preserved-62 : goal.local-run-steps-preserved-62-goal
+local-run-steps-preserved-62 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-14.ensures.some known.in-Some-immediate-15.field-0 known.in-Some-immediate-15.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1060,8 +1076,8 @@ local-run-steps-preserved-61 known =
     refl
 
 -- 0x70, push
-pub local-run-steps-preserved-62 : goal.local-run-steps-preserved-62-goal
-local-run-steps-preserved-62 known =
+pub local-run-steps-preserved-63 : goal.local-run-steps-preserved-63-goal
+local-run-steps-preserved-63 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-15.ensures.some known.in-Some-immediate-16.field-0 known.in-Some-immediate-16.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1076,8 +1092,8 @@ local-run-steps-preserved-62 known =
     refl
 
 -- 0x71, push
-pub local-run-steps-preserved-63 : goal.local-run-steps-preserved-63-goal
-local-run-steps-preserved-63 known =
+pub local-run-steps-preserved-64 : goal.local-run-steps-preserved-64-goal
+local-run-steps-preserved-64 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-16.ensures.some known.in-Some-immediate-17.field-0 known.in-Some-immediate-17.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1092,8 +1108,8 @@ local-run-steps-preserved-63 known =
     refl
 
 -- 0x72, push
-pub local-run-steps-preserved-64 : goal.local-run-steps-preserved-64-goal
-local-run-steps-preserved-64 known =
+pub local-run-steps-preserved-65 : goal.local-run-steps-preserved-65-goal
+local-run-steps-preserved-65 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-17.ensures.some known.in-Some-immediate-18.field-0 known.in-Some-immediate-18.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1108,8 +1124,8 @@ local-run-steps-preserved-64 known =
     refl
 
 -- 0x73, push
-pub local-run-steps-preserved-65 : goal.local-run-steps-preserved-65-goal
-local-run-steps-preserved-65 known =
+pub local-run-steps-preserved-66 : goal.local-run-steps-preserved-66-goal
+local-run-steps-preserved-66 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-18.ensures.some known.in-Some-immediate-19.field-0 known.in-Some-immediate-19.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1124,8 +1140,8 @@ local-run-steps-preserved-65 known =
     refl
 
 -- 0x74, push
-pub local-run-steps-preserved-66 : goal.local-run-steps-preserved-66-goal
-local-run-steps-preserved-66 known =
+pub local-run-steps-preserved-67 : goal.local-run-steps-preserved-67-goal
+local-run-steps-preserved-67 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-19.ensures.some known.in-Some-immediate-20.field-0 known.in-Some-immediate-20.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1140,8 +1156,8 @@ local-run-steps-preserved-66 known =
     refl
 
 -- 0x75, push
-pub local-run-steps-preserved-67 : goal.local-run-steps-preserved-67-goal
-local-run-steps-preserved-67 known =
+pub local-run-steps-preserved-68 : goal.local-run-steps-preserved-68-goal
+local-run-steps-preserved-68 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-20.ensures.some known.in-Some-immediate-21.field-0 known.in-Some-immediate-21.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1156,8 +1172,8 @@ local-run-steps-preserved-67 known =
     refl
 
 -- 0x76, push
-pub local-run-steps-preserved-68 : goal.local-run-steps-preserved-68-goal
-local-run-steps-preserved-68 known =
+pub local-run-steps-preserved-69 : goal.local-run-steps-preserved-69-goal
+local-run-steps-preserved-69 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-21.ensures.some known.in-Some-immediate-22.field-0 known.in-Some-immediate-22.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1172,8 +1188,8 @@ local-run-steps-preserved-68 known =
     refl
 
 -- 0x77, push
-pub local-run-steps-preserved-69 : goal.local-run-steps-preserved-69-goal
-local-run-steps-preserved-69 known =
+pub local-run-steps-preserved-70 : goal.local-run-steps-preserved-70-goal
+local-run-steps-preserved-70 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-22.ensures.some known.in-Some-immediate-23.field-0 known.in-Some-immediate-23.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1188,8 +1204,8 @@ local-run-steps-preserved-69 known =
     refl
 
 -- 0x78, push
-pub local-run-steps-preserved-70 : goal.local-run-steps-preserved-70-goal
-local-run-steps-preserved-70 known =
+pub local-run-steps-preserved-71 : goal.local-run-steps-preserved-71-goal
+local-run-steps-preserved-71 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-23.ensures.some known.in-Some-immediate-24.field-0 known.in-Some-immediate-24.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1204,8 +1220,8 @@ local-run-steps-preserved-70 known =
     refl
 
 -- 0x79, push
-pub local-run-steps-preserved-71 : goal.local-run-steps-preserved-71-goal
-local-run-steps-preserved-71 known =
+pub local-run-steps-preserved-72 : goal.local-run-steps-preserved-72-goal
+local-run-steps-preserved-72 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-24.ensures.some known.in-Some-immediate-25.field-0 known.in-Some-immediate-25.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1220,8 +1236,8 @@ local-run-steps-preserved-71 known =
     refl
 
 -- 0x7a, push
-pub local-run-steps-preserved-72 : goal.local-run-steps-preserved-72-goal
-local-run-steps-preserved-72 known =
+pub local-run-steps-preserved-73 : goal.local-run-steps-preserved-73-goal
+local-run-steps-preserved-73 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-25.ensures.some known.in-Some-immediate-26.field-0 known.in-Some-immediate-26.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1236,8 +1252,8 @@ local-run-steps-preserved-72 known =
     refl
 
 -- 0x7b, push
-pub local-run-steps-preserved-73 : goal.local-run-steps-preserved-73-goal
-local-run-steps-preserved-73 known =
+pub local-run-steps-preserved-74 : goal.local-run-steps-preserved-74-goal
+local-run-steps-preserved-74 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-26.ensures.some known.in-Some-immediate-27.field-0 known.in-Some-immediate-27.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1252,8 +1268,8 @@ local-run-steps-preserved-73 known =
     refl
 
 -- 0x7c, push
-pub local-run-steps-preserved-74 : goal.local-run-steps-preserved-74-goal
-local-run-steps-preserved-74 known =
+pub local-run-steps-preserved-75 : goal.local-run-steps-preserved-75-goal
+local-run-steps-preserved-75 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-27.ensures.some known.in-Some-immediate-28.field-0 known.in-Some-immediate-28.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1268,8 +1284,8 @@ local-run-steps-preserved-74 known =
     refl
 
 -- 0x7d, push
-pub local-run-steps-preserved-75 : goal.local-run-steps-preserved-75-goal
-local-run-steps-preserved-75 known =
+pub local-run-steps-preserved-76 : goal.local-run-steps-preserved-76-goal
+local-run-steps-preserved-76 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-28.ensures.some known.in-Some-immediate-29.field-0 known.in-Some-immediate-29.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1284,8 +1300,8 @@ local-run-steps-preserved-75 known =
     refl
 
 -- 0x7e, push
-pub local-run-steps-preserved-76 : goal.local-run-steps-preserved-76-goal
-local-run-steps-preserved-76 known =
+pub local-run-steps-preserved-77 : goal.local-run-steps-preserved-77-goal
+local-run-steps-preserved-77 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-29.ensures.some known.in-Some-immediate-30.field-0 known.in-Some-immediate-30.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1300,8 +1316,8 @@ local-run-steps-preserved-76 known =
     refl
 
 -- 0x7f, push
-pub local-run-steps-preserved-77 : goal.local-run-steps-preserved-77-goal
-local-run-steps-preserved-77 known =
+pub local-run-steps-preserved-78 : goal.local-run-steps-preserved-78-goal
+local-run-steps-preserved-78 known =
   let b = known.steps.frame in
   let read = known.immediate-then-len-lt1024-30.ensures.some known.in-Some-immediate-31.field-0 known.in-Some-immediate-31.is in
   let same : known.deref-code.result.now ≡ known.args.message.now.code = grind (with_elements, known.deref-code.ensures.value) in
@@ -1316,8 +1332,8 @@ local-run-steps-preserved-77 known =
     refl
 
 -- 0x80, dup
-pub local-run-steps-preserved-78 : goal.local-run-steps-preserved-78-goal
-local-run-steps-preserved-78 known =
+pub local-run-steps-preserved-79 : goal.local-run-steps-preserved-79-goal
+local-run-steps-preserved-79 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 128 (dup_n 0 (held b known.steps.pc known.steps.gas)) _
@@ -1328,8 +1344,8 @@ local-run-steps-preserved-78 known =
     refl
 
 -- 0x81, dup
-pub local-run-steps-preserved-79 : goal.local-run-steps-preserved-79-goal
-local-run-steps-preserved-79 known =
+pub local-run-steps-preserved-80 : goal.local-run-steps-preserved-80-goal
+local-run-steps-preserved-80 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 129 (dup_n 1 (held b known.steps.pc known.steps.gas)) _
@@ -1340,8 +1356,8 @@ local-run-steps-preserved-79 known =
     refl
 
 -- 0x82, dup
-pub local-run-steps-preserved-80 : goal.local-run-steps-preserved-80-goal
-local-run-steps-preserved-80 known =
+pub local-run-steps-preserved-81 : goal.local-run-steps-preserved-81-goal
+local-run-steps-preserved-81 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 130 (dup_n 2 (held b known.steps.pc known.steps.gas)) _
@@ -1352,8 +1368,8 @@ local-run-steps-preserved-80 known =
     refl
 
 -- 0x83, dup
-pub local-run-steps-preserved-81 : goal.local-run-steps-preserved-81-goal
-local-run-steps-preserved-81 known =
+pub local-run-steps-preserved-82 : goal.local-run-steps-preserved-82-goal
+local-run-steps-preserved-82 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 131 (dup_n 3 (held b known.steps.pc known.steps.gas)) _
@@ -1364,8 +1380,8 @@ local-run-steps-preserved-81 known =
     refl
 
 -- 0x84, dup
-pub local-run-steps-preserved-82 : goal.local-run-steps-preserved-82-goal
-local-run-steps-preserved-82 known =
+pub local-run-steps-preserved-83 : goal.local-run-steps-preserved-83-goal
+local-run-steps-preserved-83 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 132 (dup_n 4 (held b known.steps.pc known.steps.gas)) _
@@ -1376,8 +1392,8 @@ local-run-steps-preserved-82 known =
     refl
 
 -- 0x85, dup
-pub local-run-steps-preserved-83 : goal.local-run-steps-preserved-83-goal
-local-run-steps-preserved-83 known =
+pub local-run-steps-preserved-84 : goal.local-run-steps-preserved-84-goal
+local-run-steps-preserved-84 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 133 (dup_n 5 (held b known.steps.pc known.steps.gas)) _
@@ -1388,8 +1404,8 @@ local-run-steps-preserved-83 known =
     refl
 
 -- 0x86, dup
-pub local-run-steps-preserved-84 : goal.local-run-steps-preserved-84-goal
-local-run-steps-preserved-84 known =
+pub local-run-steps-preserved-85 : goal.local-run-steps-preserved-85-goal
+local-run-steps-preserved-85 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 134 (dup_n 6 (held b known.steps.pc known.steps.gas)) _
@@ -1400,8 +1416,8 @@ local-run-steps-preserved-84 known =
     refl
 
 -- 0x87, dup
-pub local-run-steps-preserved-85 : goal.local-run-steps-preserved-85-goal
-local-run-steps-preserved-85 known =
+pub local-run-steps-preserved-86 : goal.local-run-steps-preserved-86-goal
+local-run-steps-preserved-86 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 135 (dup_n 7 (held b known.steps.pc known.steps.gas)) _
@@ -1412,8 +1428,8 @@ local-run-steps-preserved-85 known =
     refl
 
 -- 0x88, dup
-pub local-run-steps-preserved-86 : goal.local-run-steps-preserved-86-goal
-local-run-steps-preserved-86 known =
+pub local-run-steps-preserved-87 : goal.local-run-steps-preserved-87-goal
+local-run-steps-preserved-87 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 136 (dup_n 8 (held b known.steps.pc known.steps.gas)) _
@@ -1424,8 +1440,8 @@ local-run-steps-preserved-86 known =
     refl
 
 -- 0x89, dup
-pub local-run-steps-preserved-87 : goal.local-run-steps-preserved-87-goal
-local-run-steps-preserved-87 known =
+pub local-run-steps-preserved-88 : goal.local-run-steps-preserved-88-goal
+local-run-steps-preserved-88 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 137 (dup_n 9 (held b known.steps.pc known.steps.gas)) _
@@ -1436,8 +1452,8 @@ local-run-steps-preserved-87 known =
     refl
 
 -- 0x8a, dup
-pub local-run-steps-preserved-88 : goal.local-run-steps-preserved-88-goal
-local-run-steps-preserved-88 known =
+pub local-run-steps-preserved-89 : goal.local-run-steps-preserved-89-goal
+local-run-steps-preserved-89 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 138 (dup_n 10 (held b known.steps.pc known.steps.gas)) _
@@ -1448,8 +1464,8 @@ local-run-steps-preserved-88 known =
     refl
 
 -- 0x8b, dup
-pub local-run-steps-preserved-89 : goal.local-run-steps-preserved-89-goal
-local-run-steps-preserved-89 known =
+pub local-run-steps-preserved-90 : goal.local-run-steps-preserved-90-goal
+local-run-steps-preserved-90 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 139 (dup_n 11 (held b known.steps.pc known.steps.gas)) _
@@ -1460,8 +1476,8 @@ local-run-steps-preserved-89 known =
     refl
 
 -- 0x8c, dup
-pub local-run-steps-preserved-90 : goal.local-run-steps-preserved-90-goal
-local-run-steps-preserved-90 known =
+pub local-run-steps-preserved-91 : goal.local-run-steps-preserved-91-goal
+local-run-steps-preserved-91 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 140 (dup_n 12 (held b known.steps.pc known.steps.gas)) _
@@ -1472,8 +1488,8 @@ local-run-steps-preserved-90 known =
     refl
 
 -- 0x8d, dup
-pub local-run-steps-preserved-91 : goal.local-run-steps-preserved-91-goal
-local-run-steps-preserved-91 known =
+pub local-run-steps-preserved-92 : goal.local-run-steps-preserved-92-goal
+local-run-steps-preserved-92 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 141 (dup_n 13 (held b known.steps.pc known.steps.gas)) _
@@ -1484,8 +1500,8 @@ local-run-steps-preserved-91 known =
     refl
 
 -- 0x8e, dup
-pub local-run-steps-preserved-92 : goal.local-run-steps-preserved-92-goal
-local-run-steps-preserved-92 known =
+pub local-run-steps-preserved-93 : goal.local-run-steps-preserved-93-goal
+local-run-steps-preserved-93 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 142 (dup_n 14 (held b known.steps.pc known.steps.gas)) _
@@ -1496,8 +1512,8 @@ local-run-steps-preserved-92 known =
     refl
 
 -- 0x8f, dup
-pub local-run-steps-preserved-93 : goal.local-run-steps-preserved-93-goal
-local-run-steps-preserved-93 known =
+pub local-run-steps-preserved-94 : goal.local-run-steps-preserved-94-goal
+local-run-steps-preserved-94 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 143 (dup_n 15 (held b known.steps.pc known.steps.gas)) _
@@ -1508,8 +1524,8 @@ local-run-steps-preserved-93 known =
     refl
 
 -- 0x90, swap
-pub local-run-steps-preserved-94 : goal.local-run-steps-preserved-94-goal
-local-run-steps-preserved-94 known =
+pub local-run-steps-preserved-95 : goal.local-run-steps-preserved-95-goal
+local-run-steps-preserved-95 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 144 (swap_n 1 (held b known.steps.pc known.steps.gas)) _
@@ -1520,8 +1536,8 @@ local-run-steps-preserved-94 known =
     refl
 
 -- 0x91, swap
-pub local-run-steps-preserved-95 : goal.local-run-steps-preserved-95-goal
-local-run-steps-preserved-95 known =
+pub local-run-steps-preserved-96 : goal.local-run-steps-preserved-96-goal
+local-run-steps-preserved-96 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 145 (swap_n 2 (held b known.steps.pc known.steps.gas)) _
@@ -1532,8 +1548,8 @@ local-run-steps-preserved-95 known =
     refl
 
 -- 0x92, swap
-pub local-run-steps-preserved-96 : goal.local-run-steps-preserved-96-goal
-local-run-steps-preserved-96 known =
+pub local-run-steps-preserved-97 : goal.local-run-steps-preserved-97-goal
+local-run-steps-preserved-97 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 146 (swap_n 3 (held b known.steps.pc known.steps.gas)) _
@@ -1544,8 +1560,8 @@ local-run-steps-preserved-96 known =
     refl
 
 -- 0x93, swap
-pub local-run-steps-preserved-97 : goal.local-run-steps-preserved-97-goal
-local-run-steps-preserved-97 known =
+pub local-run-steps-preserved-98 : goal.local-run-steps-preserved-98-goal
+local-run-steps-preserved-98 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 147 (swap_n 4 (held b known.steps.pc known.steps.gas)) _
@@ -1556,8 +1572,8 @@ local-run-steps-preserved-97 known =
     refl
 
 -- 0x94, swap
-pub local-run-steps-preserved-98 : goal.local-run-steps-preserved-98-goal
-local-run-steps-preserved-98 known =
+pub local-run-steps-preserved-99 : goal.local-run-steps-preserved-99-goal
+local-run-steps-preserved-99 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 148 (swap_n 5 (held b known.steps.pc known.steps.gas)) _
@@ -1568,8 +1584,8 @@ local-run-steps-preserved-98 known =
     refl
 
 -- 0x95, swap
-pub local-run-steps-preserved-99 : goal.local-run-steps-preserved-99-goal
-local-run-steps-preserved-99 known =
+pub local-run-steps-preserved-100 : goal.local-run-steps-preserved-100-goal
+local-run-steps-preserved-100 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 149 (swap_n 6 (held b known.steps.pc known.steps.gas)) _
@@ -1580,8 +1596,8 @@ local-run-steps-preserved-99 known =
     refl
 
 -- 0x96, swap
-pub local-run-steps-preserved-100 : goal.local-run-steps-preserved-100-goal
-local-run-steps-preserved-100 known =
+pub local-run-steps-preserved-101 : goal.local-run-steps-preserved-101-goal
+local-run-steps-preserved-101 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 150 (swap_n 7 (held b known.steps.pc known.steps.gas)) _
@@ -1592,8 +1608,8 @@ local-run-steps-preserved-100 known =
     refl
 
 -- 0x97, swap
-pub local-run-steps-preserved-101 : goal.local-run-steps-preserved-101-goal
-local-run-steps-preserved-101 known =
+pub local-run-steps-preserved-102 : goal.local-run-steps-preserved-102-goal
+local-run-steps-preserved-102 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 151 (swap_n 8 (held b known.steps.pc known.steps.gas)) _
@@ -1604,8 +1620,8 @@ local-run-steps-preserved-101 known =
     refl
 
 -- 0x98, swap
-pub local-run-steps-preserved-102 : goal.local-run-steps-preserved-102-goal
-local-run-steps-preserved-102 known =
+pub local-run-steps-preserved-103 : goal.local-run-steps-preserved-103-goal
+local-run-steps-preserved-103 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 152 (swap_n 9 (held b known.steps.pc known.steps.gas)) _
@@ -1616,8 +1632,8 @@ local-run-steps-preserved-102 known =
     refl
 
 -- 0x99, swap
-pub local-run-steps-preserved-103 : goal.local-run-steps-preserved-103-goal
-local-run-steps-preserved-103 known =
+pub local-run-steps-preserved-104 : goal.local-run-steps-preserved-104-goal
+local-run-steps-preserved-104 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 153 (swap_n 10 (held b known.steps.pc known.steps.gas)) _
@@ -1628,8 +1644,8 @@ local-run-steps-preserved-103 known =
     refl
 
 -- 0x9a, swap
-pub local-run-steps-preserved-104 : goal.local-run-steps-preserved-104-goal
-local-run-steps-preserved-104 known =
+pub local-run-steps-preserved-105 : goal.local-run-steps-preserved-105-goal
+local-run-steps-preserved-105 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 154 (swap_n 11 (held b known.steps.pc known.steps.gas)) _
@@ -1640,8 +1656,8 @@ local-run-steps-preserved-104 known =
     refl
 
 -- 0x9b, swap
-pub local-run-steps-preserved-105 : goal.local-run-steps-preserved-105-goal
-local-run-steps-preserved-105 known =
+pub local-run-steps-preserved-106 : goal.local-run-steps-preserved-106-goal
+local-run-steps-preserved-106 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 155 (swap_n 12 (held b known.steps.pc known.steps.gas)) _
@@ -1652,8 +1668,8 @@ local-run-steps-preserved-105 known =
     refl
 
 -- 0x9c, swap
-pub local-run-steps-preserved-106 : goal.local-run-steps-preserved-106-goal
-local-run-steps-preserved-106 known =
+pub local-run-steps-preserved-107 : goal.local-run-steps-preserved-107-goal
+local-run-steps-preserved-107 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 156 (swap_n 13 (held b known.steps.pc known.steps.gas)) _
@@ -1664,8 +1680,8 @@ local-run-steps-preserved-106 known =
     refl
 
 -- 0x9d, swap
-pub local-run-steps-preserved-107 : goal.local-run-steps-preserved-107-goal
-local-run-steps-preserved-107 known =
+pub local-run-steps-preserved-108 : goal.local-run-steps-preserved-108-goal
+local-run-steps-preserved-108 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 157 (swap_n 14 (held b known.steps.pc known.steps.gas)) _
@@ -1676,8 +1692,8 @@ local-run-steps-preserved-107 known =
     refl
 
 -- 0x9e, swap
-pub local-run-steps-preserved-108 : goal.local-run-steps-preserved-108-goal
-local-run-steps-preserved-108 known =
+pub local-run-steps-preserved-109 : goal.local-run-steps-preserved-109-goal
+local-run-steps-preserved-109 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 158 (swap_n 15 (held b known.steps.pc known.steps.gas)) _
@@ -1688,8 +1704,8 @@ local-run-steps-preserved-108 known =
     refl
 
 -- 0x9f, swap
-pub local-run-steps-preserved-109 : goal.local-run-steps-preserved-109-goal
-local-run-steps-preserved-109 known =
+pub local-run-steps-preserved-110 : goal.local-run-steps-preserved-110-goal
+local-run-steps-preserved-110 known =
   let b = known.steps.frame in
   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
     known.in-Some.field-0.now 159 (swap_n 16 (held b known.steps.pc known.steps.gas)) _

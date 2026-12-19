@@ -390,6 +390,54 @@ mstore_goes b pc gas len x value start size sized memory mid stack pc' gas' smal
     grows fixed pays in
   grind (elements, lengths, area, small, at, pays, has, top, second, wrote, first, rest, paid, moved)
 
+-- An instruction that touches 32 bytes of a memory of at most 2^36 bytes, when the frame can pay
+-- for growing it: it pays, and the memory is grown.
+pub reached_grown : (f : frame-Frame) (x : U256) (start size sized cost : ℕ)
+  → small_of x ≡ Some start → size ≡ length f.memory
+  → (start + 32 + 31 < 2 ^ 64 → sized ≡ size_with size start 32)
+  → size ≤ 68719476736
+  → (sized + 31 < 2 ^ 37 → length f.memory + 31 < 2 ^ 37 → cost ≡ extension_cost f sized)
+  → 3 ≤ f.gas_left → cost ≤ f.gas_left - 3
+  → reached f x (of_word 32) 3
+    ≡ inl (record { start = start; size = 32; grown = sized; cost = cost },
+           extended (with_gas f (f.gas_left - (cost + 3))) sized)
+reached_grown f x start size sized cost near many grows bound costs has pays =
+  let number : word (of_word 32) ≡ 32 = word_of_word 32 omega in
+  let fits : start ≤ 4294967296 = grind (near) in
+  let is : sized ≡ size_with (length f.memory) start 32 = grind (near, many, grows, fits) in
+  let low : sized + 31 < 2 ^ 37 = grind (is, many, bound, fits) in
+  let cost_is : cost ≡ extension_cost f sized = costs low (omega only (many, bound)) in
+  grind (number, is, cost_is, near, has, pays)
+
+-- The frame with its memory grown runs if the frame did.
+pub grown_runs : (b e : frame-Frame) (sized : ℕ) → e ≡ extended b sized → e.running ≡ b.running
+grown_runs b e sized is = ap (λ (f : frame-Frame). f.running) is
+
+-- MSTORE that grows the memory: `e` is the frame with the memory grown.
+pub mstore_grows : (b e : frame-Frame) (pc gas len : ℕ) (x value : U256) (start size sized cost : ℕ) (memory : List ℕ)
+  (mid stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ gas → 2 ≤ len
+  → x ≡ get_or b.stack (len - 1) no_word → small_of x ≡ Some start
+  → size ≡ length b.memory → (start + 32 + 31 < 2 ^ 64 → sized ≡ size_with size start 32)
+  → size ≤ 68719476736
+  → (sized + 31 < 2 ^ 37 → length b.memory + 31 < 2 ^ 37 → cost ≡ extension_cost b sized)
+  → cost ≤ gas - 3
+  → e ≡ extended b sized
+  → value ≡ get_or b.stack (len - 2) no_word
+  → memory ≡ overwritten e.memory start (big_endian 32 (word value))
+  → mid ≡ take (length e.stack - 1) e.stack → stack ≡ take (length mid - 1) mid
+  → gas' ≡ gas - 3 - cost → pc' ≡ pc + 1
+  → MSTORE (held b pc gas) ≡ inl (stored e memory stack pc' gas')
+mstore_grows b e pc gas len x value start size sized cost memory mid stack pc' gas' small at pays has top near many grows
+    bound costs can is second wrote first rest paid moved =
+  let s1 = take (length b.stack - 1) b.stack in
+  let s2 = take (length s1 - 1) s1 in
+  let f = with_stack (held b pc gas) s2 in
+  let near' : small_of (get_or b.stack (length b.stack - 1) no_word) ≡ Some start = grind only (near, top, at) in
+  let area = reached_grown f (get_or b.stack (length b.stack - 1) no_word) start size sized cost near' many grows
+    bound costs pays can in
+  grind (elements, lengths, area, small, at, pays, has, top, can, is, second, wrote, first, rest, paid, moved)
+
 -- MSTORE8, in memory that already has the byte.
 pub mstore8_goes : (b : frame-Frame) (pc gas len : ℕ) (x value : U256) (start size sized byte : ℕ) (memory : List ℕ)
   (mid stack : List U256) (pc' gas' : ℕ)

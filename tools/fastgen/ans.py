@@ -44,6 +44,7 @@ def answer(goal, line, names):
         return 'known.' + found[k]
     kind, op = d['kind'], d['op']
     pre = ''
+    runs = 'refl'
     code = 'known.args.message.now.code'
     inop = first(f'in_{op}')
     small = 'known.prove.2'
@@ -150,6 +151,20 @@ def answer(goal, line, names):
                     f"      {sizes} {first('if-start')}.is\n"
                     f"      {first('item', 1)}.ensures.value refl {first('write_byte')}.ensures.value\n"
                     f"      {first('pop', 0)}.ensures.rest {first('pop', 1)}.ensures.rest known.gas.is known.pc.is")
+    elif kind == 'mstore_grows':
+        near = f"(sym {first('small')}.ensures.value ∙ {first('in-Some-small')}.is)"
+        e = f"{first('borrow-extend')}.new"
+        it = f"MSTORE {HELD}"
+        goes = (f"mstore_grows b {e} known.steps.pc known.steps.gas {first('len-len')}.result _ _ "
+                f"{first('in-Some-small')}.field-0 {first('len-size')}.result {first('size_with-grown')}.result "
+                f"{first('extension_cost')}.result _ _ _ _ _\n"
+                f"      {small} {first('len-len')}.ensures.value {first('if-gas')}.is {first('if-len', 0)}.is\n"
+                f"      {first('item', 0)}.ensures.value {near}\n"
+                f"      {first('len-size')}.ensures.value {first('size_with-grown')}.ensures.value {first('if-size')}.is\n"
+                f"      {first('extension_cost')}.ensures.cost {first('if-gas-cost')}.is {first('extend')}.ensures.step\n"
+                f"      {first('item', 1)}.ensures.value {first('write_word')}.ensures.value\n"
+                f"      {first('pop', 0)}.ensures.rest {first('pop', 1)}.ensures.rest known.gas.is known.pc.is")
+        runs = (f"(grown_runs b {e} {first('size_with-grown')}.result {first('extend')}.ensures.step)")
     elif kind == 'push1':
         it = f"push_n {code} 1 {HELD}"
         goes = (f"push1_goes {code} {B} {first('len-len')}.result _ _ _ _\n"
@@ -190,7 +205,7 @@ def answer(goal, line, names):
             f"    known.in-Some.field-0.now {op} ({it}) _\n"
             f"    known.steps.invariant known.prove {inop}.is refl refl\n"
             f"    ({goes})\n"
-            f"    refl\n")
+            f"    {runs}\n")
 
 text = open(fixedfile).read()
 
