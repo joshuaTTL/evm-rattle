@@ -1,7 +1,7 @@
 # evm-rattle results
 
-Commit: ad147c5 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
-Wall-clock used: 1.7 hours of 24 (in progress) · Level reached: reference L2 (L5's contracts are proved too; L3 in progress), fast not reached
+Commit: d593495 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Wall-clock used: 2.4 hours of 24 (in progress) · Level reached: reference L2 (L5's contracts are proved too; L3 in progress), fast not reached
 
 ## Headline
 - Conformance (proved fast | proved reference): fast not reached | reference 11,990/11,990 pass, 0 fail, 2,674 unsupported
@@ -17,12 +17,12 @@ with the contracts below in place.
 
 | Crate | Level | Lines of code | Lines of spec | Lines of proof | Open goals |
 |---|---|---:|---:|---:|---:|
-| u256 | L2 | 895 | 341 | 1,641 | 0 |
+| u256 | L2 | 878 | 341 | 1,641 | 0 |
 | keccak | L1, and L5's contract | 218 | 163 | 408 | 0 |
 | common | L1 | 119 | 0 | 1 | 0 |
 | host | L1 | 742 | 0 | 1 | 0 |
 | precompiles | L1, and L5's contract for SHA-256 | 807 | 187 | 449 | 0 |
-| reference | L1, and part of L3 (see below) | 1,552 | 706 | 813 | 0 |
+| reference | L1, and its half of L3 (see below) | 1,622 | 864 | 1,619 | 0 |
 | tx | L1 | 514 | 0 | 1 | 0 |
 | cli | L0 | 480 | 3 | 1 | 0 |
 | interp (fast) | not reached | not reached | not reached | not reached | not reached |
@@ -51,15 +51,15 @@ contract clauses and the brace that follows them; spec is the contract clauses a
   every input. Each specification is itself tested: the checker evaluates it on known messages
   (`keccak/specs/Tests.antt`, `precompiles/specs/Sha256Tests.antt`) and gets the digests that
   pycryptodome and hashlib give.
-- **Toward L3** (not a level yet): in `reference`, each frame primitive (`charge`, `pop`, `push`,
-  `peek`, `poke`, `advance`, memory cost, growth, read and write, the valid jump destinations)
-  and each instruction that does not ask the host equals a function of the frame's value (and,
-  where it reads them, of the message and the block): the next frame, or the reason the
-  instruction stopped. That is 0x00 to 0x1e, the frame-local part of 0x30 to 0x4a, POP, MLOAD,
-  MSTORE, MSTORE8, JUMP, JUMPI, PC, MSIZE, GAS, JUMPDEST, MCOPY, PUSH0 to PUSH32, DUP, SWAP,
-  RETURN and REVERT, with the pushed word given by the operation's definition over ℕ.
-  KECCAK256, the dispatcher `step` and the loop are in progress. The instructions that ask the
-  host have no contract.
+- **Toward L3** (not a level yet: the fast variant's loop is not proved): in `reference`, each
+  frame primitive and each instruction that does not ask the host equals a function of the
+  frame's value (and, where it reads them, of the message and the block): the next frame, or the
+  reason the instruction stopped. On top of them, `local::run`, the loop that runs a frame up
+  to its next host instruction, equals `specs.run_frame`: the frame it leaves (stack, memory,
+  program counter, gas, output) and whether it finished, reverted, failed, or stopped at a
+  host instruction and which. The instructions that ask the host (BALANCE, EXTCODE*,
+  SELFBALANCE, SLOAD, SSTORE, TLOAD, TSTORE, LOG, CREATE*, CALL*, SELFDESTRUCT) and the outer
+  loop that runs them have no contract.
 
 ## What is not proved
 - The reference interpreter is tested against Ethereum's fixtures, not proved against the official specification.

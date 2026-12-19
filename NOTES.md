@@ -155,6 +155,21 @@ Times are UTC, read with `date` on the server.
 - 18:14 A helper starts on the gas arithmetic of calls and of the transaction in
   `~/work/evm-rattle-gas` (the 63/64 rule and the stipend, the refund cap and the calldata
   floor, the intrinsic cost, the blob gas price). Toward L4, like the host contracts.
+- 18:27 **L3, reference side, merged** (commit d593495; proved build exit 0, binary d01d0a3e…,
+  suite 11,990 pass, speed of the reference unchanged within noise). `reference/src/local.rt`
+  holds the inner loop `local::run(frame, env, message)` with two proved clauses:
+  `meaning` (for every fuel, if `specs.run fuel …` answers, the result and the frame left are
+  its answer) and `whole` (the same against `specs.run_frame`, which needs no fuel: the helper
+  proved that `specs.run` with fuel `gas_left + 1` always answers). KECCAK256 has its complete
+  contract. The run-time gas check of the inner loop is proved never to fire (every local
+  instruction that goes on lowers the gas), so the specification has no case for it.
+  `reference/L3-LOOP.md` says what the fast loop must prove for the same clauses.
+  Changes forced by the split and logged here because they replace proved text with other
+  proved text: the dispatchers `environment`, `block`, `storage` lost their host arms and their
+  specifications went from `Option` to plain; `step` and `log` are gone (`ops::local` and
+  `ops::host_step` replace them); two size entries of removed functions left
+  `proofs/Invariants.antt`.
+
 
 
 
