@@ -1,6 +1,5 @@
 //! Keccak-f[1600] and Keccak-256 (the original padding, as Ethereum uses it).
 
-#![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 const ROUND_CONSTANTS: [u64; 24] = [

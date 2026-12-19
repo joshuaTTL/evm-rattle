@@ -5,6 +5,7 @@ use host::Host;
 use tx::{Access, Block, Transaction};
 use u256::U256;
 
+#[derive(Drop)]
 pub struct Job {
     pub repeat: u32,
     pub block: Block,
@@ -13,6 +14,7 @@ pub struct Job {
 }
 
 /// The input, and how far it has been read.
+#[derive(Drop)]
 struct Reader {
     bytes: Vec<u8>,
     at: usize,
@@ -20,16 +22,22 @@ struct Reader {
 
 impl Reader {
     fn left(&self) -> usize {
-        self.bytes.len() - self.at
+        self.bytes.len().saturating_sub(self.at)
+    }
+
+    /// The next `count` bytes, if there are so many.
+    fn take(&mut self, count: usize) -> Option<&[u8]> {
+        let start = self.at;
+        let end = start.checked_add(count)?;
+        self.at = end;
+        self.bytes.get(start..end)
     }
 
     fn u8(&mut self) -> Option<u8> {
-        if self.left() < 1 {
-            return None;
+        match self.take(1)? {
+            [byte] => Some(*byte),
+            _ => None,
         }
-        let byte = self.bytes[self.at];
-        self.at += 1;
-        Some(byte)
     }
 
     /// A byte that is 0 or 1.
@@ -42,55 +50,39 @@ impl Reader {
     }
 
     fn u32(&mut self) -> Option<u32> {
-        if self.left() < 4 {
-            return None;
+        match self.take(4)? {
+            [b0, b1, b2, b3] => Some(u32::from_le_bytes([*b0, *b1, *b2, *b3])),
+            _ => None,
         }
-        let at = self.at;
-        let b = &self.bytes;
-        let value = (b[at] as u32) | (b[at + 1] as u32) << 8 | (b[at + 2] as u32) << 16 | (b[at + 3] as u32) << 24;
-        self.at += 4;
-        Some(value)
     }
 
     /// A count of items that each take at least `least` bytes, so no more than what is left holds.
     fn count(&mut self, least: usize) -> Option<usize> {
         let count = self.u32()? as usize;
-        if count > self.left() / least { None } else { Some(count) }
+        let most = self.left().checked_div(least)?;
+        if count > most { None } else { Some(count) }
     }
 
     fn u256(&mut self) -> Option<U256> {
-        if self.left() < 32 {
-            return None;
-        }
-        let value = U256::from_be_slice(&self.bytes[self.at..self.at + 32]);
-        self.at += 32;
-        Some(value)
+        Some(U256::from_be_slice(self.take(32)?))
     }
 
     fn address(&mut self) -> Option<U256> {
-        if self.left() < 20 {
-            return None;
-        }
-        let value = U256::from_be_slice(&self.bytes[self.at..self.at + 20]);
-        self.at += 20;
-        Some(value)
+        Some(U256::from_be_slice(self.take(20)?))
     }
 
     fn bytes(&mut self) -> Option<Vec<u8>> {
         let count = self.count(1)?;
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(&self.bytes[self.at..self.at + count]);
-        self.at += count;
+        bytes.extend_from_slice(self.take(count)?);
         Some(bytes)
     }
 
     fn words(&mut self) -> Option<Vec<U256>> {
         let count = self.count(32)?;
         let mut words = Vec::new();
-        let mut i = 0;
-        while i < count {
+        for _ in 0..count {
             words.push(self.u256()?);
-            i += 1;
         }
         Some(words)
     }

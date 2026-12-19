@@ -11,12 +11,12 @@
 //! Nothing here relies on that, though. Every index is looked up with a check, and one that is out
 //! of range sets `fault`. A run that sets it has no answer, and reports that instead of one.
 
-#![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 use keccak::keccak256;
 use u256::U256;
 
+#[derive(Drop)]
 pub struct Slot {
     pub key: U256,
     /// The current value. Zero means that the slot is absent.
@@ -27,6 +27,7 @@ pub struct Slot {
     pub warm: bool,
 }
 
+#[derive(Drop)]
 pub struct Account {
     /// The address, as a number below 2^160.
     pub address: U256,
@@ -45,12 +46,14 @@ pub struct Account {
     hashed: bool,
 }
 
+#[derive(Drop)]
 pub struct Log {
     pub address: U256,
     pub topics: Vec<U256>,
     pub data: Vec<u8>,
 }
 
+#[derive(Drop)]
 struct Transient {
     address: U256,
     key: U256,
@@ -58,6 +61,7 @@ struct Transient {
 }
 
 /// One undoable change.
+#[derive(Drop)]
 enum Entry {
     /// The account's `exists`, `nonce` and `balance` were these.
     Header(usize, bool, u64, U256),
@@ -87,6 +91,7 @@ pub struct Checkpoint {
     doomed: usize,
 }
 
+#[derive(Drop)]
 pub struct Host {
     pub accounts: Vec<Account>,
     pub logs: Vec<Log>,

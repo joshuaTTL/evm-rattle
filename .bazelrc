@@ -1,2 +1,3 @@
 # Options for Rattle's folder apply here too.
 try-import %workspace%/../rattle/rattle/user.bazelrc
+build --keep_going

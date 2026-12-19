@@ -38,7 +38,9 @@ impl U256 {
     }
 
     /// How many bits the value needs: 0 for zero, 256 for a value with the top bit set.
-    pub fn bit_length(self) -> u32 {
+    pub fn bit_length(self) -> u32
+        ensures { result ≤ 256 }
+    {
         if self.w3 != 0 {
             256 - self.w3.leading_zeros()
         } else if self.w2 != 0 {
@@ -86,7 +88,9 @@ impl U256 {
     }
 
     /// The value times `2^bits` modulo 2^256, for `bits < 64`: a product with one limb.
-    pub fn shl_small(self, bits: u32) -> U256 {
+    fn shl_small(self, bits: u32) -> U256
+        requires { bits < 64 }
+    {
         let factor = 1u64 << bits;
         let (w0, c) = self.w0.carrying_mul(factor, 0);
         let (w1, c) = self.w1.carrying_mul(factor, c);
@@ -97,7 +101,9 @@ impl U256 {
 
     /// The value divided by `2^bits`, for `bits < 64`: the upper limbs of the product with
     /// `2^(64 - bits)`.
-    pub fn shr_small(self, bits: u32) -> U256 {
+    fn shr_small(self, bits: u32) -> U256
+        requires { bits < 64 }
+    {
         if bits == 0 {
             return self;
         }

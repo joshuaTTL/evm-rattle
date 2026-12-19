@@ -1,7 +1,6 @@
 //! The types that the transaction layer and both interpreters share: the environment, a message,
 //! and what running a message gives back.
 
-#![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 use u256::U256;
@@ -26,6 +25,7 @@ pub const SECP256K1N_HALF: U256 = U256 {
 };
 
 /// An EIP-7702 authorization tuple. `signer` is the authority, when the job supplies it.
+#[derive(Drop)]
 pub struct Authorization {
     pub chain_id: U256,
     pub address: U256,
@@ -37,6 +37,7 @@ pub struct Authorization {
 }
 
 /// The specification's `BlockEnvironment` and `TransactionEnvironment`, without the state.
+#[derive(Drop)]
 pub struct Env {
     pub chain_id: U256,
     pub coinbase: U256,
@@ -58,6 +59,7 @@ pub struct Env {
 }
 
 /// The specification's `Message`. Addresses are numbers below 2^160.
+#[derive(Drop)]
 pub struct Message {
     pub caller: U256,
     /// Whether the target is empty: a contract creation.
@@ -106,6 +108,7 @@ pub const UNSUPPORTED_INTERNAL_FAULT: u32 = 10;
 /// What a frame leaves: the part of the specification's `Evm` that its caller reads.
 /// Logs, refunds, pending deletions and the accessed sets are in the host, which a failed frame
 /// has already rolled back.
+#[derive(Drop)]
 pub struct FrameResult {
     pub status: Status,
     pub gas_left: u64,
@@ -113,6 +116,7 @@ pub struct FrameResult {
 }
 
 /// Execution reached something out of scope, with the reason. There is no answer.
+#[derive(Drop)]
 pub struct Unsupported {
     pub reason: u32,
 }

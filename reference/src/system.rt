@@ -41,6 +41,7 @@ fn access_delegation(host: &mut Host, index: usize, address: U256) -> (bool, U25
 }
 
 /// The operands that the four calls share, after the memory ranges are known.
+#[derive(Drop)]
 struct Call {
     gas: u64,
     value: U256,
@@ -100,6 +101,7 @@ fn generic_call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message
 }
 
 /// What CALL, CALLCODE, DELEGATECALL and STATICCALL pop after the gas, address and value.
+#[derive(Drop)]
 struct Ranges {
     input_start: usize,
     input_size: usize,

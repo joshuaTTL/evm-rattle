@@ -7,6 +7,7 @@ use common::{HALT_OUT_OF_GAS, HALT_STACK_OVERFLOW, HALT_STACK_UNDERFLOW, UNSUPPO
 use u256::U256;
 
 /// Why an instruction did not complete.
+#[derive(Drop)]
 pub enum Exit {
     /// An exceptional halt, with its reason.
     Halt(u32),
@@ -21,6 +22,7 @@ pub fn fault() -> Exit {
     Exit::Unsupported(UNSUPPORTED_INTERNAL_FAULT)
 }
 
+#[derive(Drop)]
 pub struct Frame {
     pub pc: usize,
     pub stack: Vec<U256>,

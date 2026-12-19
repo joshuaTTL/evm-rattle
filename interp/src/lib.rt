@@ -9,7 +9,6 @@
 //! each message and restores the copy on failure, and this crate asks the host for a checkpoint and
 //! rolls back to it.
 
-#![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 mod address;

@@ -1,7 +1,6 @@
 //! `evm-rattle`: reads one job from standard input, executes its transaction by the rules of
 //! Ethereum's Osaka fork, and writes one result to standard output. See docs/FORMAT.md.
 
-#![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 mod job;
@@ -18,29 +17,31 @@ const EXIT_UNSUPPORTED: u8 = 2;
 const EXIT_MALFORMED: u8 = 3;
 
 /// Each read has so much room.
-const ROOM: usize = 1 << 18;
+const ROOM: usize = 65536;
 
-fn read_input() -> Option<Vec<u8>> {
-    let mut buffer: Vec<u8> = Vec::new();
-    buffer.resize(2 * ROOM, 0);
-    let mut filled = 0;
+fn read_input() -> Option<Vec<u8>>
+    always io { ⊤ }
+{
+    let mut input: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; ROOM];
     loop {
-        if buffer.len() - filled < ROOM {
-            let grown = buffer.len() * 2;
-            buffer.resize(grown, 0);
-        }
-        let Ok(count) = io::read(0, &mut buffer[filled..]) else {
-            return None;
+        let count = match io::read(0, &mut chunk) {
+            Ok(count) => count,
+            Err(_) => return None,
         };
         if count == 0 {
-            buffer.truncate(filled);
-            return Some(buffer);
+            return Some(input);
         }
-        filled += count;
+        match chunk.get(..count) {
+            Some(part) => input.extend_from_slice(part),
+            None => return None,
+        }
     }
 }
 
-fn write_output(output: &[u8]) -> bool {
+fn write_output(output: &[u8]) -> bool
+    always io { ⊤ }
+{
     let mut waiting = output;
     while waiting.len() > 0 {
         let Ok(count) = io::write(1, waiting) else {
@@ -123,7 +124,8 @@ fn execute(input: Vec<u8>) -> (Vec<u8>, u8) {
             return (result::bare(result::UNSUPPORTED, unsupported(reason)), EXIT_UNSUPPORTED);
         }
     };
-    let mut round = 1;
+    // How many runs are left, with this one.
+    let mut left = job.repeat;
     loop {
         let start = host.checkpoint();
         let outcome = tx::run(&mut host, &prepared, &job.transaction);
@@ -137,7 +139,7 @@ fn execute(input: Vec<u8>) -> (Vec<u8>, u8) {
                 return (result::bare(result::UNSUPPORTED, unsupported(reason)), EXIT_UNSUPPORTED);
             }
             Ok(receipt) => {
-                if round == job.repeat {
+                if left <= 1 {
                     let (status, reason) = match receipt.status {
                         Status::Success => (result::SUCCESS, ""),
                         Status::Revert => (result::REVERT, "revert"),
@@ -148,7 +150,7 @@ fn execute(input: Vec<u8>) -> (Vec<u8>, u8) {
             }
         }
         host.revert(start);
-        round += 1;
+        left = left.saturating_sub(1);
     }
 }
 
@@ -159,5 +161,9 @@ fn main() -> u8
         return CALL_FAILED;
     };
     let (output, status) = execute(input);
+    // A result with a length that the format can't hold is not written at all.
+    if output.len() == 0 {
+        return CALL_FAILED;
+    }
     if write_output(&output) { status } else { CALL_FAILED }
 }

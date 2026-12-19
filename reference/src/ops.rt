@@ -78,6 +78,7 @@ pub fn access_cost(host: &mut Host, index: usize) -> u64 {
 
 /// What an instruction pays for its memory: the range, the size that the memory grows to, and the
 /// gas for growing.
+#[derive(Drop)]
 struct Touch {
     start: usize,
     size: usize,

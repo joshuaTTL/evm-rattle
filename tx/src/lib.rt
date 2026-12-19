@@ -5,7 +5,6 @@
 //! `run`. The specification interleaves them, which only changes which reason a transaction with
 //! two faults is rejected for.
 
-#![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 use common::{
@@ -55,12 +54,14 @@ pub const SENDER_NOT_EOA: u32 = 21;
 pub const AUTHORIZATION_UNDECODABLE: u32 = 22;
 pub const UNKNOWN_TYPE: u32 = 23;
 
+#[derive(Drop)]
 pub struct Access {
     pub address: U256,
     pub keys: Vec<U256>,
 }
 
 /// A transaction as the job gives it. Fields that its type lacks are zero or empty.
+#[derive(Drop)]
 pub struct Transaction {
     pub tx_type: u8,
     pub sender: U256,
@@ -86,6 +87,7 @@ pub struct Transaction {
 }
 
 /// The block that the transaction is in.
+#[derive(Drop)]
 pub struct Block {
     pub chain_id: U256,
     pub coinbase: U256,
@@ -99,6 +101,7 @@ pub struct Block {
 }
 
 /// A transaction that passed the checks that need no state.
+#[derive(Drop)]
 pub struct Prepared {
     pub env: Env,
     /// The transaction's gas limit.
@@ -112,6 +115,7 @@ pub struct Prepared {
 }
 
 /// What an included transaction leaves, beside the state in the host.
+#[derive(Drop)]
 pub struct Receipt {
     pub status: Status,
     /// The gas used, after refunds and the calldata floor.
@@ -119,6 +123,7 @@ pub struct Receipt {
     pub output: Vec<u8>,
 }
 
+#[derive(Drop)]
 pub enum Failure {
     /// The transaction is invalid, with one of the reasons above. The state is untouched.
     Rejected(u32),

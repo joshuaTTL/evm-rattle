@@ -10,97 +10,100 @@ pub const REJECTED: u8 = 3;
 pub const UNSUPPORTED: u8 = 4;
 pub const MALFORMED: u8 = 5;
 
-fn u32(out: &mut Vec<u8>, value: usize) {
-    out.extend_from_slice(&(value as u32).to_le_bytes());
+/// A result as it is written, and whether every length so far fits the format's 32 bits.
+#[derive(Drop)]
+struct Writer {
+    out: Vec<u8>,
+    fits: bool,
 }
 
-fn word(out: &mut Vec<u8>, value: U256) {
-    out.extend_from_slice(&value.to_be_bytes());
+fn u32(writer: &mut Writer, value: usize) {
+    if value > 0xffff_ffff {
+        writer.fits = false;
+    }
+    let all = (value as u64).to_le_bytes();
+    writer.out.extend_from_slice(&[all[0], all[1], all[2], all[3]]);
 }
 
-fn address(out: &mut Vec<u8>, value: U256) {
-    out.extend_from_slice(&value.to_address_bytes());
+fn word(writer: &mut Writer, value: U256) {
+    writer.out.extend_from_slice(&value.to_be_bytes());
 }
 
-fn bytes(out: &mut Vec<u8>, value: &[u8]) {
-    u32(out, value.len());
-    out.extend_from_slice(value);
+fn address(writer: &mut Writer, value: U256) {
+    writer.out.extend_from_slice(&value.to_address_bytes());
+}
+
+fn bytes(writer: &mut Writer, value: &[u8]) {
+    u32(writer, value.len());
+    writer.out.extend_from_slice(value);
 }
 
 /// The start of every result.
-fn head(status: u8, reason: &str, gas_used: u64, output: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&[0x45, 0x56, 0x4d, 0x52]);
-    u32(&mut out, 1);
-    out.push(status);
-    bytes(&mut out, reason.as_bytes());
-    out.extend_from_slice(&gas_used.to_le_bytes());
-    bytes(&mut out, output);
-    out
+fn head(status: u8, reason: &str, gas_used: u64, output: &[u8]) -> Writer {
+    let mut writer = Writer { out: Vec::new(), fits: true };
+    writer.out.extend_from_slice(&[0x45, 0x56, 0x4d, 0x52]);
+    u32(&mut writer, 1);
+    writer.out.push(status);
+    bytes(&mut writer, reason.as_bytes());
+    writer.out.extend_from_slice(&gas_used.to_le_bytes());
+    bytes(&mut writer, output);
+    writer
+}
+
+/// What was written. If a length was too large for the format, that is nothing at all, and
+/// `main` then fails.
+fn finish(writer: Writer) -> Vec<u8> {
+    if writer.fits { writer.out } else { Vec::new() }
 }
 
 /// A result with no gas, output, logs or accounts: for a rejected transaction, an unsupported
 /// run or a malformed job.
 pub fn bare(status: u8, reason: &str) -> Vec<u8> {
-    let mut out = head(status, reason, 0, &[]);
-    u32(&mut out, 0);
-    u32(&mut out, 0);
-    out
+    let mut writer = head(status, reason, 0, &[]);
+    u32(&mut writer, 0);
+    u32(&mut writer, 0);
+    finish(writer)
 }
 
 /// The result of an included transaction, with the logs and every account of the host.
 pub fn included(status: u8, reason: &str, gas_used: u64, output: &[u8], host: &Host) -> Vec<u8> {
-    let mut out = head(status, reason, gas_used, output);
-    u32(&mut out, host.logs.len());
-    let mut i = 0;
-    while i < host.logs.len() {
-        let log = &host.logs[i];
-        address(&mut out, log.address);
-        u32(&mut out, log.topics.len());
-        let mut k = 0;
-        while k < log.topics.len() {
-            word(&mut out, log.topics[k]);
-            k += 1;
+    let mut writer = head(status, reason, gas_used, output);
+    u32(&mut writer, host.logs.len());
+    for log in &host.logs {
+        address(&mut writer, log.address);
+        u32(&mut writer, log.topics.len());
+        for topic in &log.topics {
+            word(&mut writer, *topic);
         }
-        bytes(&mut out, &log.data);
-        i += 1;
+        bytes(&mut writer, &log.data);
     }
-    u32(&mut out, host.accounts.len());
-    let mut i = 0;
-    while i < host.accounts.len() {
-        let account = &host.accounts[i];
-        address(&mut out, account.address);
+    u32(&mut writer, host.accounts.len());
+    for account in &host.accounts {
+        address(&mut writer, account.address);
         if account.exists {
-            out.push(1);
-            word(&mut out, U256::from_u64(account.nonce));
-            word(&mut out, account.balance);
-            bytes(&mut out, &account.code);
-            let mut slots = 0;
-            let mut k = 0;
-            while k < account.storage.len() {
-                if !account.storage[k].value.is_zero() {
-                    slots += 1;
-                }
-                k += 1;
-            }
-            u32(&mut out, slots);
-            let mut k = 0;
-            while k < account.storage.len() {
-                let slot = &account.storage[k];
+            writer.out.push(1);
+            word(&mut writer, U256::from_u64(account.nonce));
+            word(&mut writer, account.balance);
+            bytes(&mut writer, &account.code);
+            // The slots that hold something, as key and value.
+            let mut slots = Vec::new();
+            for slot in &account.storage {
                 if !slot.value.is_zero() {
-                    word(&mut out, slot.key);
-                    word(&mut out, slot.value);
+                    slots.push((slot.key, slot.value));
                 }
-                k += 1;
+            }
+            u32(&mut writer, slots.len());
+            for pair in &slots {
+                word(&mut writer, pair.0);
+                word(&mut writer, pair.1);
             }
         } else {
-            out.push(0);
-            word(&mut out, U256::ZERO);
-            word(&mut out, U256::ZERO);
-            u32(&mut out, 0);
-            u32(&mut out, 0);
+            writer.out.push(0);
+            word(&mut writer, U256::ZERO);
+            word(&mut writer, U256::ZERO);
+            u32(&mut writer, 0);
+            u32(&mut writer, 0);
         }
-        i += 1;
     }
-    out
+    finish(writer)
 }

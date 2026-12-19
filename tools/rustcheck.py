@@ -34,6 +34,7 @@ IO_SHIM = """mod io {
 
 def convert(text, is_main):
     text = re.sub(r"(?m)^#!\[(dialect|targets|total|never_panics|partial)[^\n]*\]\n", "", text)
+    text = re.sub(r"(?m)^#\[derive\(Drop\)\]\n", "", text)
     # Contract clauses between a signature and its body.
     text = re.sub(r"(?m)^\s+(requires|ensures|always|panics_only_if|total_if)\b[^\n]*\{[^\n]*\}\n", "", text)
     if is_main:

@@ -2,7 +2,6 @@
 //! function and modular exponentiation are implemented. The ones that need an elliptic curve are
 //! not: reaching one of them gives `Unsupported`.
 
-#![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 mod bigint;
@@ -25,6 +24,7 @@ pub const KZG_POINT_EVALUATION: u32 = 5;
 pub const BLS12_381: u32 = 6;
 pub const P256VERIFY: u32 = 7;
 
+#[derive(Drop)]
 pub enum Outcome {
     /// The output. The gas left is beside it.
     Success(Vec<u8>),
