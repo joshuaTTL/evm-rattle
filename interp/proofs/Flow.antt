@@ -1,0 +1,169 @@
+-- The instructions of the stack, the memory and the flow of control: the goals that the default
+-- tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod Flow {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.u256.specs.Lemmas.Limbs use of_word_is
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, W, word
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.engine.crate.needs {𝓁} as goal
+from Rattle.engine.specs.Machine use
+    extended, extension_cost, memory_cost, range, size_with, sliced, touched, words, written
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.engine.specs.Flow use copy_size
+from Rattle.engine.crate.proofs.FlowLists use
+    copy_size_cases, cost_small, extended_length, low_byte, range_shape, size_with_cases, sliced_length, word_of_bytes, size_with_covers, square_le, touched_area
+
+-- MLOAD. The sum of the cost does not saturate, the grown memory holds the 32 bytes, so `slice`
+-- gives them. Their number is below 2^256, so the word that is pushed is the word of that number.
+pub ops-mload-returns-clause-step : goal.ops-mload-returns-clause-step-goal
+ops-mload-returns-clause-step known =
+  let before = known.borrow-pop.new in
+  let start = known.in_ok-start.field-0 in
+  let area = known.in_ok-area.field-0 in
+  let size = known.from_u64 in
+  let value = known.from_be_slice-value in
+  let thirty_two : size.result ≡ of_word 32 =
+    of_word_is size.result 32 size.range-w0 size.range-w1 size.range-w2 size.range-w3 size.ensures.value in
+  let is : touched before start (of_word 32) ≡ inl area =
+    grind only (thirty_two, known.touch-area.ensures.value, known.in_ok-area.is) in
+  let facts = touched_area before start (of_word 32) area is in
+  let long = extended_length known.borrow-charge.new area.grown in
+  let covered : area.start + 32 ≤ length known.borrow-extend.new.memory =
+    grind only (long, known.extend.ensures.step, facts.1, facts.2) in
+  let bytes = known.in_ok-slice.field-0.now in
+  let read : bytes ≡ sliced known.borrow-extend.new area.start 32 =
+    grind only (known.slice.ensures.value, known.in_ok-slice.is, covered) in
+  let count : length bytes ≡ 32 =
+    grind only (read, sliced_length known.borrow-extend.new area.start 32 covered) in
+  let whole = word_of_bytes bytes known.ranges-value-field-0-3.value-items count in
+  let pushed : value.result ≡ of_word (of_big_endian bytes) =
+    of_word_is value.result (of_big_endian bytes)
+      value.range-w0 value.range-w1 value.range-w2 value.range-w3 (value.ensures.value ∙ whole) in
+  grind (thirty_two, is, facts.0, covered, read, pushed)
+
+-- MSTORE. The sum of the cost does not saturate, and the grown memory holds the 32 bytes.
+pub ops-mstore-returns-clause-step : goal.ops-mstore-returns-clause-step-goal
+ops-mstore-returns-clause-step known =
+  let before = known.borrow-pop-2.new in
+  let start = known.in_ok-start.field-0 in
+  let area = known.in_ok-area.field-0 in
+  let size = known.from_u64 in
+  let thirty_two : size.result ≡ of_word 32 =
+    of_word_is size.result 32 size.range-w0 size.range-w1 size.range-w2 size.range-w3 size.ensures.value in
+  let is : touched before start (of_word 32) ≡ inl area =
+    grind only (thirty_two, known.touch-area.ensures.value, known.in_ok-area.is) in
+  let facts = touched_area before start (of_word 32) area is in
+  let long = extended_length known.borrow-charge.new area.grown in
+  let covered : area.start + 32 ≤ length known.borrow-extend.new.memory =
+    grind only (long, known.extend.ensures.step, facts.1, facts.2) in
+  grind (thirty_two, is, facts.0, covered)
+
+-- MSTORE8. The same for one byte, which is the last of the 32 bytes of the value.
+pub ops-mstore8-returns-clause-step : goal.ops-mstore8-returns-clause-step-goal
+ops-mstore8-returns-clause-step known =
+  let before = known.borrow-pop-2.new in
+  let start = known.in_ok-start.field-0 in
+  let area = known.in_ok-area.field-0 in
+  let is : touched before start (of_word 1) ≡ inl area =
+    grind only (known.touch-area.ensures.value, known.in_ok-area.is) in
+  let facts = touched_area before start (of_word 1) area is in
+  let long = extended_length known.borrow-charge.new area.grown in
+  let covered : area.start + 1 ≤ length known.borrow-extend.new.memory =
+    grind only (long, known.extend.ensures.step, facts.1, facts.2) in
+  let last = low_byte (word known.in_ok-value.field-0) in
+  let byte : known.element-bytes.value ≡ word known.in_ok-value.field-0 % 256 =
+    grind only (last, known.element-bytes.is, known.to_be_bytes-bytes.ensures.bytes) in
+  grind (is, facts.0, covered, byte)
+
+-- MCOPY, when the charge fails. The cost that the code sums is the cost of the specification:
+-- no step saturates, because the ranges are at most 2^32 each way.
+pub ops-mcopy-returns-in_err-charge-clause-step : goal.ops-mcopy-returns-in_err-charge-clause-step-goal
+ops-mcopy-returns-in_err-charge-clause-step known =
+  let before = known.borrow-pop-3.new in
+  let from = known.in_ok-source-2.field-0 in
+  let to = known.in_ok-destination-2.field-0 in
+  let size = known.in_ok-length.field-0 in
+  let source_is : range known.in_ok-source.field-0 size ≡ inl from =
+    grind only (known.range-source.ensures.value, known.in_ok-source-2.is) in
+  let destination_is : range known.in_ok-destination.field-0 size ≡ inl to =
+    grind only (known.range-destination.ensures.value, known.in_ok-destination-2.is) in
+  let s = range_shape known.in_ok-source.field-0 size from source_is in
+  let d = range_shape known.in_ok-destination.field-0 size to destination_is in
+  let grown = copy_size (length before.memory) from.0 to.0 from.1 in
+  let first : known.size_with-grown.result ≡ size_with (length before.memory) from.0 from.1 =
+    grind only (s.0, s.1, known.len.ensures.value, known.size_with-grown.ensures.value) in
+  let second : known.size_with-grown-2.result ≡ grown =
+    grind only (first, s.1, d.0, known.size_with-grown-2.ensures.value) in
+  let cases = copy_size_cases (length before.memory) from.0 to.0 from.1 s.0 d.0 s.1 in
+  let grow : (known.extension_cost.result ≡ extension_cost before grown) × (known.extension_cost.result < 281474976710656) =
+    elim cases [
+      inl same ↦
+        let none : known.extension_cost.result ≡ 0 = known.extension_cost.ensures.none (second ∙ same) in
+        let small = cost_small (length before.memory) grown (inl same) in
+        (grind only (none, same), grind only (none))
+    | inr bounded ↦
+        let small = cost_small (length before.memory) grown (inr bounded.0) in
+        let exact : known.extension_cost.result ≡ extension_cost before grown =
+          grind only (known.extension_cost.ensures.cost, second, bounded.0, bounded.1) in
+        (exact, grind only (exact, small))
+    ] in
+  let total : known.saturating_add-cost.result ≡ 3 * words from.1 + 3 + extension_cost before grown =
+    grind (grow.0, grow.1, s.1) in
+  grind (source_is, destination_is, total)
+
+-- MCOPY. The cost is exact as above, the grown memory holds both ranges, so `read` gives the
+-- bytes of the source and `write` puts them at the destination.
+pub ops-mcopy-returns-clause-step : goal.ops-mcopy-returns-clause-step-goal
+ops-mcopy-returns-clause-step known =
+  let before = known.borrow-pop-3.new in
+  let from = known.in_ok-source-2.field-0 in
+  let to = known.in_ok-destination-2.field-0 in
+  let size = known.in_ok-length.field-0 in
+  let source_is : range known.in_ok-source.field-0 size ≡ inl from =
+    grind only (known.range-source.ensures.value, known.in_ok-source-2.is) in
+  let destination_is : range known.in_ok-destination.field-0 size ≡ inl to =
+    grind only (known.range-destination.ensures.value, known.in_ok-destination-2.is) in
+  let s = range_shape known.in_ok-source.field-0 size from source_is in
+  let d = range_shape known.in_ok-destination.field-0 size to destination_is in
+  let grown = copy_size (length before.memory) from.0 to.0 from.1 in
+  let first : known.size_with-grown.result ≡ size_with (length before.memory) from.0 from.1 =
+    grind only (s.0, s.1, known.len.ensures.value, known.size_with-grown.ensures.value) in
+  let second : known.size_with-grown-2.result ≡ grown =
+    grind only (first, s.1, d.0, known.size_with-grown-2.ensures.value) in
+  let cases = copy_size_cases (length before.memory) from.0 to.0 from.1 s.0 d.0 s.1 in
+  let grow : (known.extension_cost.result ≡ extension_cost before grown) × (known.extension_cost.result < 281474976710656) =
+    elim cases [
+      inl same ↦
+        let none : known.extension_cost.result ≡ 0 = known.extension_cost.ensures.none (second ∙ same) in
+        let small = cost_small (length before.memory) grown (inl same) in
+        (grind only (none, same), grind only (none))
+    | inr bounded ↦
+        let small = cost_small (length before.memory) grown (inr bounded.0) in
+        let exact : known.extension_cost.result ≡ extension_cost before grown =
+          grind only (known.extension_cost.ensures.cost, second, bounded.0, bounded.1) in
+        (exact, grind only (exact, small))
+    ] in
+  let total : known.saturating_add-cost.result ≡ 3 * words from.1 + 3 + extension_cost before grown =
+    grind (grow.0, grow.1, s.1) in
+  let long = extended_length known.borrow-charge.new known.size_with-grown-2.result in
+  let source_covered = size_with_covers (length before.memory) from.0 from.1 s.3 in
+  let empty : from.1 ≡ 0 → to.0 ≡ 0 = λ none. d.3 (d.2 ∙ sym s.2 ∙ none) in
+  let destination_covered = size_with_covers (size_with (length before.memory) from.0 from.1) to.0 from.1 empty in
+  let source_fits : from.0 + from.1 ≤ length known.borrow-extend.new.memory =
+    grind only (long, known.extend.ensures.step, source_covered.0, destination_covered.1, second) in
+  let destination_fits : to.0 + from.1 ≤ length known.borrow-extend.new.memory =
+    grind only (long, known.extend.ensures.step, destination_covered.0, second) in
+  let read : known.in_ok-bytes.field-0 ≡ sliced known.borrow-extend.new from.0 from.1 =
+    grind only (known.read-bytes.ensures.value, known.in_ok-bytes.is, source_fits) in
+  let count = sliced_length known.borrow-extend.new from.0 from.1 source_fits in
+  grind (with_elements, source_is, destination_is, second, total, source_fits, destination_fits, read, count)

@@ -1,0 +1,48 @@
+-- The value of each comparison and bit opcode, as one function of the numbers of its operands.
+-- Each is written from what the opcode means, on natural numbers below 2^256.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use ltb
+from std.Bool use cond
+from Rattle.u256.specs.Words use HALF, M
+
+-- The two's complement number that `a` stands for, raised by `M` so that it is a natural number:
+-- a number below `HALF` stands for itself, and one of `HALF` or more for itself minus `M`.
+abbrev pub raised : ℕ → ℕ
+raised a = cond (ltb a HALF) (a + M) a
+
+-- SLT: 1 if `a` is below `b` in the two's complement order, else 0.
+abbrev pub slt_value : ℕ → ℕ → ℕ
+slt_value a b = cond (ltb (raised a) (raised b)) 1 0
+
+-- NOT: every one of the 256 bits turned over.
+abbrev pub not_value : ℕ → ℕ
+not_value a = M - 1 - a
+
+-- BYTE: byte `i` of `x`, where byte 0 is the most significant of the 32. 0 from 32 on.
+abbrev pub byte_value : ℕ → ℕ → ℕ
+byte_value i x = cond (ltb i 32) ((x / 2 ^ (8 * (31 - i))) % 256) 0
+
+-- SHL: `x` moved up by `s` bits, in 256 bits.
+abbrev pub shl_value : ℕ → ℕ → ℕ
+shl_value s x = (x * 2 ^ s) % M
+
+-- SHR: `x` moved down by `s` bits.
+abbrev pub shr_value : ℕ → ℕ → ℕ
+shr_value s x = x / 2 ^ s
+
+-- SAR: the two's complement number of `x` divided by `2^s` and rounded toward minus infinity.
+-- A word of `HALF` or more stands for `-(M - x)`, whose quotient is minus that of `M - x`
+-- rounded up, `-((M - x + 2^s - 1) / 2^s)`; as a word that is `M` minus it.
+abbrev pub sar_value : ℕ → ℕ → ℕ
+sar_value s x = cond (ltb x HALF) (x / 2 ^ s) (M - (M - x + 2 ^ s - 1) / 2 ^ s)
+
+-- The number of zero bits above the highest one bit of `x`, taken as a number of `width` bits:
+-- the top bit of `width + 1` bits is zero when `x` is below `2^width`, and then the count goes
+-- on in the bits below it.
+abbrev pub zeros_above : ℕ → ℕ → ℕ
+zeros_above zero x = 0
+zeros_above (suc width) x = cond (ltb x (2 ^ width)) (1 + zeros_above width x) 0
+
+-- CLZ: the number of leading zero bits of a 256-bit number. 256 for 0.
+abbrev pub clz_value : ℕ → ℕ
+clz_value x = zeros_above 256 x

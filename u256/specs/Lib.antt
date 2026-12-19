@@ -1,0 +1,12 @@
+-- What a word means: its four limbs as one natural number below 2^256.
+pub mod Words
+pub mod OfWord
+pub mod Values
+pub mod BitValues
+pub mod Lemmas
+
+pub from Rattle.u256.specs.Words use HALF, M, W, value, word
+pub from Rattle.u256.specs.OfWord use of_word
+pub from Rattle.u256.specs.Values use addmod_value, byte_length, div_value, exp_value, mod_value, mulmod_value, sdiv_value, signextend_value, smod_value
+pub from Rattle.u256.specs.BitValues use byte_value, clz_value, not_value, raised, sar_value, shl_value, shr_value, slt_value, zeros_above
+pub from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian

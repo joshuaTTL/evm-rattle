@@ -8,44 +8,74 @@ use crate::knuth::knuth;
 use crate::{U256, U512};
 
 /// Whether `q * d + r == n` over the naturals and `r < d`.
-fn checks(n: U256, d: U256, q: U256, r: U256) -> bool {
+fn checks(n: U256, d: U256, q: U256, r: U256) -> bool
+    ensures whole { result ≡ true → specs.word q * specs.word d + specs.word r ≡ specs.word n }
+    ensures below { result ≡ true → specs.word r < specs.word d }
+{
     let product = q.mul_wide(d);
     if !product.hi.is_zero() {
         return false;
     }
     let (sum, carry) = product.lo.overflowing_add(r);
-    !carry && sum.eq(n) && r.lt(d)
+    if carry {
+        return false;
+    }
+    if !sum.eq(n) {
+        return false;
+    }
+    r.lt(d)
 }
 
 /// One step of long division. `r` is a remainder below `d`, and `top` is the next bit of the
 /// dividend. Gives whether `d` fits into `2 * r + top`, and what is left of that.
 #[inline]
-fn step(r: U256, top: bool, d: U256) -> (bool, U256) {
+fn step(r: U256, top: bool, d: U256) -> (bool, U256)
+    requires { specs.word r < specs.word d }
+    ensures whole { cond result.0 (specs.word d) 0 + specs.word result.1 ≡ 2 * specs.word r + cond top 1 0 }
+    ensures below { specs.word result.1 < specs.word d }
+{
     let (doubled, spill) = r.carrying_add(r, top);
-    if spill || doubled.ge(d) { (true, doubled.sub(d)) } else { (false, doubled) }
+    if spill {
+        return (true, doubled.sub(d));
+    }
+    if doubled.ge(d) {
+        return (true, doubled.sub(d));
+    }
+    (false, doubled)
 }
 
 /// Long division, one bit at a time. `d` is not zero.
 ///
 /// The bits of `n` come from the top, as the carries of doubling it 256 times.
-pub fn long_division(n: U256, d: U256) -> (U256, U256) {
+pub fn long_division(n: U256, d: U256) -> (U256, U256)
+    requires { 0 < specs.word d }
+    ensures whole { specs.word result.0 * specs.word d + specs.word result.1 ≡ specs.word n }
+    ensures below { specs.word result.1 < specs.word d }
+{
     let mut q = U256::ZERO;
     let mut r = U256::ZERO;
     let mut rest = n;
-    for _ in 0..256 {
+    let mut k: u32 = 0;
+    while k < 256 {
         let (doubled, top) = rest.overflowing_add(rest);
         rest = doubled;
         let (fits, left) = step(r, top, d);
         r = left;
         let (grown, _) = q.carrying_add(q, fits);
         q = grown;
+        k += 1;
     }
     (q, r)
 }
 
 impl U256 {
     /// `(self / d, self % d)`, and `(0, 0)` when `d` is zero.
-    pub fn div_rem(self, d: U256) -> (U256, U256) {
+    pub fn div_rem(self, d: U256) -> (U256, U256)
+        ensures whole { 0 < specs.word d → specs.word result.0 * specs.word d + specs.word result.1 ≡ specs.word self }
+        ensures below { 0 < specs.word d → specs.word result.1 < specs.word d }
+        ensures quotient_by_zero { specs.word d ≡ 0 → specs.word result.0 ≡ 0 }
+        ensures remainder_by_zero { specs.word d ≡ 0 → specs.word result.1 ≡ 0 }
+    {
         if d.is_zero() {
             return (U256::ZERO, U256::ZERO);
         }
@@ -62,24 +92,36 @@ impl U256 {
         let (q8, r4) = knuth(&u, &d.limbs());
         let q = U256 { w0: q8[0], w1: q8[1], w2: q8[2], w3: q8[3] };
         let r = U256::from_limbs(r4);
-        if checks(self, d, q, r) { (q, r) } else { long_division(self, d) }
+        if checks(self, d, q, r) {
+            return (q, r);
+        }
+        long_division(self, d)
     }
 
     /// DIV: zero when `d` is zero.
     #[inline]
-    pub fn div(self, d: U256) -> U256 {
+    pub fn div(self, d: U256) -> U256
+        ensures value { specs.word result ≡ specs.word self / specs.word d }
+        ensures direct { specs.word result ≡ specs.div_value (specs.word self) (specs.word d) }
+    {
         self.div_rem(d).0
     }
 
     /// MOD: zero when `d` is zero.
     #[inline]
-    pub fn rem(self, d: U256) -> U256 {
+    pub fn rem(self, d: U256) -> U256
+        ensures value { 0 < specs.word d → specs.word result ≡ specs.word self % specs.word d }
+        ensures by_zero { specs.word d ≡ 0 → specs.word result ≡ 0 }
+        ensures direct { specs.word result ≡ specs.mod_value (specs.word self) (specs.word d) }
+    {
         self.div_rem(d).1
     }
 }
 
 /// Whether `(q_lo + 2^256 * q_hi) * d + r == n` over the naturals and `r < d`.
-fn checks_wide(n: U512, d: U256, q_lo: U256, q_hi: U256, r: U256) -> bool {
+fn checks_wide(n: U512, d: U256, q_lo: U256, q_hi: U256, r: U256) -> bool
+    ensures value { result ≡ true → (specs.word n.lo + specs.M * specs.word n.hi) % specs.word d ≡ specs.word r }
+{
     let low = q_lo.mul_wide(d);
     let high = q_hi.mul_wide(d);
     if !high.hi.is_zero() {
@@ -87,28 +129,45 @@ fn checks_wide(n: U512, d: U256, q_lo: U256, q_hi: U256, r: U256) -> bool {
     }
     let (sum_lo, carry) = low.lo.overflowing_add(r);
     let (sum_hi, over) = low.hi.carrying_add(high.lo, carry);
-    !over && sum_lo.eq(n.lo) && sum_hi.eq(n.hi) && r.lt(d)
+    if over {
+        return false;
+    }
+    if !sum_lo.eq(n.lo) {
+        return false;
+    }
+    if !sum_hi.eq(n.hi) {
+        return false;
+    }
+    r.lt(d)
 }
 
 /// Long division of a 512-bit number, keeping only the remainder. `d` is not zero.
-pub fn long_remainder(n: U512, d: U256) -> U256 {
+pub fn long_remainder(n: U512, d: U256) -> U256
+    requires { 0 < specs.word d }
+    ensures value { specs.word result ≡ (specs.word n.lo + specs.M * specs.word n.hi) % specs.word d }
+{
     let mut r = U256::ZERO;
     let mut lo = n.lo;
     let mut hi = n.hi;
-    for _ in 0..512 {
+    let mut k: u32 = 0;
+    while k < 512 {
         let (lo_doubled, carry) = lo.overflowing_add(lo);
         let (hi_doubled, top) = hi.carrying_add(hi, carry);
         lo = lo_doubled;
         hi = hi_doubled;
         let (_, left) = step(r, top, d);
         r = left;
+        k += 1;
     }
     r
 }
 
 impl U512 {
     /// The remainder modulo `d`, and zero when `d` is zero.
-    pub fn rem(self, d: U256) -> U256 {
+    pub fn rem(self, d: U256) -> U256
+        ensures value { 0 < specs.word d → specs.word result ≡ (specs.word self.lo + specs.M * specs.word self.hi) % specs.word d }
+        ensures by_zero { specs.word d ≡ 0 → specs.word result ≡ 0 }
+    {
         if d.is_zero() {
             return U256::ZERO;
         }
@@ -119,6 +178,9 @@ impl U512 {
         let q_lo = U256 { w0: q[0], w1: q[1], w2: q[2], w3: q[3] };
         let q_hi = U256 { w0: q[4], w1: q[5], w2: q[6], w3: q[7] };
         let r = U256::from_limbs(r4);
-        if checks_wide(self, d, q_lo, q_hi, r) { r } else { long_remainder(self, d) }
+        if checks_wide(self, d, q_lo, q_hi, r) {
+            return r;
+        }
+        long_remainder(self, d)
     }
 }

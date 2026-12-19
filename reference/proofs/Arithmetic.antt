@@ -1,0 +1,35 @@
+-- STOP and the arithmetic instructions. The default tactic proves all but EXP alone; EXP needs the
+-- size of its exponent in bytes, which the code takes from the bit length.
+from RattleGenerated.Prelude use ThisTarget
+mod Arithmetic {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.engine.specs.Arithmetic use exp_cost
+from Rattle.u256.specs.Lemmas.Limbs use of_word_is
+from Rattle.u256.specs.Lemmas.Values use byte_length_is
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Values use byte_length, exp_value
+from Rattle.u256.specs.Words use M, word
+use Rattle.engine.crate.needs {𝓁} as goal
+
+-- The frame cannot pay. What the code charges is the cost of EXP: the bit length n of the
+-- exponent gives (n + 7) / 8 bytes, and neither the product nor the sum saturates.
+pub ops-exp-returns-in_err-charge-clause-step : goal.ops-exp-returns-in_err-charge-clause-step-goal
+ops-exp-returns-in_err-charge-clause-step known =
+  let y = known.in_ok-exponent.field-0 in
+  let n = known.bit_length.result in
+  let bytes : byte_length (word y) ≡ (n + 7) / 8 =
+    byte_length_is (word y) n known.bit_length.ensures.above known.bit_length.ensures.reached in
+  grind (auto, bytes)
+
+-- The frame pays, and the power is pushed.
+pub ops-exp-returns-clause-step : goal.ops-exp-returns-clause-step-goal
+ops-exp-returns-clause-step known =
+  let y = known.in_ok-exponent.field-0 in
+  let n = known.bit_length.result in
+  let bytes : byte_length (word y) ≡ (n + 7) / 8 =
+    byte_length_is (word y) n known.bit_length.ensures.above known.bit_length.ensures.reached in
+  grind (auto, bytes)

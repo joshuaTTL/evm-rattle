@@ -1,0 +1,11 @@
+-- The word of a number: its four limbs.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌
+from Rattle.u256.types use U256
+
+-- The word that stands for `n`, for `n` below 2^256: limb `i` is `n / 2^(64 i) % 2^64`.
+abbrev pub of_word : ℕ → U256
+of_word n = record {
+  w0 = n % 18446744073709551616;
+  w1 = n / 18446744073709551616 % 18446744073709551616;
+  w2 = n / 340282366920938463463374607431768211456 % 18446744073709551616;
+  w3 = n / 6277101735386680763835789423207666416102355444464034512896 % 18446744073709551616 }

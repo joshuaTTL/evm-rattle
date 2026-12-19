@@ -14,6 +14,98 @@ Times are UTC, read with `date` on the server.
 - 16:19 **step 5, L0**: `bazel build //cli:evm-rattle` exits 0 for the reference variant. Proved
   binary: pass 11,990, fail 0, unsupported 2,674, harness-error 0. Commit `7cf9efb`.
 - 16:22 harness-can-fail: `VERY_LOW` 3 -> 4 in an unproved build gives 8,609 failures.
+- 16:23 **step 6, L1**: `#![total]` on `u256`, `keccak`, `common`, `host`, `precompiles`,
+  `reference` and `tx`; `bazel build //cli:evm-rattle` exits 0. Proved binary: pass 11,990, fail 0,
+  unsupported 2,674, harness-error 0. Commit `660880e`.
+- 16:25 a helper agent starts on the fast variant in a copy, `~/work/evm-rattle-fast` (only
+  `interp/`): first its proved build, then speed. Its notes are `interp/NOTES-fast.md`.
+- 16:31 L2, first part: contracts for ADD, SUB, MUL, the comparisons, AND, OR, XOR, NOT, SHL,
+  SHR and BYTE proved. Commit `0c6b82f`. A false contract (`add` plus one) is refused with the
+  goal `returns-clause-sum`, so the contracts are checked.
+- 16:35 a second helper agent starts on the signed opcodes in a copy, `~/work/evm-rattle-signed`.
+- 16:39 L2, second part: DIV, MOD, ADDMOD, MULMOD, EXP and the 512-bit product and remainder
+  proved. `bazel build //cli:evm-rattle` exits 0. Proved binary: pass 11,990, fail 0,
+  unsupported 2,674, harness-error 0.
+- 16:42 a third helper agent starts on L5 (Keccak-256 and SHA-256 against a plain specification)
+  in a copy, `~/work/evm-rattle-hash`. The order of work puts L5 after L3 and L4, but it touches
+  only `keccak` and `precompiles`, which nothing else is changing, so it costs the climb nothing.
+- 16:46 **L2**: the signed opcodes (SDIV, SMOD, SLT, SGT, SAR, SIGNEXTEND), CLZ, `bit_length`,
+  the checked operations, `to_be_bytes` and `to_address_bytes` are proved too (the signed ones by
+  the second helper, merged from its copy). `bazel build //cli:evm-rattle` exits 0 with every
+  contract in place. Proved binary (sha256 `00a0b135e560639f…`): pass 11,990, fail 0,
+  unsupported 2,674, harness-error 0. The helper broke nine bodies on purpose and the build
+  refused each.
+- 16:52 the byte conversions (`from_be_bytes`, `from_be_slice`, `low_160`) are proved too. Every
+  public function of `u256` but `saturating_u64` and `new` now has an L2 contract. Commit `c30b854`.
+- 16:56 **L3 plan.** A clause can't call a Rattle function, so "interp returns what reference
+  returns" needs a specification in AnTT that both meet. The plan, in stages that each stand
+  alone: (1) the frame primitives (gas, stack, memory, jump destinations) get functional
+  contracts, `next frame or exit = specs.f old frame`; (2) the handlers of the instructions that
+  stay inside the frame get contracts built from those; (3) the fast paths of `interp` get the
+  same contracts; (4) the two loops, for frames that reach no host instruction. Instructions
+  that touch the host (storage, calls, logs, creates) are the same source text in both variants
+  and get no contract: an abstract host would need a model of the whole state, which is L4's
+  work. A fourth helper agent starts on stage 1 in `~/work/evm-rattle-frame`. The fast variant's
+  helper is told to keep its `Frame` the same as the reference's and to hand back by 18:30.
+- 16:58 differential check of the proved reference binary (sha256 `00a0b135e560639f…`), seed
+  20261219: 100,000 cases, 98,764 match, 0 mismatch, 112 known revm deviation
+  (`empty-account-left-alone`), 1,124 unsupported, 0 error.
+- 17:10 early timings of the proved reference binary while proof builds were running on the
+  machine (`bench/results/early-reference-l2`): geometric mean 1.57 times revm's time over 11
+  workloads. Not a headline number: the machine was not quiet.
+- 17:22 **L3 stage 1 merged** (from the fourth helper's copy): every frame primitive of
+  `reference/src/frame.rt`, the helpers of `ops.rt` and ADD, SUB, LT, ISZERO have contracts
+  that give their whole effect, proved. `bazel build //cli:evm-rattle` exits 0 with them; the
+  proved binary is the same file as before and passes 11,990. The helper planted 24 bugs
+  (stack limit 1025, memory cost, `pop` of the wrong item, push data in the jump destinations,
+  and others) and the build refused each. `reference/L3-RECIPE.md` is the recipe.
+- 17:25 four helpers start on stage 2 in copies `~/work/evm-rattle-ops{A,B,C,D}`: arithmetic;
+  comparisons and bits; stack, memory and jumps; environment and block. KECCAK256 waits for the
+  hash specification. `tools/sync_interp.sh` is no longer run: `interp/` in the main repository
+  stays as it was until the fast variant's helper hands back.
+- 17:38 **L5's contracts merged** (from the third helper's copy): `keccak256` equals a plain
+  specification of Keccak-256 (FIPS 202 with the 0x01 .. 0x80 padding, `keccak/specs/Keccak.antt`)
+  and `sha256` equals one of SHA-256 (FIPS 180-4, `precompiles/specs/Sha256.antt`), for every
+  input. The specifications themselves are tested: the checker evaluates them on five and six
+  messages (empty, "abc", around the block size, longer) and gets the digests of pycryptodome
+  and hashlib. `bazel build //cli:evm-rattle` exits 0; proved binary sha256 `ccef50946496aa69…`,
+  pass 11,990, fail 0, unsupported 2,674. Cost: the helper measured the two Keccak-only jobs
+  4 to 7 % slower with the new sponge code (unproved builds, old against new). L5 is listed
+  as proved contracts, and the level stays L2 until L3 and L4 are reached, since the levels
+  are climbed in order.
+- 17:44 L3 stage 2, three of four families merged (each from its helper's copy, each with the
+  proved build of the main repository exiting 0 afterwards and the suite at 11,990): arithmetic
+  (0x00 to 0x0b), comparisons and bits (0x10 to 0x1e), environment and block (0x30 to 0x4a
+  without the five instructions that ask the host). Each instruction's contract is
+  `next frame or exit = specs.f (old frame)`, with the pushed word given by the operation's
+  definition over ℕ (`u256/specs/Values.antt`, `BitValues.antt`). Each helper planted the bugs
+  of its family (operands swapped, wrong cost, wrong dispatch, MULMOD reducing early, SAR
+  filling with zeros, and so on) and the build refused each. A dispatcher with host
+  instructions says nothing for those (`None`) and says that the host is unchanged for the rest.
+- 17:46 the fourth family is merged (stack, memory, jumps, PUSH, DUP, SWAP, RETURN, REVERT).
+  Every instruction that does not ask the host now has a complete contract in `reference`,
+  except KECCAK256, which the next helper does with the loop. Proved build exit 0, 11,990 pass.
+- 17:47 a helper starts on stage 3 in `~/work/evm-rattle-loop`: the dispatcher `step` and the
+  loop `run` of the reference against a specification `specs.run` by fuel.
+- 17:50 **Change of plan for the fast variant.** Its helper had a faster design (the program
+  counter and the gas in locals inside one loop, "v2") and dropped it for a plainer one ("v3",
+  15 to 30 % slower) because I had asked that the frame match the reference's at every
+  instruction boundary. The theorem on `run` as a whole does not need that, and the spec's
+  order is speed first, then proof, with the plainer style as the fallback. So: v2 is the
+  design again, v3 is kept as the fallback, and the helper rebases on the main repository and
+  shares the reference's contracts, specs and proofs for `frame.rt` and `ops.rt`. Hand-back
+  moved to about 19:15.
+- The instructions that ask the host (BALANCE, EXTCODE*, SELFBALANCE, SLOAD, SSTORE, TLOAD,
+  TSTORE, LOG, CREATE*, CALL*, SELFDESTRUCT) get no contract in this plan. Both variants run
+  the same source text for them. A statement about them needs a model of the host (accounts,
+  storage, journal), and for calls a model of the whole recursion, which is L4. Decided to
+  finish the frame-local theorem for both variants first and to look at the host after that.
+
+
+
+
+
+
 
 ## Decisions made without asking
 
@@ -174,7 +266,27 @@ Written while the compiler was still building, so before any goal had been seen.
 
 ## Settled contracts
 
-(none yet)
+How L2 is stated. `specs.word x` is the natural number of the four limbs, `M` is 2^256.
+
+- A function with a word result says `word result ≡ …` with the definition over ℕ on the right,
+  for example `(word self + word other) % M`, `(word self * word other) % M`,
+  `word self / word d`, `(word base ^ word exponent) % M`.
+- A function with a boolean result has two clauses, one for `true` and one for `false`.
+- A function defined by cases has one clause for each case, with the case as its hypothesis:
+  `0 < word d → word result ≡ word self % word d` and `word d ≡ 0 → word result ≡ 0`.
+- ℕ has no negative numbers and `-` stops at zero, so the signed opcodes are stated by cases on
+  the signs: a word below 2^255 stands for itself and any other word `x` for `x - M`, whose size is
+  `M - x`. `SLT` is the unsigned order after adding 2^255 modulo `M`. This is the same function
+  as the definition over the integers, written without them.
+- In AnTT `n / 0` is 0, so DIV needs one clause. `n % 0` is `n`, so the others need two.
+- `long_division` and `long_remainder` are private and carry `requires { 0 < word d }`. Their
+  callers prove it. No public function has a `requires`.
+- `exp_round` (private) says: for any `h`, if the power so far is `base ^ h` then the result is
+  `base ^ (2 * h + bit)`. The loop of `exp` keeps "the result is the base to the part of the
+  exponent read so far", with `read m k n = (n * 2^k) / m` for that part.
+- `div_rem` returns Knuth's guess only when `checks` passes (it multiplies back and compares),
+  so the contract of `div_rem` holds whatever Knuth's code returns. Knuth's code itself has no
+  contract beyond L1.
 
 ## Open goals
 

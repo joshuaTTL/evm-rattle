@@ -1,0 +1,96 @@
+-- Words from big-endian bytes.
+from Prim.Native.Nat use bit_and, bit_or, suc, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or
+from native.List use get_elem?, length
+from native.Nat use mod-add-mod, pow-suc
+from std.List use List, [], ◌∷◌
+from std.Option use some as Some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.u256.specs.Words use W, M, value
+from Rattle.u256.specs.Lemmas.Shifts use mod_times
+
+-- A list whose items from index on are these, and no more.
+abbrev pub Are : List ℕ → ℕ → List ℕ → Type 0
+Are list index [] = length list ≡ index
+Are list index (it ∷ rest) = (get_elem? list index ≡ Some it) × Are list (suc index) rest
+
+later : (first : ℕ) (list : List ℕ) (index : ℕ) (each : List ℕ)
+  → Are (first ∷ list) (suc index) each → Are list index each
+later _ _ _ [] are = grind_qf only are
+later first list index (_ ∷ rest) (is, are) = (grind_qf only is, later first list (suc index) rest are)
+
+-- A list is the list of its items.
+pub are_same : (list each : List ℕ) → Are list 0 each → list ≡ each
+are_same [] [] _ = refl
+are_same (_ ∷ _) [] are = absurd (grind_qf only are)
+are_same [] (_ ∷ _) (is, _) = absurd (grind_qf only is)
+are_same (first ∷ list) (it ∷ rest) (is, are) =
+  ap₂ ◌∷◌ (grind_qf only is) (are_same list rest (later first list 0 rest are))
+
+-- 32 bytes are four limbs of 8 bytes, the most significant first.
+pub four_limbs : (bytes : List ℕ) (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 c0 c1 c2 c3 c4 c5 c6 c7 d0 d1 d2 d3 d4 d5 d6 d7 r0 r1 r2 r3 : ℕ)
+  → Are bytes 0 [ a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1, d2, d3, d4, d5, d6, d7 ]
+  → r3 ≡ of_big_endian [ a0, a1, a2, a3, a4, a5, a6, a7 ]
+  → r2 ≡ of_big_endian [ b0, b1, b2, b3, b4, b5, b6, b7 ]
+  → r1 ≡ of_big_endian [ c0, c1, c2, c3, c4, c5, c6, c7 ]
+  → r0 ≡ of_big_endian [ d0, d1, d2, d3, d4, d5, d6, d7 ]
+  → value r0 r1 r2 r3 ≡ of_big_endian bytes
+four_limbs bytes a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 c0 c1 c2 c3 c4 c5 c6 c7 d0 d1 d2 d3 d4 d5 d6 d7 r0 r1 r2 r3 are is3 is2 is1 is0 =
+  let same : bytes ≡ [ a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1, d2, d3, d4, d5, d6, d7 ] = are_same bytes [ a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1, d2, d3, d4, d5, d6, d7 ] are in
+  let whole : value r0 r1 r2 r3 ≡ of_big_endian [ a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1, d2, d3, d4, d5, d6, d7 ] = omega in
+  whole ∙ ap of_big_endian (sym same)
+
+-- A limb moved up by one byte, with a byte put in at the bottom.
+pub limb_step : (x low : ℕ) → low < 256 → bit_or (x * 2 ^ 8 % 2 ^ 64) low ≡ (x % 2 ^ 56) * 256 + low
+limb_step x low small =
+  let same : x * 2 ^ 8 % 2 ^ 64 ≡ (x % 2 ^ 56) * 2 ^ 8 = omega in
+  let lt : low < 2 ^ 8 = omega in
+  let joined : bit_or ((x % 2 ^ 56) * 2 ^ 8) low ≡ (x % 2 ^ 56) * 2 ^ 8 + low = mul-two-pow-bit_or 8 (x % 2 ^ 56) low lt in
+  let plain : (x % 2 ^ 56) * 2 ^ 8 + low ≡ (x % 2 ^ 56) * 256 + low = omega in
+  ap (λ it. bit_or it low) same ∙ joined ∙ plain
+
+-- A word moved up by one byte, with a byte put in at the bottom: 256 times the word plus the
+-- byte, modulo 2^256.
+pub push_byte : (a0 a1 a2 a3 byte : ℕ) → a0 < W → a1 < W → a2 < W → a3 < W → byte < 256
+  → value (bit_or (a0 * 2 ^ 8 % 2 ^ 64) byte) (bit_or (a1 * 2 ^ 8 % 2 ^ 64) (a0 / 2 ^ 56))
+      (bit_or (a2 * 2 ^ 8 % 2 ^ 64) (a1 / 2 ^ 56)) (bit_or (a3 * 2 ^ 8 % 2 ^ 64) (a2 / 2 ^ 56))
+    ≡ (value a0 a1 a2 a3 * 256 + byte) % M
+push_byte a0 a1 a2 a3 byte l0 l1 l2 l3 small =
+  let top0 : a0 / 2 ^ 56 < 256 = omega in
+  let top1 : a1 / 2 ^ 56 < 256 = omega in
+  let top2 : a2 / 2 ^ 56 < 256 = omega in
+  let s0 = limb_step a0 byte small in
+  let s1 = limb_step a1 (a0 / 2 ^ 56) top0 in
+  let s2 = limb_step a2 (a1 / 2 ^ 56) top1 in
+  let s3 = limb_step a3 (a2 / 2 ^ 56) top2 in
+  let sum : value ((a0 % 2 ^ 56) * 256 + byte) ((a1 % 2 ^ 56) * 256 + a0 / 2 ^ 56)
+      ((a2 % 2 ^ 56) * 256 + a1 / 2 ^ 56) ((a3 % 2 ^ 56) * 256 + a2 / 2 ^ 56)
+    ≡ (value a0 a1 a2 a3 * 256 + byte) % M = omega in
+  rw (s0, s1, s2, s3) sum
+
+-- Reading one more byte of a big-endian number keeps the number that the word so far and the
+-- bytes that are left stand for, modulo 2^256.
+pub read_byte : (w next byte whole : ℕ) (rest : List ℕ) → next ≡ (w * 256 + byte) % M
+  → (w * 256 ^ length (byte ∷ rest) + of_big_endian (byte ∷ rest)) % M ≡ whole
+  → (next * 256 ^ length rest + of_big_endian rest) % M ≡ whole
+read_byte w next byte whole rest is_next before =
+  let p = 256 ^ length rest in
+  let tail = of_big_endian rest in
+  let u = w * 256 + byte in
+  let power : 256 ^ suc (length rest) ≡ p * 256 = pow-suc 256 (length rest) in
+  let start : (w * 256 ^ suc (length rest) + (byte * p + tail)) % M ≡ whole = before in
+  let some : 0 < M = omega in
+  let first : ((u % M) * p) % M ≡ (u * p) % M = mod_times u p M some in
+  let second : (((u % M) * p) % M + tail) % M ≡ ((u % M) * p + tail) % M = mod-add-mod ((u % M) * p) M tail in
+  let third : ((u * p) % M + tail) % M ≡ (u * p + tail) % M = mod-add-mod (u * p) M tail in
+  let same : u * p + tail ≡ w * (p * 256) + (byte * p + tail) = grind in
+  grind
+
+-- The low 160 bits of a word: two limbs and the low half of the third.
+pub low_bits : (a0 a1 a2 a3 : ℕ) → a0 < W → a1 < W
+  → value a0 a1 (bit_and a2 4294967295) 0 ≡ value a0 a1 a2 a3 % 2 ^ 160
+low_bits a0 a1 a2 a3 l0 l1 =
+  let masked : bit_and a2 4294967295 ≡ a2 % 2 ^ 32 = bit_and-two-pow-sub-one 32 a2 in
+  let sum : value a0 a1 (a2 % 2 ^ 32) 0 ≡ value a0 a1 a2 a3 % 2 ^ 160 = omega in
+  rw masked sum

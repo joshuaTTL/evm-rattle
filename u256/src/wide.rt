@@ -11,7 +11,9 @@ pub struct U512 {
 
 impl U256 {
     /// The product, in full.
-    pub fn mul_wide(self, other: U256) -> U512 {
+    pub fn mul_wide(self, other: U256) -> U512
+        ensures product { specs.word result.lo + specs.M * specs.word result.hi ≡ specs.word self * specs.word other }
+    {
         let (r0, c) = self.w0.carrying_mul_add(other.w0, 0, 0);
         let (r1, c) = self.w0.carrying_mul_add(other.w1, c, 0);
         let (r2, c) = self.w0.carrying_mul_add(other.w2, c, 0);

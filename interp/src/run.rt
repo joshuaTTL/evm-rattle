@@ -1,15 +1,14 @@
 //! The loop over instructions, with the common ones done in place.
 //!
-//! `run` is the plain interpreter's loop with one step before `ops::step`: `quick` looks at the
-//! instruction, and if it is a common one in a common case, runs it.
-//!
-//! The rule for everything that `quick` calls: a function here either does the whole instruction,
-//! exactly as `ops::step` would have done it with success, and says `true` (or gives the
-//! operands), or it changes nothing and says `false` (or gives `None`). So no function here ever
-//! reports an error. Whatever would stop an instruction (too few operands, too little gas, a full
-//! stack, a bad jump) is left to `ops::step`, which then stops it as the plain interpreter does,
-//! with the same error and the same frame. That also covers each case that a fast path leaves
-//! out, such as a memory that has to grow.
+//! `run` is the plain interpreter's loop, with the program counter and the gas that is left in
+//! local variables, and with an arm for each common instruction. An arm first looks whether the
+//! instruction completes: the operands are on the stack, the gas is there, the result has room,
+//! a jump lands on a destination, the memory already covers what is read or written. If so, the
+//! arm does the whole instruction as `ops::step` does it and goes round the loop. If not, it
+//! changes nothing, and the instruction goes to `ops::step` like every instruction without an
+//! arm: the locals are written back to the frame before, and read again after. So an arm never
+//! reports an error, and whatever stops an instruction is found by `ops::step`, on the frame
+//! that the plain interpreter has at that instruction.
 //!
 //! Nothing here can fail at run time: every position is looked up with a check, or comes after a
 //! test that the tactic uses to prove that it is inside.
@@ -42,64 +41,58 @@ fn limbs(word: &U256) -> U256 {
     word.add(U256::from_u64(zero))
 }
 
-/// `Frame::advance(1)`: moves to the next instruction. The counter stays where it is at its last
-/// value, as there.
+/// The operand of an instruction that takes one and gives one, when the stack has it (and is
+/// not over its limit, so that the result has room).
 #[inline(always)]
-fn next(frame: &mut Frame) {
-    if frame.pc < usize::MAX {
-        frame.pc += 1;
-    }
-}
-
-/// The start of an instruction that takes two operands and gives one, with `cost` for its gas:
-/// the same as popping both, charging and pushing the result, which can't fail when the stack has
-/// two items (and not more than the limit and one) and the gas is there. Takes the gas, pops the
-/// first operand and gives both. The second stays on top, for `put` to replace with the result.
-#[inline(always)]
-fn two(frame: &mut Frame, cost: u64) -> Option<(U256, U256)> {
-    let len = frame.stack.len();
-    if len < 2 || len > LIMIT + 1 || frame.gas_left < cost {
+fn one(stack: &Vec<U256>) -> Option<U256> {
+    let len = stack.len();
+    if len < 1 || len > LIMIT {
         return None;
     }
-    let first = frame.stack[len - 1];
-    let second = frame.stack[len - 2];
-    frame.gas_left -= cost;
-    frame.stack.pop();
-    Some((first, second))
+    Some(stack[len - 1])
 }
 
-/// The start of an instruction that takes one operand and gives one, with `cost` for its gas.
-/// Takes the gas and gives the operand, which stays on top, for `put` to replace with the result.
+/// The operands of an instruction that takes two and gives one, the top one first.
 #[inline(always)]
-fn one(frame: &mut Frame, cost: u64) -> Option<U256> {
-    let len = frame.stack.len();
-    if len < 1 || len > LIMIT || frame.gas_left < cost {
+fn two(stack: &Vec<U256>) -> Option<(U256, U256)> {
+    let len = stack.len();
+    if len < 2 || len > LIMIT + 1 {
         return None;
     }
-    frame.gas_left -= cost;
-    Some(frame.stack[len - 1])
+    Some((stack[len - 1], stack[len - 2]))
 }
 
-/// The end of an instruction that `two` or `one` started: replaces the top of the stack with the
-/// result, and moves to the next instruction.
+/// The operands of an instruction that takes three and gives one, the top one first.
 #[inline(always)]
-fn put(frame: &mut Frame, value: U256) {
-    next(frame);
-    if let Some(place) = frame.stack.last_mut() {
+fn three(stack: &Vec<U256>) -> Option<(U256, U256, U256)> {
+    let len = stack.len();
+    if len < 3 || len > LIMIT + 2 {
+        return None;
+    }
+    Some((stack[len - 1], stack[len - 2], stack[len - 3]))
+}
+
+/// Puts the result where the operand of `one` was.
+#[inline(always)]
+fn put_1(stack: &mut Vec<U256>, value: U256) {
+    if let Some(place) = stack.last_mut() {
         *place = value;
     }
 }
 
-/// An instruction that takes no operand and gives `value`, with `cost` for its gas: `constant`.
+/// Takes the operands of `two` off and puts the result on.
 #[inline(always)]
-fn fresh(frame: &mut Frame, cost: u64, value: U256) -> bool {
-    if frame.gas_left < cost || frame.stack.len() >= LIMIT {
-        return false;
-    }
-    frame.gas_left -= cost;
-    next(frame);
-    frame.stack.push(value);
-    true
+fn put_2(stack: &mut Vec<U256>, value: U256) {
+    stack.pop();
+    put_1(stack, value);
+}
+
+/// Takes the operands of `three` off and puts the result on.
+#[inline(always)]
+fn put_3(stack: &mut Vec<U256>, value: U256) {
+    stack.pop();
+    stack.pop();
+    put_1(stack, value);
 }
 
 /// A length as a word.
@@ -121,78 +114,40 @@ fn word_at(bytes: &[u8], start: usize) -> Option<U256> {
     }
 }
 
-/// CALLDATALOAD, when the whole word is inside the data.
+/// CALLDATALOAD's word, when the stack has the operand and the whole word is inside the data.
 #[inline(always)]
-fn calldataload(frame: &mut Frame, data: &[u8]) -> bool {
-    let len = frame.stack.len();
-    if len < 1 || len > LIMIT || frame.gas_left < VERY_LOW {
-        return false;
+fn data_word(stack: &Vec<U256>, data: &[u8]) -> Option<U256> {
+    match one(stack) {
+        Some(start) => word_at(data, position(start)),
+        None => None,
     }
-    let word = match word_at(data, position(frame.stack[len - 1])) {
-        Some(word) => word,
-        None => return false,
-    };
-    frame.gas_left -= VERY_LOW;
-    frame.stack[len - 1] = word;
-    next(frame);
-    true
 }
 
-/// GAS
+/// MLOAD's word, when the stack has the operand and the memory already holds the word.
+/// `size_with` then gives the size that the memory has, and growing to that costs nothing.
 #[inline(always)]
-fn gas(frame: &mut Frame) -> bool {
-    if frame.gas_left < BASE || frame.stack.len() >= LIMIT {
-        return false;
-    }
-    frame.gas_left -= BASE;
-    next(frame);
-    frame.stack.push(U256::from_u64(frame.gas_left));
-    true
-}
-
-/// POP
-#[inline(always)]
-fn pop(frame: &mut Frame) -> bool {
-    if frame.stack.len() < 1 || frame.gas_left < BASE {
-        return false;
-    }
-    frame.gas_left -= BASE;
-    frame.stack.pop();
-    next(frame);
-    true
-}
-
-/// MLOAD, when the memory already holds the word. `size_with` then gives the size that the
-/// memory has, and growing to that costs nothing.
-#[inline(always)]
-fn mload(frame: &mut Frame) -> bool {
-    let len = frame.stack.len();
-    if len < 1 || len > LIMIT || frame.gas_left < VERY_LOW {
-        return false;
-    }
-    let start = match small(frame.stack[len - 1]) {
+fn memory_word(frame: &Frame) -> Option<U256> {
+    let start = match one(&frame.stack) {
         Some(start) => start,
-        None => return false,
+        None => return None,
+    };
+    let start = match small(start) {
+        Some(start) => start,
+        None => return None,
     };
     let size = frame.memory.len();
     if frame.size_with(size, start, 32) != size {
-        return false;
+        return None;
     }
-    let word = match word_at(&frame.memory, start) {
-        Some(word) => word,
-        None => return false,
-    };
-    frame.gas_left -= VERY_LOW;
-    frame.stack[len - 1] = word;
-    next(frame);
-    true
+    word_at(&frame.memory, start)
 }
 
-/// MSTORE, when the memory already has the room.
+/// MSTORE without its gas, when the stack has the operands and the memory already has the room:
+/// writes the word and takes the operands off. Otherwise changes nothing and says `false`.
 #[inline(always)]
-fn mstore(frame: &mut Frame) -> bool {
+fn store_word(frame: &mut Frame) -> bool {
     let len = frame.stack.len();
-    if len < 2 || frame.gas_left < VERY_LOW {
+    if len < 2 {
         return false;
     }
     let start = match small(frame.stack[len - 1]) {
@@ -212,22 +167,18 @@ fn mstore(frame: &mut Frame) -> bool {
         Some(chunk) => chunk,
         None => return false,
     };
-    frame.gas_left -= VERY_LOW;
-    frame.stack.pop();
-    frame.stack.pop();
-    // `next`, with the memory lent out
-    if frame.pc < usize::MAX {
-        frame.pc += 1;
-    }
     *chunk = value.to_be_bytes();
+    frame.stack.pop();
+    frame.stack.pop();
     true
 }
 
-/// MSTORE8, when the memory already has the room.
+/// MSTORE8 without its gas, when the stack has the operands and the memory already has the room.
+/// Otherwise changes nothing and says `false`.
 #[inline(always)]
-fn mstore8(frame: &mut Frame) -> bool {
+fn store_byte(frame: &mut Frame) -> bool {
     let len = frame.stack.len();
-    if len < 2 || frame.gas_left < VERY_LOW {
+    if len < 2 {
         return false;
     }
     let start = match small(frame.stack[len - 1]) {
@@ -245,126 +196,54 @@ fn mstore8(frame: &mut Frame) -> bool {
     };
     // The last of the word's 32 big-endian bytes.
     *place = (value.w0 % 256) as u8;
-    frame.gas_left -= VERY_LOW;
     frame.stack.pop();
     frame.stack.pop();
-    next(frame);
     true
 }
 
-/// JUMP, to a valid destination.
-#[inline(always)]
-fn jump(frame: &mut Frame) -> bool {
-    let len = frame.stack.len();
-    if len < 1 || frame.gas_left < MID {
-        return false;
-    }
-    let target = position(frame.stack[len - 1]);
-    if !frame.is_jump_destination(target) {
-        return false;
-    }
-    frame.gas_left -= MID;
-    frame.stack.pop();
-    frame.pc = target;
-    true
-}
-
-/// JUMPI, when it does not jump or jumps to a valid destination.
-#[inline(always)]
-fn jumpi(frame: &mut Frame) -> bool {
-    let len = frame.stack.len();
-    if len < 2 || frame.gas_left < HIGH {
-        return false;
-    }
-    let destination = frame.stack[len - 1];
-    let condition = frame.stack[len - 2];
-    if condition.is_zero() {
-        frame.gas_left -= HIGH;
-        frame.stack.pop();
-        frame.stack.pop();
-        next(frame);
-        return true;
-    }
-    let target = position(destination);
-    if !frame.is_jump_destination(target) {
-        return false;
-    }
-    frame.gas_left -= HIGH;
-    frame.stack.pop();
-    frame.stack.pop();
-    frame.pc = target;
-    true
-}
-
-/// MCOPY of a range that is not empty, when the memory already holds both ranges. The plain
-/// handler reads the source range into a buffer and writes that to the destination;
+/// MCOPY of a range that is not empty, when the stack has the operands, the memory already
+/// holds both ranges and `gas` pays for the words: copies, takes the operands off and gives the
+/// gas that is left. Otherwise changes nothing and gives `None`.
+///
+/// The plain handler reads the source range into a buffer and writes that to the destination;
 /// `copy_within` gives the same bytes, also where the ranges overlap.
 #[inline(always)]
-fn mcopy(frame: &mut Frame) -> bool {
+fn copy(frame: &mut Frame, gas: u64) -> Option<u64> {
     let len = frame.stack.len();
     if len < 3 {
-        return false;
+        return None;
     }
     let destination = match small(frame.stack[len - 1]) {
         Some(destination) => destination,
-        None => return false,
+        None => return None,
     };
     let source = match small(frame.stack[len - 2]) {
         Some(source) => source,
-        None => return false,
+        None => return None,
     };
     let size = match small(frame.stack[len - 3]) {
         Some(size) => size,
-        None => return false,
+        None => return None,
     };
     if size == 0 {
-        return false;
+        return None;
     }
     let have = frame.memory.len();
     if frame.size_with(have, source, size) != have || frame.size_with(have, destination, size) != have {
-        return false;
+        return None;
     }
     let cost = words_of(size).saturating_mul(3).saturating_add(VERY_LOW);
-    if frame.gas_left < cost {
-        return false;
+    if gas < cost {
+        return None;
     }
     // Both ends are inside a memory that covers both ranges.
     let end = source.saturating_add(size);
     if end > have || destination.saturating_add(size) > have {
-        return false;
+        return None;
     }
     frame.memory.copy_within(source..end, destination);
-    frame.gas_left -= cost;
     frame.stack.truncate(len - 3);
-    next(frame);
-    true
-}
-
-/// JUMPDEST
-#[inline(always)]
-fn jumpdest(frame: &mut Frame) -> bool {
-    if frame.gas_left < JUMPDEST {
-        return false;
-    }
-    frame.gas_left -= JUMPDEST;
-    next(frame);
-    true
-}
-
-/// PUSH1, when the code holds the byte: `push_n` for one byte, which is the word's value.
-#[inline(always)]
-fn push_1(frame: &mut Frame, code: &[u8]) -> bool {
-    if frame.gas_left < VERY_LOW || frame.stack.len() >= LIMIT {
-        return false;
-    }
-    let value = match code.get(frame.pc.saturating_add(1)) {
-        Some(byte) => U256::from_u64(*byte as u64),
-        None => return false,
-    };
-    frame.gas_left -= VERY_LOW;
-    frame.advance(2);
-    frame.stack.push(value);
-    true
+    Some(gas - cost)
 }
 
 /// The low `count` bytes of the limb: all of it for a count of 8 or more.
@@ -406,254 +285,586 @@ fn immediate(code: &[u8], end: usize, count: usize) -> Option<U256> {
     }
 }
 
-/// PUSH2 to PUSH32, when the code holds all `count` bytes of the data: `push_n`, whose
-/// `buffer_read` then gives these bytes.
-#[inline(always)]
-fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> bool {
-    if frame.gas_left < VERY_LOW || frame.stack.len() >= LIMIT {
-        return false;
-    }
-    // The data end before the counter's last value, or the code would not hold them.
-    let end = match frame.pc.checked_add(count.saturating_add(1)) {
-        Some(end) => end,
-        None => return false,
-    };
-    let value = match immediate(code, end, count) {
-        Some(value) => value,
-        None => return false,
-    };
-    frame.gas_left -= VERY_LOW;
-    frame.pc = end;
-    frame.stack.push(value);
-    true
-}
-
-/// DUP1 to DUP16: `dup_n`, for the item that is `depth` below the top.
-#[inline(always)]
-fn dup_n(frame: &mut Frame, depth: usize) -> bool {
-    let len = frame.stack.len();
-    if frame.gas_left < VERY_LOW || depth >= len || len >= LIMIT {
-        return false;
-    }
-    let value = frame.stack[len - 1 - depth];
-    frame.gas_left -= VERY_LOW;
-    next(frame);
-    frame.stack.push(value);
-    true
-}
-
-/// SWAP1 to SWAP16: `swap_n`, for the top and the item that is `depth` below it.
-#[inline(always)]
-fn swap_n(frame: &mut Frame, depth: usize) -> bool {
-    let len = frame.stack.len();
-    if frame.gas_left < VERY_LOW || depth >= len {
-        return false;
-    }
-    let above = limbs(&frame.stack[len - 1]);
-    let below = frame.stack[len - 1 - depth];
-    frame.gas_left -= VERY_LOW;
-    frame.stack[len - 1] = below;
-    frame.stack[len - 1 - depth] = above;
-    next(frame);
-    true
-}
-
-/// Runs the instruction `op` at the frame's program counter, if it is one of the common ones in a
-/// common case, and says whether it did. If it did, the frame is as `ops::step` would have left
-/// it, with success. If not, nothing has changed.
-#[inline(always)]
-fn quick(frame: &mut Frame, message: &Message, op: u8) -> bool {
-    match op {
-        // ADD
-        0x01 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, x.add(y)),
-            None => return false,
-        },
-        // MUL
-        0x02 => match two(frame, LOW) {
-            Some((x, y)) => put(frame, x.mul(y)),
-            None => return false,
-        },
-        // SUB
-        0x03 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, x.sub(y)),
-            None => return false,
-        },
-        // DIV
-        0x04 => match two(frame, LOW) {
-            Some((x, y)) => put(frame, x.div(y)),
-            None => return false,
-        },
-        // SDIV
-        0x05 => match two(frame, LOW) {
-            Some((x, y)) => put(frame, x.sdiv(y)),
-            None => return false,
-        },
-        // MOD
-        0x06 => match two(frame, LOW) {
-            Some((x, y)) => put(frame, x.rem(y)),
-            None => return false,
-        },
-        // SMOD
-        0x07 => match two(frame, LOW) {
-            Some((x, y)) => put(frame, x.smod(y)),
-            None => return false,
-        },
-        // SIGNEXTEND
-        0x0b => match two(frame, LOW) {
-            Some((byte_num, value)) => put(frame, U256::signextend(byte_num, value)),
-            None => return false,
-        },
-        // LT
-        0x10 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, U256::from_bool(x.lt(y))),
-            None => return false,
-        },
-        // GT
-        0x11 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, U256::from_bool(x.gt(y))),
-            None => return false,
-        },
-        // SLT
-        0x12 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, U256::from_bool(x.slt(y))),
-            None => return false,
-        },
-        // SGT
-        0x13 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, U256::from_bool(x.sgt(y))),
-            None => return false,
-        },
-        // EQ
-        0x14 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, U256::from_bool(x.eq(y))),
-            None => return false,
-        },
-        // ISZERO
-        0x15 => match one(frame, VERY_LOW) {
-            Some(x) => put(frame, U256::from_bool(x.is_zero())),
-            None => return false,
-        },
-        // AND
-        0x16 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, x.and(y)),
-            None => return false,
-        },
-        // OR
-        0x17 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, x.or(y)),
-            None => return false,
-        },
-        // XOR
-        0x18 => match two(frame, VERY_LOW) {
-            Some((x, y)) => put(frame, x.xor(y)),
-            None => return false,
-        },
-        // NOT
-        0x19 => match one(frame, VERY_LOW) {
-            Some(x) => put(frame, x.not()),
-            None => return false,
-        },
-        // BYTE
-        0x1a => match two(frame, VERY_LOW) {
-            Some((index, word)) => put(frame, U256::byte(index, word)),
-            None => return false,
-        },
-        // SHL
-        0x1b => match two(frame, VERY_LOW) {
-            Some((shift, value)) => put(frame, U256::shl(shift, value)),
-            None => return false,
-        },
-        // SHR
-        0x1c => match two(frame, VERY_LOW) {
-            Some((shift, value)) => put(frame, U256::shr(shift, value)),
-            None => return false,
-        },
-        // SAR
-        0x1d => match two(frame, VERY_LOW) {
-            Some((shift, value)) => put(frame, U256::sar(shift, value)),
-            None => return false,
-        },
-        // CLZ
-        0x1e => match one(frame, LOW) {
-            Some(x) => put(frame, x.clz()),
-            None => return false,
-        },
-        // ADDRESS
-        0x30 => return fresh(frame, BASE, message.current_target),
-        // CALLER
-        0x33 => return fresh(frame, BASE, message.caller),
-        // CALLVALUE
-        0x34 => return fresh(frame, BASE, message.value),
-        // CALLDATALOAD
-        0x35 => return calldataload(frame, &message.data),
-        // CALLDATASIZE
-        0x36 => return fresh(frame, BASE, length(message.data.len())),
-        // CODESIZE
-        0x38 => return fresh(frame, BASE, length(message.code.len())),
-        // RETURNDATASIZE
-        0x3d => {
-            let size = frame.return_data.len();
-            return fresh(frame, BASE, length(size));
-        }
-        0x50 => return pop(frame),
-        0x51 => return mload(frame),
-        0x52 => return mstore(frame),
-        0x53 => return mstore8(frame),
-        0x56 => return jump(frame),
-        0x57 => return jumpi(frame),
-        // PC
-        0x58 => {
-            let counter = frame.pc;
-            return fresh(frame, BASE, length(counter));
-        }
-        // MSIZE
-        0x59 => {
-            let size = frame.memory.len();
-            return fresh(frame, BASE, length(size));
-        }
-        0x5a => return gas(frame),
-        0x5b => return jumpdest(frame),
-        0x5e => return mcopy(frame),
-        // PUSH0
-        0x5f => return fresh(frame, BASE, U256::ZERO),
-        0x60 => return push_1(frame, &message.code),
-        // PUSH2 to PUSH8, PUSH9 to PUSH16, PUSH17 to PUSH24, PUSH25 to PUSH32: the data end in
-        // the word's first, second, third or fourth limb
-        0x61..=0x67 => return push_n(frame, &message.code, (op % 8) as usize + 1),
-        0x68..=0x6f => return push_n(frame, &message.code, (op % 8) as usize + 9),
-        0x70..=0x77 => return push_n(frame, &message.code, (op % 8) as usize + 17),
-        0x78..=0x7f => return push_n(frame, &message.code, (op % 8) as usize + 25),
-        // DUP1 to DUP16
-        0x80..=0x8f => return dup_n(frame, (op % 16) as usize),
-        // SWAP1 to SWAP16
-        0x90..=0x9f => return swap_n(frame, (op % 16) as usize + 1),
-        _ => return false,
-    }
-    true
-}
-
 /// Runs instructions until one stops the frame or the code ends.
 ///
-/// The loop ends because the gas that is left goes down. Every instruction that leaves the frame
-/// running charges gas, and the loop checks that it did.
+/// The loop ends because the gas that is left goes down: every arm takes gas, and for the
+/// instructions that go to `ops::step`, the loop checks that it did, as the plain loop does.
 pub fn run(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
     let code: &[u8] = &message.code;
-    while frame.pc < code.len() {
-        let op = match code.get(frame.pc) {
+    let mut pc = frame.pc;
+    let mut gas = frame.gas_left;
+    'steps: loop {
+        let op = match code.get(pc) {
             Some(op) => *op,
-            None => return Err(fault()),
+            None => break,
         };
-        let before = frame.gas_left;
-        if !quick(frame, message, op) {
-            ops::step(frame, host, env, message, op)?;
-            if !frame.running {
-                return Ok(());
+        match op {
+            // ADD
+            0x01 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.add(y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
             }
+            // MUL
+            0x02 => {
+                if gas >= LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.mul(y));
+                        gas -= LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SUB
+            0x03 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.sub(y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // DIV
+            0x04 => {
+                if gas >= LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.div(y));
+                        gas -= LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SDIV
+            0x05 => {
+                if gas >= LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.sdiv(y));
+                        gas -= LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // MOD
+            0x06 => {
+                if gas >= LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.rem(y));
+                        gas -= LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SMOD
+            0x07 => {
+                if gas >= LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.smod(y));
+                        gas -= LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // ADDMOD
+            0x08 => {
+                if gas >= MID {
+                    if let Some((x, y, z)) = three(&frame.stack) {
+                        put_3(&mut frame.stack, U256::addmod(x, y, z));
+                        gas -= MID;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // MULMOD
+            0x09 => {
+                if gas >= MID {
+                    if let Some((x, y, z)) = three(&frame.stack) {
+                        put_3(&mut frame.stack, U256::mulmod(x, y, z));
+                        gas -= MID;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SIGNEXTEND
+            0x0b => {
+                if gas >= LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::signextend(x, y));
+                        gas -= LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // LT
+            0x10 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::from_bool(x.lt(y)));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // GT
+            0x11 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::from_bool(x.gt(y)));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SLT
+            0x12 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::from_bool(x.slt(y)));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SGT
+            0x13 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::from_bool(x.sgt(y)));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // EQ
+            0x14 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::from_bool(x.eq(y)));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // ISZERO
+            0x15 => {
+                if gas >= VERY_LOW {
+                    if let Some(x) = one(&frame.stack) {
+                        put_1(&mut frame.stack, U256::from_bool(x.is_zero()));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // AND
+            0x16 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.and(y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // OR
+            0x17 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.or(y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // XOR
+            0x18 => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, x.xor(y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // NOT
+            0x19 => {
+                if gas >= VERY_LOW {
+                    if let Some(x) = one(&frame.stack) {
+                        put_1(&mut frame.stack, x.not());
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // BYTE
+            0x1a => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::byte(x, y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SHL
+            0x1b => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::shl(x, y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SHR
+            0x1c => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::shr(x, y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // SAR
+            0x1d => {
+                if gas >= VERY_LOW {
+                    if let Some((x, y)) = two(&frame.stack) {
+                        put_2(&mut frame.stack, U256::sar(x, y));
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // CLZ
+            0x1e => {
+                if gas >= LOW {
+                    if let Some(x) = one(&frame.stack) {
+                        put_1(&mut frame.stack, x.clz());
+                        gas -= LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // ADDRESS
+            0x30 => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(message.current_target);
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // CALLER
+            0x33 => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(message.caller);
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // CALLVALUE
+            0x34 => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(message.value);
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // CALLDATALOAD, when the whole word is inside the data
+            0x35 => {
+                if gas >= VERY_LOW {
+                    if let Some(word) = data_word(&frame.stack, &message.data) {
+                        put_1(&mut frame.stack, word);
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // CALLDATASIZE
+            0x36 => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(length(message.data.len()));
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // CODESIZE
+            0x38 => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(length(code.len()));
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // RETURNDATASIZE
+            0x3d => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(length(frame.return_data.len()));
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // POP
+            0x50 => {
+                if gas >= BASE && frame.stack.len() >= 1 {
+                    frame.stack.pop();
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // MLOAD, when the memory already holds the word
+            0x51 => {
+                if gas >= VERY_LOW {
+                    if let Some(word) = memory_word(frame) {
+                        put_1(&mut frame.stack, word);
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
+            // MSTORE, when the memory already has the room
+            0x52 => {
+                if gas >= VERY_LOW && store_word(frame) {
+                    gas -= VERY_LOW;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // MSTORE8, when the memory already has the room
+            0x53 => {
+                if gas >= VERY_LOW && store_byte(frame) {
+                    gas -= VERY_LOW;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // JUMP, to a valid destination
+            0x56 => {
+                let len = frame.stack.len();
+                if gas >= MID && len >= 1 {
+                    let target = position(frame.stack[len - 1]);
+                    if frame.is_jump_destination(target) {
+                        frame.stack.pop();
+                        gas -= MID;
+                        pc = target;
+                        continue;
+                    }
+                }
+            }
+            // JUMPI, when it does not jump or jumps to a valid destination
+            0x57 => {
+                let len = frame.stack.len();
+                if gas >= HIGH && len >= 2 {
+                    if frame.stack[len - 2].is_zero() {
+                        frame.stack.truncate(len - 2);
+                        gas -= HIGH;
+                        pc += 1;
+                        continue;
+                    }
+                    let target = position(frame.stack[len - 1]);
+                    if frame.is_jump_destination(target) {
+                        frame.stack.truncate(len - 2);
+                        gas -= HIGH;
+                        pc = target;
+                        continue;
+                    }
+                }
+            }
+            // PC
+            0x58 => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(length(pc));
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // MSIZE
+            0x59 => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(length(frame.memory.len()));
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // GAS: what is left after its own cost
+            0x5a => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    gas -= BASE;
+                    frame.stack.push(U256::from_u64(gas));
+                    pc += 1;
+                    continue;
+                }
+            }
+            // JUMPDEST
+            0x5b => {
+                if gas >= JUMPDEST {
+                    gas -= JUMPDEST;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // MCOPY, when the memory already holds both ranges
+            0x5e => {
+                if let Some(left) = copy(frame, gas) {
+                    if left >= gas {
+                        return Err(fault());
+                    }
+                    gas = left;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // PUSH0
+            0x5f => {
+                if gas >= BASE && frame.stack.len() < LIMIT {
+                    frame.stack.push(U256::ZERO);
+                    gas -= BASE;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // PUSH1, when the code holds the byte
+            0x60 => {
+                if gas >= VERY_LOW && frame.stack.len() < LIMIT {
+                    if let Some(byte) = code.get(pc + 1) {
+                        frame.stack.push(U256::from_u64(*byte as u64));
+                        gas -= VERY_LOW;
+                        pc += 2;
+                        continue;
+                    }
+                }
+            }
+            // PUSH2 to PUSH32, when the code holds the data. Four arms: the data end in the word's
+            // first, second, third or fourth limb.
+            0x61..=0x67 => {
+                if gas >= VERY_LOW && frame.stack.len() < LIMIT {
+                    let count = (op % 8) as usize + 1;
+                    let end = pc.saturating_add(count + 1);
+                    if let Some(value) = immediate(code, end, count) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x68..=0x6f => {
+                if gas >= VERY_LOW && frame.stack.len() < LIMIT {
+                    let count = (op % 8) as usize + 9;
+                    let end = pc.saturating_add(count + 1);
+                    if let Some(value) = immediate(code, end, count) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x70..=0x77 => {
+                if gas >= VERY_LOW && frame.stack.len() < LIMIT {
+                    let count = (op % 8) as usize + 17;
+                    let end = pc.saturating_add(count + 1);
+                    if let Some(value) = immediate(code, end, count) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x78..=0x7f => {
+                if gas >= VERY_LOW && frame.stack.len() < LIMIT {
+                    let count = (op % 8) as usize + 25;
+                    let end = pc.saturating_add(count + 1);
+                    if let Some(value) = immediate(code, end, count) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            // DUP1 to DUP16
+            0x80..=0x8f => {
+                let depth = (op % 16) as usize;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && depth < len && len < LIMIT {
+                    let value = frame.stack[len - 1 - depth];
+                    frame.stack.push(value);
+                    gas -= VERY_LOW;
+                    pc += 1;
+                    continue;
+                }
+            }
+            // SWAP1 to SWAP16
+            0x90..=0x9f => {
+                let depth = (op % 16) as usize + 1;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && depth < len {
+                    let above = limbs(&frame.stack[len - 1]);
+                    let below = frame.stack[len - 1 - depth];
+                    frame.stack[len - 1] = below;
+                    frame.stack[len - 1 - depth] = above;
+                    gas -= VERY_LOW;
+                    pc += 1;
+                    continue;
+                }
+            }
+            _ => {}
         }
-        if frame.gas_left >= before {
+        // Every other instruction, and every case that an arm leaves out.
+        frame.pc = pc;
+        frame.gas_left = gas;
+        ops::step(frame, host, env, message, op)?;
+        if !frame.running {
+            return Ok(());
+        }
+        if frame.gas_left >= gas {
             return Err(fault());
         }
+        pc = frame.pc;
+        gas = frame.gas_left;
     }
+    frame.pc = pc;
+    frame.gas_left = gas;
     Ok(())
 }

@@ -1,0 +1,59 @@
+-- EXP: square and multiply, with the exponent read from the top.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Modular {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.u256.crate.needs {𝓁} as goal
+from Rattle.u256.specs.Lemmas.Powers use exp_loop_step, power_start, round_multiply, round_square
+from Rattle.u256.specs.Lemmas.Quotients use read, read_all, read_start, rest
+from Rattle.u256.specs.Words use M, W, value, value_lt, word
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, sym, ◌≡◌
+
+pub modular-impl-U256-exp_round-returns-then-top-2-clause-power :
+    goal.modular-impl-U256-exp_round-returns-then-top-2-clause-power-goal
+modular-impl-U256-exp_round-returns-then-top-2-clause-power known = λ h is_power none.
+  round_multiply (word known.args.base) h (word known.args.power) (word known.mul-squared.result)
+    (word known.mul.result) known.args.top known.if-top-2.is is_power
+    known.mul-squared.ensures.product known.mul.ensures.product
+
+pub modular-impl-U256-exp_round-returns-clause-power :
+    goal.modular-impl-U256-exp_round-returns-clause-power-goal
+modular-impl-U256-exp_round-returns-clause-power known = λ h is_power none.
+  round_square (word known.args.base) h (word known.args.power) (word known.mul-squared.result)
+    known.args.top known.if-top-2.is is_power known.mul-squared.ensures.product
+
+pub modular-impl-U256-exp-loop-k-init : goal.modular-impl-U256-exp-loop-k-init-goal
+modular-impl-U256-exp-loop-k-init known =
+  let e = known.args.exponent in
+  let r = known.ranges in
+  let small : word e < M =
+    value_lt e.w0 e.w1 e.w2 e.w3 r.exponent-w0 r.exponent-w1 r.exponent-w2 r.exponent-w3 in
+  let start = read_start M (word e) small in
+  (omega, sym start.1, grind (start.0, power_start (word known.args.base)), λ _. start.0)
+
+pub modular-impl-U256-exp-loop-k-preserved : goal.modular-impl-U256-exp-loop-k-preserved-goal
+modular-impl-U256-exp-loop-k-preserved known =
+  let inv = known.loop-k.invariant in
+  let dd = known.overflowing_add-doubled in
+  let er = known.exp_round-next in
+  let doubled = dd.result.0 in
+  let next = known.k.is in
+  let test = known.loop-k-test.is in
+  let small_d : word doubled < M =
+    value_lt doubled.w0 doubled.w1 doubled.w2 doubled.w3
+      dd.range-field-0-w0 dd.range-field-0-w1 dd.range-field-0-w2 dd.range-field-0-w3 in
+  let all = exp_loop_step (word known.args.exponent) (word known.args.base) known.loop-k.k
+    known.k.result (word known.loop-k.rest) (word doubled) (word known.loop-k.result)
+    (word er.result.0) dd.result.1 known.loop-k.started er.result.1
+    next inv.1 inv.2 inv.3 small_d dd.ensures.sum
+    er.ensures.power er.ensures.still_none er.ensures.no_bit in
+  (omega, all.0, all.1, all.2)
+
+pub modular-impl-U256-exp-returns : goal.modular-impl-U256-exp-returns-goal
+modular-impl-U256-exp-returns known =
+  let inv = known.loop-k.invariant in
+  let le = inv.0 in
+  let done = known.loop-k-test.is in
+  let all : known.loop-k.k ≡ 256 = omega in
+  grind (all, inv.2, read_all (word known.args.exponent))

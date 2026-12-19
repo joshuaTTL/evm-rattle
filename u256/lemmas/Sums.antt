@@ -1,0 +1,39 @@
+-- ADD and SUB on limbs.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌^◌
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, ◌≡◌
+from Rattle.u256.specs.Words use W, M, value
+
+-- Four limb additions with their carries make one addition of words.
+pub add_chain : (a0 a1 a2 a3 b0 b1 b2 b3 r0 r1 r2 r3 : ℕ) (c c0 c1 c2 c3 : Bool)
+  → r0 + cond c0 (2 ^ 64) 0 ≡ a0 + b0 + cond c 1 0
+  → r1 + cond c1 (2 ^ 64) 0 ≡ a1 + b1 + cond c0 1 0
+  → r2 + cond c2 (2 ^ 64) 0 ≡ a2 + b2 + cond c1 1 0
+  → r3 + cond c3 (2 ^ 64) 0 ≡ a3 + b3 + cond c2 1 0
+  → value r0 r1 r2 r3 + cond c3 M 0 ≡ value a0 a1 a2 a3 + value b0 b1 b2 b3 + cond c 1 0
+add_chain a0 a1 a2 a3 b0 b1 b2 b3 r0 r1 r2 r3 c c0 c1 c2 c3 h0 h1 h2 h3 = grind
+
+-- Four limb subtractions with their borrows make one subtraction of words.
+pub sub_chain : (a0 a1 a2 a3 b0 b1 b2 b3 r0 r1 r2 r3 : ℕ) (c c0 c1 c2 c3 : Bool)
+  → r0 + b0 + cond c 1 0 ≡ a0 + cond c0 (2 ^ 64) 0
+  → r1 + b1 + cond c0 1 0 ≡ a1 + cond c1 (2 ^ 64) 0
+  → r2 + b2 + cond c1 1 0 ≡ a2 + cond c2 (2 ^ 64) 0
+  → r3 + b3 + cond c2 1 0 ≡ a3 + cond c3 (2 ^ 64) 0
+  → value r0 r1 r2 r3 + value b0 b1 b2 b3 + cond c 1 0 ≡ value a0 a1 a2 a3 + cond c3 M 0
+sub_chain a0 a1 a2 a3 b0 b1 b2 b3 r0 r1 r2 r3 c c0 c1 c2 c3 h0 h1 h2 h3 = grind
+
+-- A sum that is known up to one carry is the sum modulo 2^256.
+pub wrapped_sum : (r s : ℕ) (c : Bool) → r < M → r + cond c M 0 ≡ s → r ≡ s % M
+wrapped_sum r s c lt eq = grind
+
+-- The carry says whether the sum reached 2^256.
+pub carry_says : (r s : ℕ) (c : Bool) → r < M → s < M + M → r + cond c M 0 ≡ s → (c ≡ true → M ≤ s) × (c ≡ false → s < M)
+carry_says r s c lt lt2 eq = grind
+
+-- A difference that is known up to one borrow is the difference modulo 2^256.
+pub wrapped_difference : (r a b : ℕ) (c : Bool) → r < M → b < M → r + b ≡ a + cond c M 0 → r ≡ (a + M - b) % M
+wrapped_difference r a b c lt ltb eq = grind
+
+-- The borrow says whether the second word was larger.
+pub borrow_says : (r a b : ℕ) (c : Bool) → r < M → a < M → b < M → r + b ≡ a + cond c M 0 → (c ≡ true → a < b) × (c ≡ false → b ≤ a)
+borrow_says r a b c lt lta ltb eq = grind

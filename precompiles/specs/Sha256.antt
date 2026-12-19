@@ -1,0 +1,162 @@
+-- SHA-256, written from FIPS 180-4. Bytes are numbers below 256, words are numbers below 2^32, and a
+-- message is a list of bytes.
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.List use drop, get_or, length, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Words (FIPS 180-4, 2.2.2 and 3.2)
+
+-- Addition modulo 2^32.
+abbrev pub add32 : ℕ → ℕ → ℕ
+add32 x y = (x + y) % 2 ^ 32
+
+-- The complement of a word.
+abbrev pub not32 : ℕ → ℕ
+not32 x = 2 ^ 32 - 1 - x
+
+-- ROTR: a word turned right by n places, for n from 0 to 32.
+abbrev pub rotr32 : ℕ → ℕ → ℕ
+rotr32 x n = (x * 2 ^ (32 - n) + x / 2 ^ n) % 2 ^ 32
+
+-- SHR: a word shifted right by n places.
+abbrev pub shr : ℕ → ℕ → ℕ
+shr x n = x / 2 ^ n
+
+-- ---- The six functions (4.1.2)
+
+abbrev pub ch : ℕ → ℕ → ℕ → ℕ
+ch x y z = bit_xor (bit_and x y) (bit_and (not32 x) z)
+
+abbrev pub maj : ℕ → ℕ → ℕ → ℕ
+maj x y z = bit_xor (bit_xor (bit_and x y) (bit_and x z)) (bit_and y z)
+
+abbrev pub big_sigma0 : ℕ → ℕ
+big_sigma0 x = bit_xor (bit_xor (rotr32 x 2) (rotr32 x 13)) (rotr32 x 22)
+
+abbrev pub big_sigma1 : ℕ → ℕ
+big_sigma1 x = bit_xor (bit_xor (rotr32 x 6) (rotr32 x 11)) (rotr32 x 25)
+
+abbrev pub small_sigma0 : ℕ → ℕ
+small_sigma0 x = bit_xor (bit_xor (rotr32 x 7) (rotr32 x 18)) (shr x 3)
+
+abbrev pub small_sigma1 : ℕ → ℕ
+small_sigma1 x = bit_xor (bit_xor (rotr32 x 17) (rotr32 x 19)) (shr x 10)
+
+-- ---- The constants (4.2.2) and the initial hash value (5.3.3)
+
+abbrev pub K : List ℕ
+K =
+  0x428a2f98 ∷ 0x71374491 ∷ 0xb5c0fbcf ∷ 0xe9b5dba5 ∷ 0x3956c25b ∷ 0x59f111f1 ∷ 0x923f82a4 ∷ 0xab1c5ed5 ∷
+  0xd807aa98 ∷ 0x12835b01 ∷ 0x243185be ∷ 0x550c7dc3 ∷ 0x72be5d74 ∷ 0x80deb1fe ∷ 0x9bdc06a7 ∷ 0xc19bf174 ∷
+  0xe49b69c1 ∷ 0xefbe4786 ∷ 0x0fc19dc6 ∷ 0x240ca1cc ∷ 0x2de92c6f ∷ 0x4a7484aa ∷ 0x5cb0a9dc ∷ 0x76f988da ∷
+  0x983e5152 ∷ 0xa831c66d ∷ 0xb00327c8 ∷ 0xbf597fc7 ∷ 0xc6e00bf3 ∷ 0xd5a79147 ∷ 0x06ca6351 ∷ 0x14292967 ∷
+  0x27b70a85 ∷ 0x2e1b2138 ∷ 0x4d2c6dfc ∷ 0x53380d13 ∷ 0x650a7354 ∷ 0x766a0abb ∷ 0x81c2c92e ∷ 0x92722c85 ∷
+  0xa2bfe8a1 ∷ 0xa81a664b ∷ 0xc24b8b70 ∷ 0xc76c51a3 ∷ 0xd192e819 ∷ 0xd6990624 ∷ 0xf40e3585 ∷ 0x106aa070 ∷
+  0x19a4c116 ∷ 0x1e376c08 ∷ 0x2748774c ∷ 0x34b0bcb5 ∷ 0x391c0cb3 ∷ 0x4ed8aa4a ∷ 0x5b9cca4f ∷ 0x682e6ff3 ∷
+  0x748f82ee ∷ 0x78a5636f ∷ 0x84c87814 ∷ 0x8cc70208 ∷ 0x90befffa ∷ 0xa4506ceb ∷ 0xbef9a3f7 ∷ 0xc67178f2 ∷ []
+
+abbrev pub H0 : List ℕ
+H0 =
+  0x6a09e667 ∷ 0xbb67ae85 ∷ 0x3c6ef372 ∷ 0xa54ff53a ∷ 0x510e527f ∷ 0x9b05688c ∷ 0x1f83d9ab ∷ 0x5be0cd19 ∷ []
+
+-- ---- Lists of words
+
+-- Word i of a list. Past the end it is 0.
+abbrev pub word : List ℕ → ℕ → ℕ
+word words i = get_or words i 0
+
+-- The list f 0, f 1, .. f (n - 1).
+abbrev pub table : ℕ → (ℕ → ℕ) → List ℕ
+table zero f = []
+table (suc n) f = f 0 ∷ table n (λ i. f (suc i))
+
+-- ---- Bytes and words: the highest byte comes first (3.1)
+
+-- The number that bytes stand for.
+abbrev pub of_be_bytes : List ℕ → ℕ
+of_be_bytes [] = 0
+of_be_bytes (byte ∷ rest) = byte * 256 ^ length rest + of_be_bytes rest
+
+-- The count lowest bytes of a number.
+abbrev pub be_bytes : ℕ → ℕ → List ℕ
+be_bytes zero n = []
+be_bytes (suc count) n = n / 2 ^ (8 * count) % 256 ∷ be_bytes count n
+
+-- Word i of a block (5.2.1): four bytes from place 4 * i.
+abbrev pub block_word : List ℕ → ℕ → ℕ
+block_word block i = of_be_bytes (take 4 (drop (4 * i) block))
+
+-- The bytes of a list of words.
+abbrev pub be_words : List ℕ → List ℕ
+be_words [] = []
+be_words (w ∷ rest) = be_bytes 4 w ++ be_words rest
+
+-- ---- The message schedule (6.2.2, step 1)
+
+-- The word that follows t words of a schedule: σ1(W(t-2)) + W(t-7) + σ0(W(t-15)) + W(t-16).
+abbrev pub next_word : List ℕ → ℕ
+next_word w =
+  let t = length w in
+  add32 (add32 (add32 (small_sigma1 (word w (t - 2))) (word w (t - 7))) (small_sigma0 (word w (t - 15))))
+    (word w (t - 16))
+
+-- A schedule with count more words.
+abbrev pub extended : ℕ → List ℕ → List ℕ
+extended zero w = w
+extended (suc count) w = let before = extended count w in before ++ (next_word before ∷ [])
+
+-- The 64 words of a block: its own 16, then 48 more.
+abbrev pub schedule : List ℕ → List ℕ
+schedule block = extended 48 (table 16 (block_word block))
+
+-- ---- The compression function (6.2.2, steps 2 to 4)
+
+-- One round on the working variables a .. h, with the constant K(t) and the word W(t).
+abbrev pub step : ℕ → ℕ → List ℕ → List ℕ
+step k w v =
+  let a = word v 0 in
+  let b = word v 1 in
+  let c = word v 2 in
+  let d = word v 3 in
+  let e = word v 4 in
+  let f = word v 5 in
+  let g = word v 6 in
+  let h = word v 7 in
+  let t1 = add32 (add32 (add32 (add32 h (big_sigma1 e)) (ch e f g)) k) w in
+  let t2 = add32 (big_sigma0 a) (maj a b c) in
+  add32 t1 t2 ∷ a ∷ b ∷ c ∷ add32 d t1 ∷ e ∷ f ∷ g ∷ []
+
+-- The working variables after the first t rounds.
+abbrev pub rounds : ℕ → List ℕ → List ℕ → List ℕ
+rounds zero w v = v
+rounds (suc t) w v = step (word K t) (word w t) (rounds t w v)
+
+-- The hash value after one more block: the working variables start as the hash value, go through 64
+-- rounds, and are added to it.
+abbrev pub compress : List ℕ → List ℕ → List ℕ
+compress hash block =
+  let v = rounds 64 (schedule block) hash in
+  table 8 (λ i. add32 (word v i) (word hash i))
+
+-- ---- The whole message
+
+-- The start of the padding of a message of the given size in bytes (5.1.1): 0x80, then zeros up to
+-- 8 bytes short of a whole number of blocks.
+abbrev pub marks : ℕ → List ℕ
+marks size = 0x80 ∷ replicate ((64 - (size + 9) % 64) % 64) 0
+
+-- The padding: those marks, then the size in bits as 8 bytes.
+abbrev pub padding : ℕ → List ℕ
+padding size = marks size ++ be_bytes 8 (8 * size)
+
+-- The hash value after the first count blocks of a string of bytes (6.2.2): H(i) from H(i-1) and block i.
+abbrev pub hashed : ℕ → List ℕ → List ℕ → List ℕ
+hashed zero hash bytes = hash
+hashed (suc count) hash bytes = compress (hashed count hash bytes) (take 64 (drop (64 * count) bytes))
+
+-- SHA-256 of a message: the padded message is hashed block by block from the initial hash value,
+-- and the digest is the bytes of the last hash value.
+abbrev pub sha256 : List ℕ → List ℕ
+sha256 message =
+  let padded = message ++ padding (length message) in
+  be_words (hashed (length padded / 64) H0 padded)

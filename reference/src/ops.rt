@@ -10,6 +10,8 @@ use host::Host;
 use keccak::keccak256;
 use u256::U256;
 
+ghost { use Rattle.u256.specs as u256specs };
+
 const BASE: u64 = 2;
 const VERY_LOW: u64 = 3;
 const LOW: u64 = 5;
@@ -30,21 +32,27 @@ const REFUND_SET_UNDONE: u64 = STORAGE_SET - WARM_ACCESS;
 const REFUND_RESET_UNDONE: u64 = COLD_STORAGE_WRITE - COLD_STORAGE_ACCESS - WARM_ACCESS;
 
 /// Pushes the result and moves to the next instruction.
-fn done(frame: &mut Frame, value: U256) -> Result<(), Exit> {
+fn done(frame: &mut Frame, value: U256) -> Result<(), Exit>
+    ensures step { elim (specs.finished frame.old value) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.push(value)?;
     frame.advance(1);
     Ok(())
 }
 
 /// Pops one operand, then charges.
-fn one(frame: &mut Frame, cost: u64) -> Result<U256, Exit> {
+fn one(frame: &mut Frame, cost: u64) -> Result<U256, Exit>
+    ensures step { elim (specs.one frame.old cost) [ inl it ↦ (result ≡ Ok it.0) × (frame.new ≡ it.1) | inr exit ↦ result ≡ Err exit ] }
+{
     let a = frame.pop()?;
     frame.charge(cost)?;
     Ok(a)
 }
 
 /// Pops two operands, then charges.
-fn two(frame: &mut Frame, cost: u64) -> Result<(U256, U256), Exit> {
+fn two(frame: &mut Frame, cost: u64) -> Result<(U256, U256), Exit>
+    ensures step { elim (specs.two frame.old cost) [ inl it ↦ (result ≡ Ok (it.0, it.1)) × (frame.new ≡ it.2) | inr exit ↦ result ≡ Err exit ] }
+{
     let a = frame.pop()?;
     let b = frame.pop()?;
     frame.charge(cost)?;
@@ -52,7 +60,9 @@ fn two(frame: &mut Frame, cost: u64) -> Result<(U256, U256), Exit> {
 }
 
 /// Pops three operands, then charges.
-fn three(frame: &mut Frame, cost: u64) -> Result<(U256, U256, U256), Exit> {
+fn three(frame: &mut Frame, cost: u64) -> Result<(U256, U256, U256), Exit>
+    ensures step { elim (specs.three frame.old cost) [ inl it ↦ (result ≡ Ok (it.0, it.1, it.2)) × (frame.new ≡ it.3) | inr exit ↦ result ≡ Err exit ] }
+{
     let a = frame.pop()?;
     let b = frame.pop()?;
     let c = frame.pop()?;
@@ -61,13 +71,17 @@ fn three(frame: &mut Frame, cost: u64) -> Result<(U256, U256, U256), Exit> {
 }
 
 /// Charges, then pushes a value that needs no operand.
-fn constant(frame: &mut Frame, cost: u64, value: U256) -> Result<(), Exit> {
+fn constant(frame: &mut Frame, cost: u64, value: U256) -> Result<(), Exit>
+    ensures step { elim (specs.constant frame.old cost value) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(cost)?;
     done(frame, value)
 }
 
 /// A length as a word.
-fn length(len: usize) -> U256 {
+fn length(len: usize) -> U256
+    ensures { result ≡ u256specs.of_word len }
+{
     U256::from_u64(len as u64)
 }
 
@@ -86,7 +100,9 @@ struct Touch {
     cost: u64,
 }
 
-fn touch(frame: &Frame, start: U256, size: U256) -> Result<Touch, Exit> {
+fn touch(frame: &Frame, start: U256, size: U256) -> Result<Touch, Exit>
+    ensures { elim (specs.touched frame.now start size) [ inl it ↦ result ≡ Ok it | inr exit ↦ result ≡ Err exit ] }
+{
     let (start, size) = range(start, size)?;
     let grown = frame.size_with(frame.memory.len(), start, size);
     Ok(Touch { start, size, grown, cost: frame.extension_cost(grown) })
@@ -94,58 +110,80 @@ fn touch(frame: &Frame, start: U256, size: U256) -> Result<Touch, Exit> {
 
 // ---- 0x00 to 0x0b: stop and arithmetic
 
-fn stop(frame: &mut Frame) -> Result<(), Exit> {
+fn stop(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.stopped frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.running = false;
     frame.advance(1);
     Ok(())
 }
 
-fn add(frame: &mut Frame) -> Result<(), Exit> {
+fn add(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word ((u256specs.word x + u256specs.word y) % u256specs.M)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.add(y))
 }
 
-fn mul(frame: &mut Frame) -> Result<(), Exit> {
+fn mul(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word ((u256specs.word x * u256specs.word y) % u256specs.M)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.mul(y))
 }
 
-fn sub(frame: &mut Frame) -> Result<(), Exit> {
+fn sub(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word ((u256specs.word x + u256specs.M - u256specs.word y) % u256specs.M)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.sub(y))
 }
 
-fn div(frame: &mut Frame) -> Result<(), Exit> {
+fn div(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word (u256specs.div_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.div(y))
 }
 
-fn sdiv(frame: &mut Frame) -> Result<(), Exit> {
+fn sdiv(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word (u256specs.sdiv_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.sdiv(y))
 }
 
-fn rem(frame: &mut Frame) -> Result<(), Exit> {
+fn rem(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word (u256specs.mod_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.rem(y))
 }
 
-fn smod(frame: &mut Frame) -> Result<(), Exit> {
+fn smod(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word (u256specs.smod_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.smod(y))
 }
 
-fn addmod(frame: &mut Frame) -> Result<(), Exit> {
+fn addmod(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.ternary 8 (λ x y n. u256specs.of_word (u256specs.addmod_value (u256specs.word x) (u256specs.word y) (u256specs.word n))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y, z) = three(frame, MID)?;
     done(frame, U256::addmod(x, y, z))
 }
 
-fn mulmod(frame: &mut Frame) -> Result<(), Exit> {
+fn mulmod(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.ternary 8 (λ x y n. u256specs.of_word (u256specs.mulmod_value (u256specs.word x) (u256specs.word y) (u256specs.word n))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y, z) = three(frame, MID)?;
     done(frame, U256::mulmod(x, y, z))
 }
 
-fn exp(frame: &mut Frame) -> Result<(), Exit> {
+fn exp(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary_priced (λ x y. specs.exp_cost (u256specs.word y)) (λ x y. u256specs.of_word (u256specs.exp_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let base = frame.pop()?;
     let exponent = frame.pop()?;
     let exponent_bytes = (exponent.bit_length().saturating_add(7) / 8) as u64;
@@ -153,12 +191,16 @@ fn exp(frame: &mut Frame) -> Result<(), Exit> {
     done(frame, U256::exp(base, exponent))
 }
 
-fn signextend(frame: &mut Frame) -> Result<(), Exit> {
+fn signextend(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ b x. u256specs.of_word (u256specs.signextend_value (u256specs.word b) (u256specs.word x))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (byte_num, value) = two(frame, LOW)?;
     done(frame, U256::signextend(byte_num, value))
 }
 
-fn arithmetic(frame: &mut Frame, op: u8) -> Result<(), Exit> {
+fn arithmetic(frame: &mut Frame, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.arithmetic op frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     match op {
         0x00 => stop(frame),
         0x01 => add(frame),
@@ -178,82 +220,114 @@ fn arithmetic(frame: &mut Frame, op: u8) -> Result<(), Exit> {
 
 // ---- 0x10 to 0x1e: comparisons and bits
 
-fn lt(frame: &mut Frame) -> Result<(), Exit> {
+fn lt(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (cond (ltb (u256specs.word x) (u256specs.word y)) 1 0)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.lt(y)))
 }
 
-fn gt(frame: &mut Frame) -> Result<(), Exit> {
+fn gt(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (cond (ltb (u256specs.word y) (u256specs.word x)) 1 0)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.gt(y)))
 }
 
-fn slt(frame: &mut Frame) -> Result<(), Exit> {
+fn slt(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.slt_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.slt(y)))
 }
 
-fn sgt(frame: &mut Frame) -> Result<(), Exit> {
+fn sgt(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.slt_value (u256specs.word y) (u256specs.word x))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.sgt(y)))
 }
 
-fn eq(frame: &mut Frame) -> Result<(), Exit> {
+fn eq(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (cond (eqb (u256specs.word x) (u256specs.word y)) 1 0)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.eq(y)))
 }
 
-fn iszero(frame: &mut Frame) -> Result<(), Exit> {
+fn iszero(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.unary 3 (λ x. u256specs.of_word (cond (eqb (u256specs.word x) 0) 1 0)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let x = one(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.is_zero()))
 }
 
-fn and(frame: &mut Frame) -> Result<(), Exit> {
+fn and(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (bit_and (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.and(y))
 }
 
-fn or(frame: &mut Frame) -> Result<(), Exit> {
+fn or(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (bit_or (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.or(y))
 }
 
-fn xor(frame: &mut Frame) -> Result<(), Exit> {
+fn xor(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (bit_xor (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.xor(y))
 }
 
-fn not(frame: &mut Frame) -> Result<(), Exit> {
+fn not(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.unary 3 (λ x. u256specs.of_word (u256specs.not_value (u256specs.word x))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let x = one(frame, VERY_LOW)?;
     done(frame, x.not())
 }
 
-fn byte(frame: &mut Frame) -> Result<(), Exit> {
+fn byte(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.byte_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (index, word) = two(frame, VERY_LOW)?;
     done(frame, U256::byte(index, word))
 }
 
-fn shl(frame: &mut Frame) -> Result<(), Exit> {
+fn shl(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.shl_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (shift, value) = two(frame, VERY_LOW)?;
     done(frame, U256::shl(shift, value))
 }
 
-fn shr(frame: &mut Frame) -> Result<(), Exit> {
+fn shr(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.shr_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (shift, value) = two(frame, VERY_LOW)?;
     done(frame, U256::shr(shift, value))
 }
 
-fn sar(frame: &mut Frame) -> Result<(), Exit> {
+fn sar(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.sar_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (shift, value) = two(frame, VERY_LOW)?;
     done(frame, U256::sar(shift, value))
 }
 
-fn clz(frame: &mut Frame) -> Result<(), Exit> {
+fn clz(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.unary 5 (λ x. u256specs.of_word (u256specs.clz_value (u256specs.word x))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let x = one(frame, LOW)?;
     done(frame, x.clz())
 }
 
-fn comparison(frame: &mut Frame, op: u8) -> Result<(), Exit> {
+fn comparison(frame: &mut Frame, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.comparison op frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     match op {
         0x10 => lt(frame),
         0x11 => gt(frame),
@@ -290,7 +364,9 @@ fn keccak(frame: &mut Frame) -> Result<(), Exit> {
 // ---- 0x30 to 0x3f: the environment
 
 /// CALLDATACOPY, CODECOPY and the copying half of EXTCODECOPY: `extra` is charged on top.
-fn copy_to_memory(frame: &mut Frame, source: &[u8], extra: u64, start: U256, from: U256, size: U256) -> Result<(), Exit> {
+fn copy_to_memory(frame: &mut Frame, source: &[u8], extra: u64, start: U256, from: U256, size: U256) -> Result<(), Exit>
+    ensures step { elim (specs.copied source.now extra start from size frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let area = touch(frame, start, size)?;
     let cost = words_of(area.size).saturating_mul(3).saturating_add(extra).saturating_add(area.cost);
     frame.charge(cost)?;
@@ -310,20 +386,26 @@ fn balance(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
     done(frame, balance)
 }
 
-fn calldataload(frame: &mut Frame, message: &Message) -> Result<(), Exit> {
+fn calldataload(frame: &mut Frame, message: &Message) -> Result<(), Exit>
+    ensures step { elim (specs.calldataload message.now.«data» frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = one(frame, VERY_LOW)?;
     let bytes = buffer_read(&message.data, position(start), 32);
     done(frame, U256::from_be_slice(&bytes))
 }
 
-fn calldatacopy(frame: &mut Frame, message: &Message) -> Result<(), Exit> {
+fn calldatacopy(frame: &mut Frame, message: &Message) -> Result<(), Exit>
+    ensures step { elim (specs.calldatacopy message.now.«data» frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let memory_start = frame.pop()?;
     let data_start = frame.pop()?;
     let size = frame.pop()?;
     copy_to_memory(frame, &message.data, VERY_LOW, memory_start, data_start, size)
 }
 
-fn codecopy(frame: &mut Frame, message: &Message) -> Result<(), Exit> {
+fn codecopy(frame: &mut Frame, message: &Message) -> Result<(), Exit>
+    ensures step { elim (specs.codecopy message.now.code frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let memory_start = frame.pop()?;
     let code_start = frame.pop()?;
     let size = frame.pop()?;
@@ -350,12 +432,16 @@ fn extcodecopy(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
     copy_to_memory(frame, &code, access, memory_start, code_start, size)
 }
 
-fn returndatasize(frame: &mut Frame) -> Result<(), Exit> {
+fn returndatasize(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.returndatasize frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let size = frame.return_data.len();
     constant(frame, BASE, length(size))
 }
 
-fn returndatacopy(frame: &mut Frame) -> Result<(), Exit> {
+fn returndatacopy(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.returndatacopy frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let memory_start = frame.pop()?;
     let data_start = frame.pop()?;
     let size_word = frame.pop()?;
@@ -387,7 +473,9 @@ fn extcodehash(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
     done(frame, hash)
 }
 
-fn environment(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit> {
+fn environment(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.environment env.now message.now op frame.old) [ None ↦ ⊤ | Some expected ↦ (host.new ≡ host.old) × elim expected [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] ] }
+{
     match op {
         0x30 => constant(frame, BASE, message.current_target),
         0x31 => balance(frame, host),
@@ -411,7 +499,9 @@ fn environment(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message,
 
 // ---- 0x40 to 0x4a: the block
 
-fn blockhash(frame: &mut Frame, env: &Env) -> Result<(), Exit> {
+fn blockhash(frame: &mut Frame, env: &Env) -> Result<(), Exit>
+    ensures step { elim (specs.blockhash env.now.number env.now.block_hashes frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let number = one(frame, 20)?;
     // How many blocks back: one for the parent, and zero for this block or a later one.
     let back = if number.fits_u64() { env.number.saturating_sub(number.w0) } else { 0 };
@@ -431,7 +521,9 @@ fn selfbalance(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
     constant(frame, LOW, balance)
 }
 
-fn blobhash(frame: &mut Frame, env: &Env) -> Result<(), Exit> {
+fn blobhash(frame: &mut Frame, env: &Env) -> Result<(), Exit>
+    ensures step { elim (specs.blobhash env.now.blob_hashes frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let index = one(frame, 3)?;
     let hash = match env.blob_hashes.get(position(index)) {
         Some(hash) => *hash,
@@ -440,7 +532,9 @@ fn blobhash(frame: &mut Frame, env: &Env) -> Result<(), Exit> {
     done(frame, hash)
 }
 
-fn block(frame: &mut Frame, host: &mut Host, env: &Env, op: u8) -> Result<(), Exit> {
+fn block(frame: &mut Frame, host: &mut Host, env: &Env, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.block env.now op frame.old) [ None ↦ ⊤ | Some expected ↦ (host.new ≡ host.old) × elim expected [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] ] }
+{
     match op {
         0x40 => blockhash(frame, env),
         0x41 => constant(frame, BASE, env.coinbase),
@@ -459,14 +553,18 @@ fn block(frame: &mut Frame, host: &mut Host, env: &Env, op: u8) -> Result<(), Ex
 
 // ---- 0x50 to 0x5f: the stack, memory, storage and jumps
 
-fn pop(frame: &mut Frame) -> Result<(), Exit> {
+fn pop(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.pop frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.pop()?;
     frame.charge(BASE)?;
     frame.advance(1);
     Ok(())
 }
 
-fn mload(frame: &mut Frame) -> Result<(), Exit> {
+fn mload(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.mload frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let area = touch(frame, start, U256::from_u64(32))?;
     frame.charge(area.cost.saturating_add(VERY_LOW))?;
@@ -475,7 +573,9 @@ fn mload(frame: &mut Frame) -> Result<(), Exit> {
     done(frame, value)
 }
 
-fn mstore(frame: &mut Frame) -> Result<(), Exit> {
+fn mstore(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.mstore frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let value = frame.pop()?;
     let area = touch(frame, start, U256::from_u64(32))?;
@@ -486,7 +586,9 @@ fn mstore(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn mstore8(frame: &mut Frame) -> Result<(), Exit> {
+fn mstore8(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.mstore8 frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let value = frame.pop()?;
     let area = touch(frame, start, U256::ONE)?;
@@ -544,7 +646,9 @@ fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), E
     Ok(())
 }
 
-fn jump(frame: &mut Frame) -> Result<(), Exit> {
+fn jump(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jump frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let destination = one(frame, MID)?;
     let target = position(destination);
     if !frame.is_jump_destination(target) {
@@ -554,7 +658,9 @@ fn jump(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn jumpi(frame: &mut Frame) -> Result<(), Exit> {
+fn jumpi(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jumpi frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (destination, condition) = two(frame, HIGH)?;
     if condition.is_zero() {
         frame.advance(1);
@@ -568,23 +674,31 @@ fn jumpi(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn pc(frame: &mut Frame) -> Result<(), Exit> {
+fn pc(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.pc frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let counter = frame.pc;
     constant(frame, BASE, length(counter))
 }
 
-fn msize(frame: &mut Frame) -> Result<(), Exit> {
+fn msize(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.msize frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let size = frame.memory.len();
     constant(frame, BASE, length(size))
 }
 
-fn gas(frame: &mut Frame) -> Result<(), Exit> {
+fn gas(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.gas frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(BASE)?;
     let left = frame.gas_left;
     done(frame, U256::from_u64(left))
 }
 
-fn jumpdest(frame: &mut Frame) -> Result<(), Exit> {
+fn jumpdest(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jumpdest frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(1)?;
     frame.advance(1);
     Ok(())
@@ -606,7 +720,9 @@ fn tstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), E
     Ok(())
 }
 
-fn mcopy(frame: &mut Frame) -> Result<(), Exit> {
+fn mcopy(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.mcopy frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let destination = frame.pop()?;
     let source = frame.pop()?;
     let length = frame.pop()?;
@@ -624,7 +740,9 @@ fn mcopy(frame: &mut Frame) -> Result<(), Exit> {
 }
 
 /// PUSH0 to PUSH32: `count` bytes of the code after the instruction, padded with zeros.
-fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit> {
+fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit>
+    ensures step { elim (specs.push_n code.now count frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(if count == 0 { BASE } else { VERY_LOW })?;
     let bytes = buffer_read(code, frame.pc.saturating_add(1), count);
     frame.push(U256::from_be_slice(&bytes))?;
@@ -632,7 +750,9 @@ fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit> {
     Ok(())
 }
 
-fn storage(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Result<(), Exit> {
+fn storage(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.storage message.now.code op frame.old) [ None ↦ ⊤ | Some expected ↦ (host.new ≡ host.old) × elim expected [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] ] }
+{
     match op {
         0x50 => pop(frame),
         0x51 => mload(frame),
@@ -657,14 +777,18 @@ fn storage(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Res
 // ---- 0x80 to 0xa4: DUP, SWAP and LOG
 
 /// DUP1 to DUP16: pushes a copy of the item that is `depth` below the top.
-fn dup_n(frame: &mut Frame, depth: usize) -> Result<(), Exit> {
+fn dup_n(frame: &mut Frame, depth: usize) -> Result<(), Exit>
+    ensures step { elim (specs.dup_n depth frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(VERY_LOW)?;
     let value = frame.peek(depth)?;
     done(frame, value)
 }
 
 /// SWAP1 to SWAP16: exchanges the top with the item that is `depth` below it.
-fn swap_n(frame: &mut Frame, depth: usize) -> Result<(), Exit> {
+fn swap_n(frame: &mut Frame, depth: usize) -> Result<(), Exit>
+    ensures step { elim (specs.swap_n depth frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(VERY_LOW)?;
     let below = frame.peek(depth)?;
     let top = frame.peek(0)?;
@@ -709,7 +833,9 @@ fn log(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Result<
 
 // ---- 0xf0 to 0xff: frames
 
-fn return_(frame: &mut Frame) -> Result<(), Exit> {
+fn return_(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.return_ frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let size = frame.pop()?;
     let area = touch(frame, start, size)?;
@@ -720,7 +846,10 @@ fn return_(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn revert(frame: &mut Frame) -> Result<(), Exit> {
+fn revert(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.revert frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+    ensures left { elim (specs.reverted frame.old) [ inl kept ↦ (result ≡ Err types.Revert) × (frame.new ≡ kept) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let size = frame.pop()?;
     let area = touch(frame, start, size)?;

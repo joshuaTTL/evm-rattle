@@ -1,0 +1,105 @@
+-- SHA-256: lists that are named element by element, and hashing block by block.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.precompiles.specs.Sha256 use
+    K, add32, compress, extended, next_word, rounds, schedule, small_sigma0, small_sigma1, step, table, word
+from native.List use
+    drop, drop_of_length-le, get_elem?, get_or, get_or-take, length, length-take_of_le, set, take, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- A list from place n on, given its element there and the list after it.
+pub tail_is : (n : ℕ) (a rest : List ℕ) (x : ℕ) → get_elem? a n ≡ some x → drop (suc n) a ≡ rest → drop n a ≡ x ∷ rest
+tail_is zero [] rest x here after = grind
+tail_is zero (y ∷ ys) rest x here after = grind
+tail_is (suc n) [] rest x here after = grind
+tail_is (suc n) (y ∷ ys) rest x here after = tail_is n ys rest x here after
+
+-- A list of eight, from its elements.
+pub list8 : (a : List ℕ) (x0 x1 x2 x3 x4 x5 x6 x7 : ℕ) → length a ≡ 8
+  → get_elem? a 0 ≡ some x0 → get_elem? a 1 ≡ some x1 → get_elem? a 2 ≡ some x2 → get_elem? a 3 ≡ some x3
+  → get_elem? a 4 ≡ some x4 → get_elem? a 5 ≡ some x5 → get_elem? a 6 ≡ some x6 → get_elem? a 7 ≡ some x7
+  → a ≡ x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ []
+list8 a x0 x1 x2 x3 x4 x5 x6 x7 eight h0 h1 h2 h3 h4 h5 h6 h7 =
+  let short : length a ≤ 8 = omega in
+  tail_is 0 a _ x0 h0 (tail_is 1 a _ x1 h1 (tail_is 2 a _ x2 h2 (tail_is 3 a _ x3 h3 (tail_is 4 a _ x4 h4
+    (tail_is 5 a _ x5 h5 (tail_is 6 a _ x6 h6 (tail_is 7 a [] x7 h7 (drop_of_length-le a short))))))))
+
+-- An element that is there is the one that `get_or` gives.
+pub get_or_of_some : (list : List ℕ) (i x d : ℕ) → get_elem? list i ≡ some x → get_or list i d ≡ x
+get_or_of_some [] i x d here = grind
+get_or_of_some (y ∷ list) zero x d here = grind
+get_or_of_some (y ∷ list) (suc i) x d here = get_or_of_some list i x d here
+
+-- A word of the first t words of an array.
+pub word_before : (w : List ℕ) (t back x : ℕ) → 0 < back → back ≤ t → t ≤ length w
+  → get_elem? w (t - back) ≡ some x → word (take t w) (length (take t w) - back) ≡ x
+word_before w t back x positive most fits here =
+  let size : length (take t w) ≡ t = length-take_of_le t w fits in
+  let inside : t - back < t = omega in
+  ap (λ n. word (take t w) (n - back)) size ∙ get_or-take t w (t - back) 0 inside ∙ get_or_of_some w (t - back) x 0 here
+
+-- The next word of a schedule that is the first t words of an array, from the four words that the code reads.
+pub next_word_at : (w : List ℕ) (t w2 w7 w15 w16 : ℕ) → 16 ≤ t → t ≤ length w
+  → get_elem? w (t - 2) ≡ some w2 → get_elem? w (t - 7) ≡ some w7
+  → get_elem? w (t - 15) ≡ some w15 → get_elem? w (t - 16) ≡ some w16
+  → next_word (take t w) ≡ add32 (add32 (add32 (small_sigma1 w2) w7) (small_sigma0 w15)) w16
+next_word_at w t w2 w7 w15 w16 far fits h2 h7 h15 h16 =
+  let p2 = word_before w t 2 w2 omega omega fits h2 in
+  let p7 = word_before w t 7 w7 omega omega fits h7 in
+  let p15 = word_before w t 15 w15 omega omega fits h15 in
+  let p16 = word_before w t 16 w16 omega omega fits h16 in
+  rw (p2, p7, p15, p16)
+
+-- ---- The schedule, as an array that is filled word by word
+
+-- The first words of an array after a write just past them.
+pub take_written : (w : List ℕ) (t x : ℕ) → t < length w → take (suc t) (set w t x) ≡ take t w ++ (x ∷ [])
+take_written [] t x inside = absurd omega
+take_written (y ∷ w) zero x inside = refl
+take_written (y ∷ w) (suc t) x inside = ap (λ r. y ∷ r) (take_written w t x omega)
+
+-- One turn of the loop that fills the schedule.
+pub schedule_step : (w words : List ℕ) (t index x : ℕ) → 16 ≤ t → t < length w → index ≡ suc t
+  → take t w ≡ extended (t - 16) words → x ≡ next_word (take t w)
+  → take index (set w t x) ≡ extended (index - 16) words
+schedule_step w words t index x far inside one_more so_far next =
+  let count : index - 16 ≡ suc (t - 16) = omega in
+  ap (λ n. take n (set w t x)) one_more
+  ∙ take_written w t x inside
+  ∙ ap (λ y. take t w ++ (y ∷ [])) next
+  ∙ ap (λ before. before ++ (next_word before ∷ [])) so_far
+  ∙ ap (λ n. extended n words) (sym count)
+
+-- After the loop the array is the whole schedule.
+pub schedule_done : (w words : List ℕ) (t : ℕ) → t ≡ 64 → length w ≡ 64
+  → take t w ≡ extended (t - 16) words → w ≡ extended 48 words
+schedule_done w words t all size so_far =
+  let whole : length w ≤ t = omega in
+  let count : t - 16 ≡ 48 = omega in
+  sym (take_of_length-le w whole) ∙ so_far ∙ ap (λ n. extended n words) count
+
+-- ---- The rounds
+
+-- One turn of the loop over the rounds.
+pub rounds_step : (w hash v next : List ℕ) (t index k x : ℕ) → index ≡ suc t
+  → get_elem? K t ≡ some k → get_elem? w t ≡ some x → v ≡ rounds t w hash → next ≡ step k x v
+  → next ≡ rounds index w hash
+rounds_step w hash v next t index k x one_more constant word so_far stepped =
+  stepped
+  ∙ ap (λ c. step c x v) (sym (get_or_of_some K t k 0 constant))
+  ∙ ap (λ y. step (get_or K t 0) y v) (sym (get_or_of_some w t x 0 word))
+  ∙ ap (λ s. step (get_or K t 0) (get_or w t 0) s) so_far
+  ∙ ap (λ n. rounds n w hash) (sym one_more)
+
+-- The compression function, from the working variables after the loop and the old hash value.
+pub compress_is : (hash block v w : List ℕ) (t a b c d e f g h h0 h1 h2 h3 h4 h5 h6 h7 : ℕ)
+  → t ≡ 64 → w ≡ schedule block → v ≡ rounds t w hash
+  → v ≡ a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ g ∷ h ∷ [] → hash ≡ h0 ∷ h1 ∷ h2 ∷ h3 ∷ h4 ∷ h5 ∷ h6 ∷ h7 ∷ []
+  → compress hash block
+    ≡ add32 a h0 ∷ add32 b h1 ∷ add32 c h2 ∷ add32 d h3 ∷ add32 e h4 ∷ add32 f h5 ∷ add32 g h6 ∷ add32 h h7 ∷ []
+compress_is hash block v w t a b c d e f g h h0 h1 h2 h3 h4 h5 h6 h7 all whole so_far variables old =
+  let last : rounds 64 (schedule block) hash ≡ a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ g ∷ h ∷ [] =
+    ap (λ s. rounds 64 s hash) (sym whole) ∙ ap (λ n. rounds n w hash) (sym all) ∙ sym so_far ∙ variables in
+  ap (λ s. table 8 (λ i. add32 (word s i) (word hash i))) last
+  ∙ ap (λ s. table 8 (λ i. add32 (word (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ g ∷ h ∷ []) i) (word s i))) old
