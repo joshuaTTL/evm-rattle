@@ -1,0 +1,186 @@
+-- The sponge: absorbing block by block, the padding and the last block.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.keccak.specs.Keccak use
+    EMPTY, RATE, absorb, absorbed, keccak256, keccak_f, lane_of, of_bytes, padding, squeezed, table, to_bytes
+from native.Bits use bit_xor-zero
+from native.List use
+    drop, drop-append_of_le, drop-drop, drop-replicate, drop_of_length-le, elements, get_elem?, get_or, length,
+    length-append, length-drop, length-replicate, lengths, replicate, set, take, take-append-drop,
+    take-append_of_le, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Absorbing one block
+
+-- A lane past the end of a block is zero, so the lane of the state stays.
+pub kept : (x : ℕ) (block : List ℕ) (i : ℕ) → length block ≤ 8 * i → bit_xor x (lane_of block i) ≡ x
+kept x block i past = rw (drop_of_length-le block past) (bit_xor-zero x)
+
+-- A block of 136 bytes changes the first 17 lanes alone.
+pub absorb_rest : (a block : List ℕ) → length block ≤ 136
+  → absorb a block ≡ take 17 (absorb a block) ++ table 8 (λ i. get_or a (17 + i) 0)
+absorb_rest a block short =
+  let p17 : length block ≤ 8 * 17 = omega in
+  let p18 : length block ≤ 8 * 18 = omega in
+  let p19 : length block ≤ 8 * 19 = omega in
+  let p20 : length block ≤ 8 * 20 = omega in
+  let p21 : length block ≤ 8 * 21 = omega in
+  let p22 : length block ≤ 8 * 22 = omega in
+  let p23 : length block ≤ 8 * 23 = omega in
+  let p24 : length block ≤ 8 * 24 = omega in
+  let tail : drop 17 (absorb a block) ≡ table 8 (λ i. get_or a (17 + i) 0) =
+    rw (kept (get_or a 17 0) block 17 p17, kept (get_or a 18 0) block 18 p18, kept (get_or a 19 0) block 19 p19,
+        kept (get_or a 20 0) block 20 p20, kept (get_or a 21 0) block 21 p21, kept (get_or a 22 0) block 22 p22,
+        kept (get_or a 23 0) block 23 p23, kept (get_or a 24 0) block 24 p24) refl in
+  sym (take-append-drop 17 (absorb a block)) ∙ ap (λ r. take 17 (absorb a block) ++ r) tail
+
+-- ---- Absorbing many blocks
+
+-- One more block: the state after count + 1 blocks, from the state after count.
+pub absorbed_suc : (count : ℕ) (a bytes : List ℕ)
+  → absorbed (suc count) a bytes
+    ≡ keccak_f (absorb (absorbed count a bytes) (take RATE (drop (RATE * count) bytes)))
+absorbed_suc zero a bytes = refl
+absorbed_suc (suc count) a bytes =
+  let after : drop (RATE * count) (drop RATE bytes) ≡ drop (RATE * suc count) bytes = grind (drop-drop) in
+  absorbed_suc count (keccak_f (absorb a (take RATE bytes))) (drop RATE bytes)
+  ∙ ap (λ r. keccak_f (absorb (absorbed (suc count) a bytes) (take RATE r))) after
+
+-- Bytes after the blocks play no part.
+pub absorbed_append : (count : ℕ) (a bytes more : List ℕ) → RATE * count ≤ length bytes
+  → absorbed count a (bytes ++ more) ≡ absorbed count a bytes
+absorbed_append zero a bytes more fits = refl
+absorbed_append (suc count) a bytes more fits =
+  let first : RATE ≤ length bytes = omega in
+  let others : RATE * count ≤ length (drop RATE bytes) = omega (length-drop RATE bytes) in
+  rw (take-append_of_le RATE bytes more first, drop-append_of_le RATE bytes more first)
+    (absorbed_append count (keccak_f (absorb a (take RATE bytes))) (drop RATE bytes) more others)
+
+-- The empty state, as an array of zeros.
+pub empty_is : replicate 25 0 ≡ EMPTY
+unfolding replicate
+empty_is = refl
+
+-- One turn of the loop over the whole blocks: the block is the next one of the message, and the
+-- state has absorbed one block more.
+pub block_step : (message rest block after state mid next : List ℕ) (done index : ℕ)
+  → rest ≡ drop (RATE * done) message → state ≡ absorbed done EMPTY message
+  → block ≡ take RATE rest → after ≡ drop RATE rest
+  → mid ≡ absorb state block → next ≡ keccak_f mid → index ≡ suc done
+  → (after ≡ drop (RATE * index) message) × (next ≡ absorbed index EMPTY message)
+block_step message rest block after state mid next done index left so_far first others xored permuted one_more =
+  let moved : drop RATE (drop (RATE * done) message) ≡ drop (RATE * suc done) message = grind (drop-drop) in
+  ( others ∙ ap (drop RATE) left ∙ moved ∙ ap (λ n. drop (RATE * n) message) (sym one_more)
+  , permuted ∙ ap keccak_f xored
+    ∙ ap (λ s. keccak_f (absorb s block)) so_far
+    ∙ ap (λ b. keccak_f (absorb (absorbed done EMPTY message) b)) (first ∙ ap (take RATE) left)
+    ∙ sym (absorbed_suc done EMPTY message)
+    ∙ ap (λ n. absorbed n EMPTY message) (sym one_more) )
+
+-- ---- The padding
+
+-- The padding fills the last block.
+pub padding_length : (size : ℕ) → length (padding size) ≡ RATE - size % RATE
+padding_length size = grind lengths
+
+-- The padding depends on the size of what is left after the whole blocks.
+pub padding_rest : (size : ℕ) → padding (size % RATE) ≡ padding size
+padding_rest size = grind
+
+-- ---- The whole message
+
+-- Keccak-256 as the code computes it: the whole blocks of the message, then one last block, which is
+-- the rest of the message with the padding.
+pub sponge_last : (message rest : List ℕ) (count : ℕ) → count ≡ length message / RATE → rest ≡ drop (RATE * count) message
+  → keccak256 message
+    ≡ squeezed (keccak_f (absorb (absorbed count EMPTY message) (rest ++ padding (length rest))))
+sponge_last message rest count blocks left =
+  let pad = padding (length message) in
+  let padded = message ++ pad in
+  let filled : length pad ≡ RATE - length message % RATE = padding_length (length message) in
+  let whole : length padded ≡ length message + length pad = length-append message pad in
+  let one_more : length padded / RATE ≡ suc count = omega in
+  let fits : RATE * count ≤ length message = omega in
+  let size : length rest ≡ length message % RATE = ap length left ∙ length-drop (RATE * count) message ∙ omega in
+  let same_pad : padding (length rest) ≡ pad = ap padding size ∙ padding_rest (length message) in
+  let tail : drop (RATE * count) padded ≡ rest ++ padding (length rest) =
+    drop-append_of_le (RATE * count) message pad fits ∙ ap (λ r. r ++ pad) (sym left)
+    ∙ ap (λ p. rest ++ p) (sym same_pad) in
+  let short : length (rest ++ padding (length rest)) ≤ RATE =
+    omega (length-append rest (padding (length rest)), padding_length (length rest)) in
+  let last : take RATE (drop (RATE * count) padded) ≡ rest ++ padding (length rest) =
+    ap (take RATE) tail ∙ take_of_length-le (rest ++ padding (length rest)) short in
+  ap (λ n. squeezed (absorbed n EMPTY padded)) one_more
+  ∙ ap squeezed (absorbed_suc count EMPTY padded)
+  ∙ ap (λ s. squeezed (keccak_f (absorb s (take RATE (drop (RATE * count) padded)))))
+      (absorbed_append count EMPTY message pad fits)
+  ∙ ap (λ b. squeezed (keccak_f (absorb (absorbed count EMPTY message) b))) last
+
+-- ---- The last block, as an array of zeros that is written into
+
+-- A write past a front lands in what follows it.
+pub set_after : (front back : List ℕ) (i j v : ℕ) → i ≡ length front + j
+  → set (front ++ back) i v ≡ front ++ set back j v
+set_after [] back i j v at = ap (λ n. set back n v) (omega)
+set_after (x ∷ front) back zero j v at = absurd omega
+set_after (x ∷ front) back (suc i) j v at = ap (λ r. x ∷ r) (set_after front back i j v omega)
+
+-- Zeros with 0x80 written at their end.
+pub closed : (k : ℕ) → set {A = ℕ} (replicate (suc k) 0) k 0x80 ≡ replicate k 0 ++ (0x80 ∷ [])
+unfolding replicate
+closed zero = refl
+closed (suc k) = ap (λ r. 0 ∷ r) (closed k)
+
+-- Zeros with 0x01 written at their start and 0x80 at their end.
+pub marked : (k : ℕ)
+  → set {A = ℕ} (set (replicate (suc (suc k)) 0) 0 0x01) (suc k) 0x80 ≡ 0x01 ∷ replicate k 0 ++ (0x80 ∷ [])
+unfolding replicate
+marked k = ap (λ r. 0x01 ∷ r) (closed k)
+
+-- The padding when one byte is free, and when 2 + k bytes are.
+pub padding_one : (size : ℕ) → size % RATE ≡ 135 → padding size ≡ 0x81 ∷ []
+padding_one size full = grind
+
+pub padding_more : (size k : ℕ) → size % RATE + k + 2 ≡ RATE → padding size ≡ 0x01 ∷ replicate k 0 ++ (0x80 ∷ [])
+padding_more size k room = grind
+
+-- One byte is free: it takes both marks.
+pub last_block_one : (rest : List ℕ) → length rest ≡ 135
+  → set (rest ++ drop (length rest) (replicate 136 0)) 135 0x81 ≡ rest ++ padding (length rest)
+unfolding replicate
+last_block_one rest full =
+  let one : 136 - length rest ≡ 1 = omega in
+  let zeros : drop {A = ℕ} (length rest) (replicate 136 0) ≡ replicate 1 0 =
+    drop-replicate (length rest) 136 0 ∙ ap (λ n. replicate n 0) one in
+  ap (λ z. set (rest ++ z) 135 0x81) zeros
+  ∙ set_after rest (replicate 1 0) 135 0 0x81 omega
+  ∙ ap (λ p. rest ++ p) (sym (padding_one (length rest) omega))
+
+-- Two bytes or more are free: 0x01 goes after the message, and 0x80 at the end of the block.
+pub last_block_more : (rest : List ℕ) → length rest < 135
+  → set (set (rest ++ drop (length rest) (replicate 136 0)) (length rest) 0x01) 135 0x80
+    ≡ rest ++ padding (length rest)
+last_block_more rest room =
+  let k = 134 - length rest in
+  let free : 136 - length rest ≡ suc (suc k) = omega in
+  let zeros : drop {A = ℕ} (length rest) (replicate 136 0) ≡ replicate (suc (suc k)) 0 =
+    drop-replicate (length rest) 136 0 ∙ ap (λ n. replicate n 0) free in
+  ap (λ z. set (set (rest ++ z) (length rest) 0x01) 135 0x80) zeros
+  ∙ ap (λ b. set b 135 0x80) (set_after rest (replicate (suc (suc k)) 0) (length rest) 0 0x01 omega)
+  ∙ set_after rest (set (replicate (suc (suc k)) 0) 0 0x01) 135 (suc k) 0x80 omega
+  ∙ ap (λ p. rest ++ p) (marked k ∙ sym (padding_more (length rest) k omega))
+
+-- ---- Reading lanes and bytes
+
+-- An element that is there is the one that `get_or` gives.
+pub get_or_of_some : (list : List ℕ) (i x d : ℕ) → get_elem? list i ≡ some x → get_or list i d ≡ x
+get_or_of_some [] i x d here = grind
+get_or_of_some (y ∷ list) zero x d here = grind
+get_or_of_some (y ∷ list) (suc i) x d here = get_or_of_some list i x d here
+
+-- Four parts that are equal one by one.
+pub append4 : (a b c d a2 b2 c2 d2 : List ℕ) → a ≡ a2 → b ≡ b2 → c ≡ c2 → d ≡ d2
+  → a ++ b ++ c ++ d ≡ a2 ++ b2 ++ c2 ++ d2
+append4 a b c d a2 b2 c2 d2 pa pb pc pd = rw (pa, pb, pc, pd)

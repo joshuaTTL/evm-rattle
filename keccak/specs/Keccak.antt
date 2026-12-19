@@ -1,0 +1,143 @@
+-- Keccak-256, written from FIPS 202 and the Keccak reference. Bytes are numbers below 256, lanes are
+-- numbers below 2^64, a message is a list of bytes, and a state is the list of its 25 lanes, with
+-- lane (x, y) at place x + 5 * y.
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb
+from native.List use drop, get_or, length, replicate, set, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- ---- Lanes
+
+-- The complement of a lane.
+abbrev pub not64 : ℕ → ℕ
+not64 x = 2 ^ 64 - 1 - x
+
+-- A lane turned left by n places, for n from 0 to 64.
+abbrev pub rotl64 : ℕ → ℕ → ℕ
+rotl64 x n = (x * 2 ^ n + x / 2 ^ (64 - n)) % 2 ^ 64
+
+-- ---- The state
+
+-- The list f 0, f 1, .. f (n - 1).
+abbrev pub table : ℕ → (ℕ → ℕ) → List ℕ
+table zero f = []
+table (suc n) f = f 0 ∷ table n (λ i. f (suc i))
+
+-- Lane (x, y) of a state. Both coordinates are taken modulo 5.
+abbrev pub lane : List ℕ → ℕ → ℕ → ℕ
+lane a x y = get_or a (x % 5 + 5 * (y % 5)) 0
+
+-- The state whose lane (x, y) is f x y.
+abbrev pub lanes : (ℕ → ℕ → ℕ) → List ℕ
+lanes f = table 25 (λ i. f (i % 5) (i / 5))
+
+-- ---- The five steps of a round (FIPS 202, 3.2)
+
+-- The parity of column x.
+abbrev pub column : List ℕ → ℕ → ℕ
+column a x = bit_xor (bit_xor (bit_xor (bit_xor (lane a x 0) (lane a x 1)) (lane a x 2)) (lane a x 3)) (lane a x 4)
+
+-- θ: each lane takes the parity of the column before it and of the column after it, turned by one.
+abbrev pub theta : List ℕ → List ℕ
+theta a = lanes (λ x y. bit_xor (lane a x y) (bit_xor (column a (x + 4)) (rotl64 (column a (x + 1)) 1)))
+
+-- The offsets of ρ, at place x + 5 * y.
+abbrev pub OFFSETS : List ℕ
+OFFSETS =
+  0 ∷ 1 ∷ 62 ∷ 28 ∷ 27 ∷
+  36 ∷ 44 ∷ 6 ∷ 55 ∷ 20 ∷
+  3 ∷ 10 ∷ 43 ∷ 25 ∷ 39 ∷
+  41 ∷ 45 ∷ 15 ∷ 21 ∷ 8 ∷
+  18 ∷ 2 ∷ 61 ∷ 56 ∷ 14 ∷ []
+
+-- ρ: each lane is turned by its offset.
+abbrev pub rho : List ℕ → List ℕ
+rho a = lanes (λ x y. rotl64 (lane a x y) (lane OFFSETS x y))
+
+-- π: the lanes change places.
+abbrev pub pi : List ℕ → List ℕ
+pi a = lanes (λ x y. lane a (x + 3 * y) x)
+
+-- χ: each lane is mixed with the two after it in its row.
+abbrev pub chi : List ℕ → List ℕ
+chi a = lanes (λ x y. bit_xor (lane a x y) (bit_and (not64 (lane a (x + 1) y)) (lane a (x + 2) y)))
+
+-- ι: the round constant goes into lane (0, 0).
+abbrev pub iota : ℕ → List ℕ → List ℕ
+iota constant a = set a 0 (bit_xor (lane a 0 0) constant)
+
+-- One round.
+abbrev pub round : ℕ → List ℕ → List ℕ
+round constant a = iota constant (chi (pi (rho (theta a))))
+
+-- The 24 round constants.
+abbrev pub CONSTANTS : List ℕ
+CONSTANTS =
+  0x0000000000000001 ∷ 0x0000000000008082 ∷ 0x800000000000808a ∷ 0x8000000080008000 ∷
+  0x000000000000808b ∷ 0x0000000080000001 ∷ 0x8000000080008081 ∷ 0x8000000000008009 ∷
+  0x000000000000008a ∷ 0x0000000000000088 ∷ 0x0000000080008009 ∷ 0x000000008000000a ∷
+  0x000000008000808b ∷ 0x800000000000008b ∷ 0x8000000000008089 ∷ 0x8000000000008003 ∷
+  0x8000000000008002 ∷ 0x8000000000000080 ∷ 0x000000000000800a ∷ 0x800000008000000a ∷
+  0x8000000080008081 ∷ 0x8000000000008080 ∷ 0x0000000080000001 ∷ 0x8000000080008008 ∷ []
+
+-- A round for each of the constants, in turn.
+abbrev pub rounds : List ℕ → List ℕ → List ℕ
+rounds [] a = a
+rounds (constant ∷ rest) a = rounds rest (round constant a)
+
+-- Keccak-f[1600].
+abbrev pub keccak_f : List ℕ → List ℕ
+keccak_f a = rounds CONSTANTS a
+
+-- ---- The sponge (FIPS 202, 4 and 5.1), with a rate of 136 bytes
+
+abbrev pub RATE : ℕ
+RATE = 136
+
+-- The number that bytes stand for, the lowest first.
+abbrev pub of_bytes : List ℕ → ℕ
+of_bytes [] = 0
+of_bytes (byte ∷ rest) = byte + 256 * of_bytes rest
+
+-- The count lowest bytes of a number, the lowest first.
+abbrev pub to_bytes : ℕ → ℕ → List ℕ
+to_bytes zero n = []
+to_bytes (suc count) n = n % 256 ∷ to_bytes count (n / 256)
+
+-- Lane i of a string of bytes: eight bytes from place 8 * i, the lowest first. Past the end it is 0.
+abbrev pub lane_of : List ℕ → ℕ → ℕ
+lane_of bytes i = of_bytes (take 8 (drop (8 * i) bytes))
+
+-- A block is xored into the state, lane by lane. The lanes past the block stay.
+abbrev pub absorb : List ℕ → List ℕ → List ℕ
+absorb a block = table 25 (λ i. bit_xor (get_or a i 0) (lane_of block i))
+
+-- The padding of a message of the given length: 0x01, zeros, 0x80, up to a whole number of blocks.
+-- When one byte is missing, the two marks share it.
+abbrev pub padding : ℕ → List ℕ
+padding size =
+  let missing = RATE - size % RATE in
+  cond (eqb missing 1) (0x81 ∷ []) (0x01 ∷ replicate (missing - 2) 0 ++ (0x80 ∷ []))
+
+-- The state after the first count blocks of a string of bytes.
+abbrev pub absorbed : ℕ → List ℕ → List ℕ → List ℕ
+absorbed zero a bytes = a
+absorbed (suc count) a bytes = absorbed count (keccak_f (absorb a (take RATE bytes))) (drop RATE bytes)
+
+-- The first 32 bytes of a state.
+abbrev pub squeezed : List ℕ → List ℕ
+squeezed a = to_bytes 8 (get_or a 0 0) ++ to_bytes 8 (get_or a 1 0) ++ to_bytes 8 (get_or a 2 0) ++ to_bytes 8 (get_or a 3 0)
+
+-- The state before anything is absorbed: 25 lanes of zeros.
+abbrev pub EMPTY : List ℕ
+EMPTY = table 25 (λ i. 0)
+
+-- Keccak-256 of a message: the padded message is absorbed block by block, and the digest is squeezed
+-- from the last state.
+abbrev pub keccak256 : List ℕ → List ℕ
+keccak256 message =
+  let padded = message ++ padding (length message) in
+  squeezed (absorbed (length padded / RATE) EMPTY padded)
+
