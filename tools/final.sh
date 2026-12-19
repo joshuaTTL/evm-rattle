@@ -60,7 +60,7 @@ phase_build() {
         local start end code
         start=$(date +%s)
         set +e
-        bazel build //cli:evm-rattle $define > "$out/build-$variant.log" 2>&1
+        bazel build //cli:evm-rattle $define ${BAZEL_JOBS:+--jobs $BAZEL_JOBS} > "$out/build-$variant.log" 2>&1
         code=$?
         set -e
         end=$(date +%s)
