@@ -247,7 +247,12 @@ commit 11907ba):
 - Time against the binary before the proof (`~/work/bin/fast-now`), least user time of seven
   runs of the job repeated 400 times, 19:52 to 19:57: loop_arith 3.55 -> 3.61 s, loop_jumpi 2.61
   -> 2.42, loop_memory 2.61 -> 2.36, snailtracer_pixel 4.59 -> 4.62, erc20_mint_loop 1.25 ->
-  1.27; geometric mean 0.973 of the time before.
+  1.27; geometric mean 0.973 of the time before. Again at 20:14 to 20:17 (load average 6.1 to
+  4.4): 3.46 -> 3.60, 2.53 -> 2.45, 2.49 -> 2.28, 4.57 -> 4.60, 1.25 -> 1.26; geometric mean
+  0.987. Instructions executed (`perf stat`, the job repeated 40 times): loop_arith 0.1% fewer,
+  loop_jumpi 2.2% fewer, loop_memory 4.1% fewer, snailtracer_pixel 0.3% fewer, erc20_mint_loop
+  0.5% fewer. So loop_arith runs as many instructions and takes 2% to 4% more time; the other
+  four take the same time or less.
 - Planted bugs, each refused by the build (exit 1) and put back: ADD charging 2; SUB and LT with
   the operands swapped (the arm's `prove!`); DUP1 and SWAP1 one deeper; PUSH2 moving by 2; JUMP
   without the test of the destination; JUMPI jumping on zero; MSTORE at offset + 1; MLOAD with
@@ -332,7 +337,8 @@ this tree.
   run-time check in the arm. No defensive branch of its own is left in `local.rt`.
 - 19:00 to 20:15 **The two clauses of `local::run` proved for the fast loop** (commits 174a6ca,
   e3c4eaa, 11907ba of the copy `~/work/evm-rattle-l3fast`): the section "The two clauses of the
-  fast loop" above. Geometric mean of the time on five workloads 0.973 of the time before.
+  fast loop" above. Geometric mean of the time on five workloads 0.973 and 0.987 of the time
+  before, in two passes.
 
 ## One text for the shared files
 
