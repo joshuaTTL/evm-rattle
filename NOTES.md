@@ -8,6 +8,12 @@ Times are UTC, read with `date` on the server.
 - **16:06:37 bootstrap ended, exit 0** ("Stages 4 and 5 are equal. The compiler is build/rattle").
   The budget runs from 2026-12-19 16:06:37 to 2026-12-20 16:06:37 UTC. Climbing stops at
   2026-12-20 13:06 UTC, and the final measurements start then.
+- 16:10 smoke test: `echo hello | bazel run //tests/programs/cat` prints `hello`.
+- 16:11 **step 4**: `//cli:evm_rattle.unproved` (O3, whole program, no proofs) builds on the first try.
+  Unproved: pass 11,990, fail 0, unsupported 2,674, harness-error 0. Commit `86555b6`+1.
+- 16:19 **step 5, L0**: `bazel build //cli:evm-rattle` exits 0 for the reference variant. Proved
+  binary: pass 11,990, fail 0, unsupported 2,674, harness-error 0. Commit `7cf9efb`.
+- 16:22 harness-can-fail: `VERY_LOW` 3 -> 4 in an unproved build gives 8,609 failures.
 
 ## Decisions made without asking
 
@@ -126,6 +132,20 @@ Times are UTC, read with `date` on the server.
   interleaved with the baselines. A ratio to revm within 4% of 1 is inside the method's noise
   (the agent timed the revm stub both ways).
 - Final timings need a quiet machine: nothing else runs during step 10's measurements.
+
+### Build layout
+- A crate's name has to be an identifier, so the proved program is the target `//cli:evm_rattle`
+  and `//cli:evm-rattle` is a genrule that copies it to `bazel-bin/cli/bin/evm-rattle`. Building
+  the copy builds the verdict.
+- `//cli:evm_rattle.unproved` has `proved = False`. It is a second target for the builds that
+  the spec asks to be unproved (step 4, the harness-can-fail demonstration, timing a variant
+  that has no verdict). The shipped target has no such attribute and never gets one.
+- Every crate is plain Rattle: none uses `#![dialect(Rust)]` any more (it made each crate
+  unconfined, and a confined `main` could not call them). Owned types derive `Drop`.
+- The two helpers `shl_small` and `shr_small` in `u256` are private and require `bits < 64`;
+  their only callers pass `shift % 64`, which the prover checks.
+- `cli`: a result with a length above 2^32 - 1 cannot be written in the format. `evm-rattle`
+  then writes nothing and exits with status 1, so no wrong length is ever printed.
 
 ### How the code is shaped for the proofs
 Written while the compiler was still building, so before any goal had been seen.
