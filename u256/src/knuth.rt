@@ -5,42 +5,95 @@
 //! Its arithmetic wraps, an index outside an array reads zero or writes nothing, and no loop is
 //! open-ended, which leaves nothing to prove.
 
-#![dialect(Rust)]
-
 #[inline]
 fn at4(a: &[u64; 4], i: usize) -> u64 {
-    if i < 4 { a[i] } else { 0 }
+    match i {
+        0 => a[0],
+        1 => a[1],
+        2 => a[2],
+        3 => a[3],
+        _ => 0,
+    }
 }
 
 #[inline]
 fn at8(a: &[u64; 8], i: usize) -> u64 {
-    if i < 8 { a[i] } else { 0 }
+    match i {
+        0 => a[0],
+        1 => a[1],
+        2 => a[2],
+        3 => a[3],
+        4 => a[4],
+        5 => a[5],
+        6 => a[6],
+        7 => a[7],
+        _ => 0,
+    }
 }
 
 #[inline]
 fn at9(a: &[u64; 9], i: usize) -> u64 {
-    if i < 9 { a[i] } else { 0 }
+    match i {
+        0 => a[0],
+        1 => a[1],
+        2 => a[2],
+        3 => a[3],
+        4 => a[4],
+        5 => a[5],
+        6 => a[6],
+        7 => a[7],
+        8 => a[8],
+        _ => 0,
+    }
 }
 
 #[inline]
 fn put4(a: &mut [u64; 4], i: usize, x: u64) {
-    if i < 4 {
-        a[i] = x;
+    match i {
+        0 => a[0] = x,
+        1 => a[1] = x,
+        2 => a[2] = x,
+        3 => a[3] = x,
+        _ => {}
     }
 }
 
 #[inline]
 fn put8(a: &mut [u64; 8], i: usize, x: u64) {
-    if i < 8 {
-        a[i] = x;
+    match i {
+        0 => a[0] = x,
+        1 => a[1] = x,
+        2 => a[2] = x,
+        3 => a[3] = x,
+        4 => a[4] = x,
+        5 => a[5] = x,
+        6 => a[6] = x,
+        7 => a[7] = x,
+        _ => {}
     }
 }
 
 #[inline]
 fn put9(a: &mut [u64; 9], i: usize, x: u64) {
-    if i < 9 {
-        a[i] = x;
+    match i {
+        0 => a[0] = x,
+        1 => a[1] = x,
+        2 => a[2] = x,
+        3 => a[3] = x,
+        4 => a[4] = x,
+        5 => a[5] = x,
+        6 => a[6] = x,
+        7 => a[7] = x,
+        8 => a[8] = x,
+        _ => {}
     }
+}
+
+/// The low 64 bits.
+#[inline]
+fn low_half(x: u128) -> u64 {
+    let bytes = x.to_le_bytes();
+    u64::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]])
 }
 
 /// How many of the limbs are in use: the index of the highest non-zero limb, plus one.
@@ -76,15 +129,17 @@ pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
     }
     if n == 1 {
         let d = v[0] as u128;
-        if d == 0 {
-            return (q, r);
-        }
         let mut rem: u64 = 0;
         for k in 0..8usize {
             let i = 7usize.wrapping_sub(k);
             let cur = join(rem, at8(u, i));
-            put8(&mut q, i, (cur / d) as u64);
-            rem = (cur % d) as u64;
+            match (cur.checked_div(d), cur.checked_rem(d)) {
+                (Some(digit), Some(left)) => {
+                    put8(&mut q, i, low_half(digit));
+                    rem = low_half(left);
+                }
+                _ => {}
+            }
         }
         r[0] = rem;
         return (q, r);
@@ -102,30 +157,33 @@ pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
             put9(&mut un, i, at8(u, i));
         }
     } else {
-        let back = 64 - s;
-        vn[0] = v[0] << s;
+        let back = 64u32.wrapping_sub(s);
+        vn[0] = v[0].wrapping_shl(s);
         for i in 1..4usize {
-            put4(&mut vn, i, (at4(v, i) << s) | (at4(v, i.wrapping_sub(1)) >> back));
+            put4(&mut vn, i, at4(v, i).wrapping_shl(s) | at4(v, i.wrapping_sub(1)).wrapping_shr(back));
         }
-        un[0] = u[0] << s;
+        un[0] = u[0].wrapping_shl(s);
         for i in 1..8usize {
-            put9(&mut un, i, (at8(u, i) << s) | (at8(u, i.wrapping_sub(1)) >> back));
+            put9(&mut un, i, at8(u, i).wrapping_shl(s) | at8(u, i.wrapping_sub(1)).wrapping_shr(back));
         }
-        un[8] = u[7] >> back;
+        un[8] = u[7].wrapping_shr(back);
     }
 
     let top = at4(&vn, n.wrapping_sub(1)) as u128;
     let second = at4(&vn, n.wrapping_sub(2)) as u128;
-    if top == 0 {
-        return (q, r);
-    }
     let digits = 9usize.wrapping_sub(n);
     for k in 0..digits {
         let j = digits.wrapping_sub(1).wrapping_sub(k);
         let num = join(at9(&un, j.wrapping_add(n)), at9(&un, j.wrapping_add(n).wrapping_sub(1)));
         let third = at9(&un, j.wrapping_add(n).wrapping_sub(2)) as u128;
-        let mut qhat = num / top;
-        let mut rhat = num % top;
+        let mut qhat = match num.checked_div(top) {
+            Some(estimate) => estimate,
+            None => 0,
+        };
+        let mut rhat = match num.checked_rem(top) {
+            Some(left) => left,
+            None => 0,
+        };
         // The estimate is at most two too large, and each correction takes one off.
         for _ in 0..2u32 {
             if rhat < BASE && (qhat >= BASE || qhat.wrapping_mul(second) > ((rhat << 64) | third)) {
@@ -133,7 +191,7 @@ pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
                 rhat = rhat.wrapping_add(top);
             }
         }
-        let mut digit = if qhat >= BASE { 0xffff_ffff_ffff_ffff } else { qhat as u64 };
+        let mut digit = if qhat >= BASE { 0xffff_ffff_ffff_ffff } else { low_half(qhat) };
 
         // Subtract digit * vn from the window un[j ..= j + n].
         let mut carry = 0u64;
@@ -168,9 +226,9 @@ pub fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
             put4(&mut r, i, at9(&un, i));
         }
     } else {
-        let back = 64 - s;
+        let back = 64u32.wrapping_sub(s);
         for i in 0..n {
-            put4(&mut r, i, (at9(&un, i) >> s) | (at9(&un, i.wrapping_add(1)) << back));
+            put4(&mut r, i, at9(&un, i).wrapping_shr(s) | at9(&un, i.wrapping_add(1)).wrapping_shl(back));
         }
     }
     (q, r)

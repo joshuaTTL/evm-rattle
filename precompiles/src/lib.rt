@@ -41,45 +41,44 @@ pub fn is_precompile(address: U256) -> bool {
 
 /// `ceil32(len) // 32`
 fn words(len: usize) -> u64 {
-    ((len as u64) + 31) / 32
+    (len as u64).saturating_add(31) / 32
 }
 
 /// Runs the precompiled contract at `address` (which `is_precompile`) with `gas`.
 /// Gives the gas left and the outcome.
 pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome) {
     if address == 2 {
-        let cost = 60 + 12 * words(input.len());
-        if gas < cost {
-            return (0, Outcome::Halt);
-        }
+        let cost = words(input.len()).saturating_mul(12).saturating_add(60);
+        let left = match gas.checked_sub(cost) {
+            Some(left) => left,
+            None => return (0, Outcome::Halt),
+        };
         let digest = sha256(input);
         let mut output = Vec::new();
         output.extend_from_slice(&digest);
-        return (gas - cost, Outcome::Success(output));
+        return (left, Outcome::Success(output));
     }
     if address == 3 {
-        let cost = 600 + 120 * words(input.len());
-        if gas < cost {
-            return (0, Outcome::Halt);
-        }
+        let cost = words(input.len()).saturating_mul(120).saturating_add(600);
+        let left = match gas.checked_sub(cost) {
+            Some(left) => left,
+            None => return (0, Outcome::Halt),
+        };
         let digest = ripemd160(input);
         let mut output = Vec::new();
-        let mut i = 0;
-        while i < 12 {
-            output.push(0);
-            i += 1;
-        }
+        output.resize(12, 0u8);
         output.extend_from_slice(&digest);
-        return (gas - cost, Outcome::Success(output));
+        return (left, Outcome::Success(output));
     }
     if address == 4 {
-        let cost = 15 + 3 * words(input.len());
-        if gas < cost {
-            return (0, Outcome::Halt);
-        }
+        let cost = words(input.len()).saturating_mul(3).saturating_add(15);
+        let left = match gas.checked_sub(cost) {
+            Some(left) => left,
+            None => return (0, Outcome::Halt),
+        };
         let mut output = Vec::new();
         output.extend_from_slice(input);
-        return (gas - cost, Outcome::Success(output));
+        return (left, Outcome::Success(output));
     }
     if address == 5 {
         return modexp::run(input, gas);

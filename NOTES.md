@@ -55,6 +55,60 @@ Times are UTC, read with `date` on the server.
 ### Tooling
 - A helper agent writes `harness/` and `bench/` (Python and Rust, not shipped in `evm-rattle`),
   working from `docs/FORMAT.md`. Its notes are in `harness/NOTES-harness.md`.
+- `tools/rustcheck.py` turns the Rattle sources into a Cargo workspace (it strips the clauses and
+  attributes that Rust lacks), so that the code could be run before the Rattle compiler was built.
+  It is a development aid. No number in RESULTS.md comes from it, and where NOTES.md quotes one
+  it says "dev copy".
+- `tools/u256test/` checks every `u256` function against Python's integers on random and edge
+  words. It runs on the dev copy.
+- `tools/compare_variants.py` runs every state-test job through two binaries and compares the exit
+  status and every byte of the result.
+
+### Scope decisions
+- **Sender recovery.** Three fixtures name a `sender` that their signature does not recover to
+  (`v = 27, r = 5, s = 1` recovers to nothing):
+  `tests/frontier/validation/test_transaction.py::test_unrecoverable_signature[fork_Osaka-state_test-{eip1559,eip2930,legacy}]`.
+  The specification rejects them in `recover_sender`. The spec for this run puts "a transaction
+  whose sender ... would have to be recovered from a signature" out of scope, so the job format
+  got `has_signature = 2`: the signature is there and no sender is supplied. `evm-rattle` then
+  applies every check that does not need the sender. If one fails the transaction is REJECTED,
+  and otherwise the result is UNSUPPORTED with the reason `sender-recovery`. The harness does the
+  recovery itself (in Python) to decide which form of job to write. These three entries are
+  counted as unsupported, by name, in RESULTS.md.
+- **Authority recovery.** An EIP-7702 tuple's signer is supplied by the harness when the
+  signature recovers. Two entries have a tuple that passes the range checks and does not recover;
+  they are UNSUPPORTED with the reason `authority-recovery`.
+- **revme skips entries.** `revme statetest` prints only "All tests passed!". Counted per entry it
+  ran 14,636 and never ran 28 (26 that expect an exception and have no `secretKey`, and 2 blob or
+  set-code transactions without `to`). The list is in `bench/results/revme-statetest-summary.txt`.
+- **Internal faults.** A check that cannot fail (an index that this program made itself, the
+  gas check below) has to do something if it fails. It gives the result UNSUPPORTED with the
+  reason `internal-fault`, and the harness counts that as a failure, never as unsupported.
+
+### How the code is shaped for the proofs
+Written while the compiler was still building, so before any goal had been seen.
+- **Nothing can fail at run time.** In `u256`, `keccak`, `host`, `reference`, `tx` and the
+  `bigint` part of `precompiles`, every index is looked up with `get`, every sum of gas saturates
+  (exact wherever the frame can pay, and unpayable otherwise), every subtraction is checked or
+  saturating, loops run over items or a fixed range, and casts only widen. That leaves L1 with
+  few goals beside termination.
+- **Termination of the interpreter loop** is by the gas that is left. `run` checks after each
+  instruction that leaves the frame running that the gas went down, and reports an internal fault
+  if not. This is a run-time check in place of a proof that every instruction charges; RESULTS.md
+  says so. The recursion through calls is bounded by the depth, which `generic_call` and
+  `generic_create` check against 1024.
+- **The host's refund counter** is two unsigned counters (added and removed), since the
+  specification's signed one may dip below zero inside a frame.
+- **`u256` division** takes a guess from Knuth's algorithm D, which has no contract, checks it by
+  multiplying back, and falls back to long division by doubling. So the proof needs only the
+  check and the fallback. Shifts are a move of limbs and a product with `2^k`, EXP and the
+  fallback division read their bits as the carries of doubling, and `SAR` and `SIGNEXTEND` are
+  built from the two shifts. Each form was chosen because its limb equations are arithmetic that
+  `omega` or `grind` can close; `~/work/lemmas-dev` holds the lemmas, checked with `antt`.
+- **`taylor_exponential`** stops after 4,096 terms with an internal fault. The series has at most
+  about 420 terms before a term is zero or overflows (measured over 200,000 random arguments and
+  the real denominator), but that bound is not proved.
+- **MODEXP's division** is Knuth's algorithm D without a check, as before. Only tests cover it.
 
 ## Settled contracts
 
