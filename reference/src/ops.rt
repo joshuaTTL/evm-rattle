@@ -625,9 +625,10 @@ fn sload(frame: &mut Frame, host: &mut Host) -> Result<(), Exit>
     ensures step { specs.Acts (specs.sload frame.old host.old) result frame.new host.new }
 {
     let key = frame.pop()?;
-    let cost = if host.warm_slot(frame.target, key) { WARM_ACCESS } else { COLD_STORAGE_ACCESS };
+    // One search for the slot: the host of `warm_slot` and then `storage`, and what they give.
+    let (value, warm) = host.sload(frame.target, key);
+    let cost = if warm { WARM_ACCESS } else { COLD_STORAGE_ACCESS };
     frame.charge(cost)?;
-    let value = host.storage(frame.target, key);
     done(frame, value)
 }
 
@@ -679,9 +680,9 @@ fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), E
     if !sstore_has_gas(frame.gas_left) {
         return Err(Exit::Halt(HALT_OUT_OF_GAS));
     }
-    let original = host.original_storage(frame.target, key);
-    let current = host.storage(frame.target, key);
-    let warm = host.warm_slot(frame.target, key);
+    // One search for the slot: the host of `original_storage`, `storage` and then `warm_slot`,
+    // what they give, and the place of the slot, where the value is written below.
+    let (original, current, warm, place) = host.sstore_reads(frame.target, key);
     // The whole rule is in `sstore_gas` and `sstore_refund`. The host keeps what is added and
     // what is removed in two sums, so adding or removing 0 changes nothing.
     let (added, removed) = sstore_refund(original, current, new_value);
@@ -691,7 +692,7 @@ fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), E
     if message.is_static {
         return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
     }
-    host.set_storage(frame.target, key, new_value);
+    host.set_storage_at(frame.target, place, new_value);
     frame.advance(1);
     Ok(())
 }
