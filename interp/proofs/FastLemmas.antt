@@ -1,0 +1,243 @@
+-- Facts for the fast loop of `src/local.rt`: what an arm that does an instruction in place has
+-- to show, and for each kind of arm that the specification's instruction gives the frame that
+-- the arm leaves. They cite no goal.
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.common.types use Env, Message
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.engine.types use Done, Halt, Host, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
+from Rattle.engine.specs.Machine use
+    LIMIT, advanced, and_then, binary, buffer_read, charged, constant, finished, is_destination, one, peeked,
+    poked, popped, position, pushed, ternary, three, two, unary, with_gas, with_pc, with_stack
+from Rattle.engine.specs.Machine use zero as no_word
+from Rattle.engine.specs.Flow use dup_n, push_n, swap_n
+from Rattle.engine.specs.Flow use gas as GAS, jump as JUMP, jumpdest as JUMPDEST, jumpi as JUMPI, pop as POP
+from Rattle.engine.specs.Run use
+    Does, Ends, Failed, Fails, Goes, Outcome, Reverted, Reverts, Step, Stopped, asks_host, continued,
+    local, opcode, run, run_frame, settled
+from Rattle.engine.crate.proofs.Lists use no_padding
+from Rattle.engine.crate.proofs.RunLemmas use Gives, at_next, by_group
+from Rattle.u256.types use U256
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, word
+from native.List use
+    elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set,
+    take-take, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- The frame of the loop
+
+-- The frame that the fast loop stands for: `b` with the counter and the gas of the loop's local
+-- variables written back.
+abbrev pub held : frame-Frame → ℕ → ℕ → frame-Frame
+held b pc gas = with_gas (with_pc b pc) gas
+
+-- The frame that an arm leaves: `b` with the stack, the counter and the gas that the arm made.
+abbrev pub made : frame-Frame → List U256 → ℕ → ℕ → frame-Frame
+made b stack pc gas = record {
+  pc = pc; stack = stack; memory = b.memory; gas_left = gas; running = b.running;
+  output = b.output; return_data = b.return_data; jump_destinations = b.jump_destinations;
+  target = b.target }
+
+-- The invariant of the loop for the frame `f`, where `start` is the frame at the start: whatever
+-- the specification says of `start`, with whatever fuel, it says of `f`; and `f` runs.
+abbrev pub At : Env → Message → frame-Frame → frame-Frame → Type 0
+At env message start f =
+  ((fuel : ℕ) (outcome : Outcome) → run fuel env message start ≡ Some outcome → run fuel env message f ≡ Some outcome)
+  × (f.running ≡ true)
+
+-- An arm did the instruction at the counter of `f` and left `to`: the invariant holds of `to`.
+-- `var` is the opcode that the loop read and `op` the number of the arm; `it` is the
+-- specification's instruction at `f`, which `local` gives for `op` by computing.
+pub next : (env : Env) (message : Message) (start f : frame-Frame) (var op : ℕ)
+  (it : frame-Frame ⊎ frame-Exit) (to : frame-Frame)
+  → At env message start f
+  → (f.pc < length message.code) × (var ≡ get_or message.code f.pc 0) × (f.pc < 9223372036854775808)
+  → var ≡ op → asks_host op ≡ false
+  → local env message op f ≡ settled it → it ≡ inl to → to.running ≡ f.running
+  → At env message start to
+next env message start f var op it to at read same not_host is goes runs =
+  let here : op ≡ opcode message.code f = sym same ∙ read.1 in
+  let does : Does (local env message op f) (Ok tt) to =
+    by_group (local env message op f) it (Ok tt) (Ok tt) to is refl
+      (subst (λ x. Gives x (Ok tt) to) (sym goes) (refl, refl)) in
+  let running : to.running ≡ true = runs ∙ at.1 in
+  (λ fuel outcome was.
+     at_next fuel env message f outcome op (Ok tt) tt to (at.0 fuel outcome was) read.0 here not_host does refl running,
+   running)
+
+-- ---- Lists
+
+-- A stack with the item at `k` replaced, up to that item.
+pub put_at : (s : List U256) (k : ℕ) (v : U256) → k < length s → take (k + 1) (set s k v) ≡ take k s ++ [ v ]
+put_at s k v inside =
+  ext_get_or no_word (take (k + 1) (set s k v)) (take k s ++ [ v ])
+    (grind (lengths, inside))
+    (λ i small.
+      let cases : (i < k) ⊎ (i ≡ k) = grind (lengths, inside, small) in
+      elim cases [
+        inl lt ↦ grind (elements, lengths, inside, lt)
+      | inr eq ↦ grind (elements, lengths, inside, eq)
+      ])
+
+-- ---- The parts of an instruction, where they do not stop it
+
+pub popped_is : (f : frame-Frame) (n : ℕ) → n ≡ length f.stack → 1 ≤ n
+  → popped f ≡ inl (get_or f.stack (n - 1) no_word, with_stack f (take (n - 1) f.stack))
+popped_is f n at has = grind (at, has)
+
+pub charged_is : (f : frame-Frame) (cost : ℕ) → cost ≤ f.gas_left → charged f cost ≡ inl (with_gas f (f.gas_left - cost))
+charged_is f cost pays = grind (pays)
+
+pub finished_is : (f : frame-Frame) (v : U256) → length f.stack < 1024 → f.pc < 9223372036854775808
+  → finished f v ≡ inl (with_pc (with_stack f (f.stack ++ [ v ])) (f.pc + 1))
+finished_is f v room small = grind (room, small)
+
+-- ---- The instructions, where the test of their arm holds
+--
+-- In each, `b` is the frame of the loop, `pc` and `gas` its local variables, `len` the length of
+-- the stack, and `stack`, `pc'` and `gas'` what the arm made of them.
+
+-- An instruction of two operands.
+pub binary_goes : (cost : ℕ) (fn : U256 → U256 → U256) (b : frame-Frame) (pc gas len : ℕ) (x y v : U256)
+  (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → cost ≤ gas → 2 ≤ len → len ≤ 1025
+  → x ≡ get_or b.stack (len - 1) no_word → y ≡ get_or b.stack (len - 2) no_word → v ≡ fn x y
+  → stack ≡ take (len - 1) (set b.stack (len - 2) v) → gas' ≡ gas - cost → pc' ≡ pc + 1
+  → binary cost fn (held b pc gas) ≡ inl (made b stack pc' gas')
+binary_goes cost fn b pc gas len x y v stack pc' gas' small at pays has room top second value put paid moved =
+  let put' : take (len - 2 + 1) (set b.stack (len - 2) v) ≡ take (len - 2) b.stack ++ [ v ] =
+    put_at b.stack (len - 2) v (grind (at, has)) in
+  let twice = take-take (len - 2) (len - 1) b.stack in
+  grind (elements, lengths, put', twice, small, at, pays, has, room, top, second, value, put, paid, moved)
+
+-- An instruction of one operand.
+pub unary_goes : (cost : ℕ) (fn : U256 → U256) (b : frame-Frame) (pc gas len : ℕ) (x v : U256)
+  (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → cost ≤ gas → 1 ≤ len → len ≤ 1024
+  → x ≡ get_or b.stack (len - 1) no_word → v ≡ fn x
+  → stack ≡ set b.stack (len - 1) v → gas' ≡ gas - cost → pc' ≡ pc + 1
+  → unary cost fn (held b pc gas) ≡ inl (made b stack pc' gas')
+unary_goes cost fn b pc gas len x v stack pc' gas' small at pays has room top value put paid moved =
+  let put' : take (len - 1 + 1) (set b.stack (len - 1) v) ≡ take (len - 1) b.stack ++ [ v ] =
+    put_at b.stack (len - 1) v (grind (at, has)) in
+  let whole : take (len - 1 + 1) (set b.stack (len - 1) v) ≡ set b.stack (len - 1) v =
+    take_of_length-le (set b.stack (len - 1) v) (grind (lengths, at, has)) in
+  grind (elements, lengths, put', whole, small, at, pays, has, room, top, value, put, paid, moved)
+
+-- An instruction of three operands.
+pub ternary_goes : (cost : ℕ) (fn : U256 → U256 → U256 → U256) (b : frame-Frame) (pc gas len : ℕ) (x y n v : U256)
+  (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → cost ≤ gas → 3 ≤ len → len ≤ 1026
+  → x ≡ get_or b.stack (len - 1) no_word → y ≡ get_or b.stack (len - 2) no_word
+  → n ≡ get_or b.stack (len - 3) no_word → v ≡ fn x y n
+  → stack ≡ take (len - 2) (set b.stack (len - 3) v) → gas' ≡ gas - cost → pc' ≡ pc + 1
+  → ternary cost fn (held b pc gas) ≡ inl (made b stack pc' gas')
+ternary_goes cost fn b pc gas len x y n v stack pc' gas' small at pays has room top second third value put paid moved =
+  let put' : take (len - 3 + 1) (set b.stack (len - 3) v) ≡ take (len - 3) b.stack ++ [ v ] =
+    put_at b.stack (len - 3) v (grind (at, has)) in
+  let twice = take-take (len - 2) (len - 1) b.stack in
+  let thrice = take-take (len - 3) (len - 2) b.stack in
+  grind (elements, lengths, put', twice, thrice, small, at, pays, has, room, top, second, third, value, put, paid, moved)
+
+-- An instruction that pushes a value that needs no operand. `v` is the word that the arm pushed
+-- and `value` the word of the specification.
+pub fresh_goes : (b : frame-Frame) (pc gas len : ℕ) (v value : U256) (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 2 ≤ gas → len < 1024 → v ≡ value
+  → stack ≡ b.stack ++ [ v ] → gas' ≡ gas - 2 → pc' ≡ pc + 1
+  → constant (held b pc gas) 2 value ≡ inl (made b stack pc' gas')
+fresh_goes b pc gas len v value stack pc' gas' small at pays room same put paid moved =
+  grind (small, at, pays, room, same, put, paid, moved)
+
+-- GAS: the word is the gas that is left after the charge.
+pub gas_goes : (b : frame-Frame) (pc gas len : ℕ) (v : U256) (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 2 ≤ gas → len < 1024 → gas' ≡ gas - 2 → v ≡ of_word gas'
+  → stack ≡ b.stack ++ [ v ] → pc' ≡ pc + 1
+  → GAS (held b pc gas) ≡ inl (made b stack pc' gas')
+gas_goes b pc gas len v stack pc' gas' small at pays room paid value put moved =
+  grind (small, at, pays, room, paid, value, put, moved)
+
+-- PUSH0: no bytes of the code spell the number 0.
+pub nothing_read : (code : List ℕ) (from : ℕ) → of_word (of_big_endian (buffer_read code from 0) % M) ≡ no_word
+nothing_read code from =
+  let none : replicate (0 - (length code - from)) 0 ≡ [] = no_padding (0 - (length code - from)) 0 omega in
+  grind (none, append-nil, lengths)
+
+pub push0_goes : (code : List ℕ) (b : frame-Frame) (pc gas len : ℕ) (v : U256) (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 2 ≤ gas → len < 1024 → v ≡ no_word
+  → stack ≡ b.stack ++ [ v ] → gas' ≡ gas - 2 → pc' ≡ pc + 1
+  → push_n code 0 (held b pc gas) ≡ inl (made b stack pc' gas')
+push0_goes code b pc gas len v stack pc' gas' small at pays room same put paid moved =
+  let value = nothing_read code (pc + 1) in
+  grind (value, small, at, pays, room, same, put, paid, moved)
+
+-- POP
+pub pop_goes : (b : frame-Frame) (pc gas len : ℕ) (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 2 ≤ gas → 1 ≤ len
+  → stack ≡ take (length b.stack - 1) b.stack → gas' ≡ gas - 2 → pc' ≡ pc + 1
+  → POP (held b pc gas) ≡ inl (made b stack pc' gas')
+pop_goes b pc gas len stack pc' gas' small at pays has put paid moved =
+  grind (small, at, pays, has, put, paid, moved)
+
+-- JUMPDEST
+pub jumpdest_goes : (b : frame-Frame) (pc gas : ℕ) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → 1 ≤ gas → gas' ≡ gas - 1 → pc' ≡ pc + 1
+  → JUMPDEST (held b pc gas) ≡ inl (made b b.stack pc' gas')
+jumpdest_goes b pc gas pc' gas' small pays paid moved = grind (small, pays, paid, moved)
+
+-- JUMP to a valid destination.
+pub jump_goes : (b : frame-Frame) (pc gas len : ℕ) (to : U256) (target : ℕ) (valid : Bool)
+  (stack : List U256) (gas' : ℕ)
+  → len ≡ length b.stack → 8 ≤ gas → 1 ≤ len
+  → to ≡ get_or b.stack (len - 1) no_word → target ≡ position to
+  → valid ≡ is_destination b target → valid ≡ true
+  → stack ≡ take (length b.stack - 1) b.stack → gas' ≡ gas - 8
+  → JUMP (held b pc gas) ≡ inl (made b stack target gas')
+jump_goes b pc gas len to target valid stack gas' at pays has top place flag lands put paid =
+  grind (at, pays, has, top, place, flag, lands, put, paid)
+
+-- JUMPI with a condition that is zero.
+pub jumpi_stays : (b : frame-Frame) (pc gas len : ℕ) (test : U256) (flat : Bool)
+  (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 10 ≤ gas → 2 ≤ len
+  → test ≡ get_or b.stack (len - 2) no_word → flat ≡ eqb (word test) 0 → flat ≡ true
+  → stack ≡ take (len - 2) b.stack → gas' ≡ gas - 10 → pc' ≡ pc + 1
+  → JUMPI (held b pc gas) ≡ inl (made b stack pc' gas')
+jumpi_stays b pc gas len test flat stack pc' gas' small at pays has second flag is put paid moved =
+  let twice = take-take (len - 2) (len - 1) b.stack in
+  grind (elements, lengths, twice, small, at, pays, has, second, flag, is, put, paid, moved)
+
+-- JUMPI with another condition, to a valid destination.
+pub jumpi_goes : (b : frame-Frame) (pc gas len : ℕ) (to test : U256) (flat : Bool) (target : ℕ) (valid : Bool)
+  (stack : List U256) (gas' : ℕ)
+  → len ≡ length b.stack → 10 ≤ gas → 2 ≤ len
+  → to ≡ get_or b.stack (len - 1) no_word → test ≡ get_or b.stack (len - 2) no_word
+  → flat ≡ eqb (word test) 0 → flat ≡ false
+  → target ≡ position to → valid ≡ is_destination b target → valid ≡ true
+  → stack ≡ take (len - 2) b.stack → gas' ≡ gas - 10
+  → JUMPI (held b pc gas) ≡ inl (made b stack target gas')
+jumpi_goes b pc gas len to test flat target valid stack gas' at pays has top second flag is place lands good put paid =
+  let twice = take-take (len - 2) (len - 1) b.stack in
+  grind (elements, lengths, twice, at, pays, has, top, second, flag, is, place, lands, yes, put, paid)
+
+-- DUP
+pub dup_goes : (depth : ℕ) (b : frame-Frame) (pc gas len : ℕ) (v : U256) (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ gas → depth < len → len < 1024
+  → v ≡ get_or b.stack (len - 1 - depth) no_word
+  → stack ≡ b.stack ++ [ v ] → gas' ≡ gas - 3 → pc' ≡ pc + 1
+  → dup_n depth (held b pc gas) ≡ inl (made b stack pc' gas')
+dup_goes depth b pc gas len v stack pc' gas' small at pays has room value put paid moved =
+  grind (small, at, pays, has, room, value, put, paid, moved)
+
+-- SWAP
+pub swap_goes : (depth : ℕ) (b : frame-Frame) (pc gas len : ℕ) (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ gas → depth < len
+  → stack ≡ set (set b.stack (len - 1) (get_or b.stack (len - 1 - depth) no_word)) (len - 1 - depth)
+      (get_or b.stack (len - 1) no_word)
+  → gas' ≡ gas - 3 → pc' ≡ pc + 1
+  → swap_n depth (held b pc gas) ≡ inl (made b stack pc' gas')
+swap_goes depth b pc gas len stack pc' gas' small at pays has put paid moved =
+  grind (lengths, small, at, pays, has, put, paid, moved)

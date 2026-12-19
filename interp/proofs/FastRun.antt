@@ -1,0 +1,1041 @@
+-- The answers for the goals of the fast loop `local::run` of `src/local.rt` and of its helpers.
+-- This file is written by a script from the names that the `.dev` tool prints; the lemmas that it
+-- cites are in `FastLemmas.antt` and, for the exits of the plain path, in `RunLemmas.antt`.
+from RattleGenerated.Prelude use ThisTarget
+mod FastRun {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.u256.specs.BitValues use byte_value, clz_value, not_value, sar_value, shl_value, shr_value, slt_value
+from Rattle.u256.specs.Values use
+    addmod_value, div_value, mod_value, mulmod_value, sdiv_value, signextend_value, smod_value
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, W, word
+from Rattle.engine.types use Done, Halt, Host, Revert, Unsupported
+from Rattle.engine.specs.Machine use binary, constant, ternary, unary
+from Rattle.engine.specs.Flow use dup_n, push_n, swap_n
+from Rattle.engine.specs.Flow use gas as GAS, jump as JUMP, jumpdest as JUMPDEST, jumpi as JUMPI, pop as POP
+from Rattle.engine.specs.Run use Does, Ends, Outcome, asks_host, local, opcode, run
+from Rattle.engine.crate.proofs.RunLemmas use at_done, at_end, at_error, at_host, at_next
+from Rattle.engine.crate.proofs.RunGas use spends, whole_run
+from Rattle.engine.crate.proofs.FastLemmas use
+    At, binary_goes, dup_goes, fresh_goes, gas_goes, held, jump_goes, jumpdest_goes, jumpi_goes, jumpi_stays,
+    made, next, pop_goes, push0_goes, swap_goes, ternary_goes, unary_goes
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.engine.crate.needs {𝓁} as goal
+
+-- ---- The helpers
+
+-- The item that the stack has at a place.
+pub local-item-returns : goal.local-item-returns-goal
+local-item-returns known =
+  grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value)
+
+-- The two writes of a swap.
+pub local-swap_items-returns : goal.local-swap_items-returns-goal
+local-swap_items-returns known =
+  grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value,
+    known.limbs-above.ensures.value, known.element-value-2.is, known.deref-below.ensures.value,
+    known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value,
+    known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value-2)
+
+-- ---- The loop
+
+-- The opcode that the loop reads is inside the code, and it is the one that the specification
+-- reads. The code is shorter than 2^63 bytes.
+pub local-run-prove : goal.local-run-prove-goal
+local-run-prove known =
+  let got = rw known.in-Some.is at known.get.ensures.value in
+  grind (with_elements, got.0, got.1, known.deref-code.ensures.value, known.deref-code.range-length,
+    known.wide_words.address_space)
+
+-- Where the loop stops at an instruction that asks the host, the clause with no fuel.
+pub local-run-returns-then-asks_host-clause-whole : goal.local-run-returns-then-asks_host-clause-whole-goal
+local-run-returns-then-asks_host-clause-whole known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  whole_run known.args.env.now known.args.message.now known.args.frame.old
+    (Ok (Host known.in-Some.field-0.now)) known.args.frame.new
+    (λ fuel outcome is.
+      at_host fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+        (Ok (Host known.in-Some.field-0.now)) known.args.frame.new
+        (known.steps.invariant.0 fuel outcome is) known.prove.0 known.prove.1
+        (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) refl known.end-frame)
+
+-- Where the instruction returned `Err`.
+pub local-run-returns-in_err-local-clause-meaning : goal.local-run-returns-in_err-local-clause-meaning-goal
+local-run-returns-in_err-local-clause-meaning known fuel outcome is =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let ends = at_error fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+    known.local.result known.in_err-local.field-0 known.borrow-local.new
+    (known.steps.invariant.0 fuel outcome is) known.prove.0 known.prove.1
+    (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) known.local.ensures.step known.in_err-local.is in
+  subst (λ x. Ends outcome (Err known.in_err-local.field-0) x) (sym known.end-frame) ends
+
+pub local-run-returns-in_err-local-clause-whole : goal.local-run-returns-in_err-local-clause-whole-goal
+local-run-returns-in_err-local-clause-whole known =
+  whole_run known.args.env.now known.args.message.now known.args.frame.old
+    (Err known.in_err-local.field-0) known.args.frame.new
+    (local-run-returns-in_err-local-clause-meaning known)
+
+-- Where the instruction left the frame not running.
+pub local-run-returns-then-not-running-2-clause-meaning : goal.local-run-returns-then-not-running-2-clause-meaning-goal
+local-run-returns-then-not-running-2-clause-meaning known fuel outcome is =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let ends = at_done fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+    known.local.result known.in_ok-local.field-0 known.borrow-local.new
+    (known.steps.invariant.0 fuel outcome is) known.prove.0 known.prove.1
+    (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) known.local.ensures.step known.in_ok-local.is
+    known.if-not-running-2.is in
+  subst (λ x. Ends outcome (Ok Done) x) (sym known.end-frame) ends
+
+pub local-run-returns-then-not-running-2-clause-whole : goal.local-run-returns-then-not-running-2-clause-whole-goal
+local-run-returns-then-not-running-2-clause-whole known =
+  whole_run known.args.env.now known.args.message.now known.args.frame.old
+    (Ok Done) known.args.frame.new
+    (local-run-returns-then-not-running-2-clause-meaning known)
+
+-- Where the instruction left the frame running with no less gas: it cannot be, since every
+-- instruction of `local` that leaves the frame running lowers the gas.
+pub local-run-returns-then-gas_left-gas-clause-meaning : goal.local-run-returns-then-gas_left-gas-clause-meaning-goal
+local-run-returns-then-gas_left-gas-clause-meaning known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let less : known.borrow-local.new.gas_left < known.steps.gas =
+    spends known.args.env.now known.args.message.now known.in-Some.field-0.now f
+      known.local.result known.in_ok-local.field-0 known.borrow-local.new
+      known.local.ensures.step known.in_ok-local.is known.if-not-running-2.is in
+  absurd (omega (less, known.if-gas_left-gas.is))
+
+pub local-run-returns-then-gas_left-gas-clause-whole : goal.local-run-returns-then-gas_left-gas-clause-whole-goal
+local-run-returns-then-gas_left-gas-clause-whole known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let less : known.borrow-local.new.gas_left < known.steps.gas =
+    spends known.args.env.now known.args.message.now known.in-Some.field-0.now f
+      known.local.result known.in_ok-local.field-0 known.borrow-local.new
+      known.local.ensures.step known.in_ok-local.is known.if-not-running-2.is in
+  absurd (omega (less, known.if-gas_left-gas.is))
+
+-- Where the loop goes round after `ops::local`: the locals are read from the frame that the
+-- instruction left, which runs.
+pub local-run-steps-preserved-73 : goal.local-run-steps-preserved-73-goal
+local-run-steps-preserved-73 known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  (λ fuel outcome is.
+     at_next fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+       known.local.result known.in_ok-local.field-0 known.borrow-local.new
+       (known.steps.invariant.0 fuel outcome is) known.prove.0 known.prove.1
+       (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) known.local.ensures.step known.in_ok-local.is
+       known.if-not-running-2.is,
+   known.if-not-running-2.is)
+
+-- Where the loop ends past the end of the code, the clause with no fuel.
+pub local-run-returns-clause-whole : goal.local-run-returns-clause-whole-goal
+local-run-returns-clause-whole known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let none = rw known.in-None.is at known.get.ensures.value in
+  let past : length known.args.message.now.code ≤ known.steps.pc =
+    grind (with_elements, none, known.deref-code.ensures.value) in
+  whole_run known.args.env.now known.args.message.now known.args.frame.old
+    (Ok Done) known.args.frame.new
+    (λ fuel outcome is.
+      subst (λ x. Ends outcome (Ok Done) x) (sym known.end-frame)
+        (at_end fuel known.args.env.now known.args.message.now f outcome
+          (known.steps.invariant.0 fuel outcome is) past))
+
+-- ---- The arms: each did the instruction at the counter, as `FastLemmas.next` asks
+
+-- 0x01, binary
+pub local-run-steps-preserved : goal.local-run-steps-preserved-goal
+local-run-steps-preserved known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 1 (binary 3 (λ x y. of_word ((word x + word y) % M)) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_1.is refl refl
+    (binary_goes 3 (λ x y. of_word ((word x + word y) % M)) b known.steps.pc known.steps.gas known.len-len.result _ _ _ _ _ _
+      known.prove.2 known.len-len.ensures.value known.if-gas-ge3.is known.if-len-ge2.is known.if-len.is
+      known.item-x.ensures.value known.item-y.ensures.value known.prove-then-len
+      known.put_2.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x02, binary
+pub local-run-steps-preserved-2 : goal.local-run-steps-preserved-2-goal
+local-run-steps-preserved-2 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 2 (binary 5 (λ x y. of_word ((word x * word y) % M)) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_2.is refl refl
+    (binary_goes 5 (λ x y. of_word ((word x * word y) % M)) b known.steps.pc known.steps.gas known.len-len-in_2.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_2.ensures.value known.if-gas-ge5.is known.if-len-ge2-then-gas-ge5.is known.if-len-then-len-ge2.is
+      known.item-x-then-len.ensures.value known.item-y-then-len.ensures.value known.prove-then-len-2
+      known.put_2-then-len.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x03, binary
+pub local-run-steps-preserved-3 : goal.local-run-steps-preserved-3-goal
+local-run-steps-preserved-3 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 3 (binary 3 (λ x y. of_word ((word x + M - word y) % M)) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_3.is refl refl
+    (binary_goes 3 (λ x y. of_word ((word x + M - word y) % M)) b known.steps.pc known.steps.gas known.len-len-in_3.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_3.ensures.value known.if-gas-ge3-in_3.is known.if-len-ge2-then-gas-ge3.is known.if-len-then-len-ge2-2.is
+      known.item-x-then-len-2.ensures.value known.item-y-then-len-2.ensures.value known.prove-then-len-3
+      known.put_2-then-len-2.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x04, binary
+pub local-run-steps-preserved-4 : goal.local-run-steps-preserved-4-goal
+local-run-steps-preserved-4 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 4 (binary 5 (λ x y. of_word (div_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_4.is refl refl
+    (binary_goes 5 (λ x y. of_word (div_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_4.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_4.ensures.value known.if-gas-ge5-in_4.is known.if-len-ge2-then-gas-ge5-2.is known.if-len-then-len-ge2-3.is
+      known.item-x-then-len-3.ensures.value known.item-y-then-len-3.ensures.value known.prove-then-len-4
+      known.put_2-then-len-3.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x05, binary
+pub local-run-steps-preserved-5 : goal.local-run-steps-preserved-5-goal
+local-run-steps-preserved-5 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 5 (binary 5 (λ x y. of_word (sdiv_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_5.is refl refl
+    (binary_goes 5 (λ x y. of_word (sdiv_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_5.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_5.ensures.value known.if-gas-ge5-in_5.is known.if-len-ge2-then-gas-ge5-3.is known.if-len-then-len-ge2-4.is
+      known.item-x-then-len-4.ensures.value known.item-y-then-len-4.ensures.value known.prove-then-len-5
+      known.put_2-then-len-4.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x06, binary
+pub local-run-steps-preserved-6 : goal.local-run-steps-preserved-6-goal
+local-run-steps-preserved-6 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 6 (binary 5 (λ x y. of_word (mod_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_6.is refl refl
+    (binary_goes 5 (λ x y. of_word (mod_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_6.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_6.ensures.value known.if-gas-ge5-in_6.is known.if-len-ge2-then-gas-ge5-4.is known.if-len-then-len-ge2-5.is
+      known.item-x-then-len-5.ensures.value known.item-y-then-len-5.ensures.value known.prove-then-len-6
+      known.put_2-then-len-5.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x07, binary
+pub local-run-steps-preserved-7 : goal.local-run-steps-preserved-7-goal
+local-run-steps-preserved-7 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 7 (binary 5 (λ x y. of_word (smod_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_7.is refl refl
+    (binary_goes 5 (λ x y. of_word (smod_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_7.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_7.ensures.value known.if-gas-ge5-in_7.is known.if-len-ge2-then-gas-ge5-5.is known.if-len-then-len-ge2-6.is
+      known.item-x-then-len-6.ensures.value known.item-y-then-len-6.ensures.value known.prove-then-len-7
+      known.put_2-then-len-6.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x08, ternary
+pub local-run-steps-preserved-8 : goal.local-run-steps-preserved-8-goal
+local-run-steps-preserved-8 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 8 (ternary 8 (λ x y n. of_word (addmod_value (word x) (word y) (word n))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_8.is refl refl
+    (ternary_goes 8 (λ x y n. of_word (addmod_value (word x) (word y) (word n))) b known.steps.pc known.steps.gas known.len-len-in_8.result _ _ _ _ _ _ _
+      known.prove.2 known.len-len-in_8.ensures.value known.if-gas-ge8.is known.if-len-ge3.is known.if-len-then-len-ge3.is
+      known.item-x-then-len-7.ensures.value known.item-y-then-len-7.ensures.value known.item-n.ensures.value known.prove-then-len-8
+      known.put_3.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x09, ternary
+pub local-run-steps-preserved-9 : goal.local-run-steps-preserved-9-goal
+local-run-steps-preserved-9 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 9 (ternary 8 (λ x y n. of_word (mulmod_value (word x) (word y) (word n))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_9.is refl refl
+    (ternary_goes 8 (λ x y n. of_word (mulmod_value (word x) (word y) (word n))) b known.steps.pc known.steps.gas known.len-len-in_9.result _ _ _ _ _ _ _
+      known.prove.2 known.len-len-in_9.ensures.value known.if-gas-ge8-in_9.is known.if-len-ge3-then-gas-ge8.is known.if-len-then-len-ge3-2.is
+      known.item-x-then-len-8.ensures.value known.item-y-then-len-8.ensures.value known.item-n-then-len.ensures.value known.prove-then-len-9
+      known.put_3-then-len.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x0b, binary
+pub local-run-steps-preserved-10 : goal.local-run-steps-preserved-10-goal
+local-run-steps-preserved-10 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 11 (binary 5 (λ x y. of_word (signextend_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_11.is refl refl
+    (binary_goes 5 (λ x y. of_word (signextend_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_11.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_11.ensures.value known.if-gas-ge5-in_11.is known.if-len-ge2-then-gas-ge5-6.is known.if-len-then-len-ge2-7.is
+      known.item-x-then-len-9.ensures.value known.item-y-then-len-9.ensures.value known.prove-then-len-10
+      known.put_2-then-len-7.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x10, binary
+pub local-run-steps-preserved-11 : goal.local-run-steps-preserved-11-goal
+local-run-steps-preserved-11 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 16 (binary 3 (λ x y. of_word (cond (ltb (word x) (word y)) 1 0)) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_16.is refl refl
+    (binary_goes 3 (λ x y. of_word (cond (ltb (word x) (word y)) 1 0)) b known.steps.pc known.steps.gas known.len-len-in_16.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_16.ensures.value known.if-gas-ge3-in_16.is known.if-len-ge2-then-gas-ge3-2.is known.if-len-then-len-ge2-8.is
+      known.item-x-then-len-10.ensures.value known.item-y-then-len-10.ensures.value known.prove-then-len-11
+      known.put_2-then-len-8.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x11, binary
+pub local-run-steps-preserved-12 : goal.local-run-steps-preserved-12-goal
+local-run-steps-preserved-12 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 17 (binary 3 (λ x y. of_word (cond (ltb (word y) (word x)) 1 0)) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_17.is refl refl
+    (binary_goes 3 (λ x y. of_word (cond (ltb (word y) (word x)) 1 0)) b known.steps.pc known.steps.gas known.len-len-in_17.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_17.ensures.value known.if-gas-ge3-in_17.is known.if-len-ge2-then-gas-ge3-3.is known.if-len-then-len-ge2-9.is
+      known.item-x-then-len-11.ensures.value known.item-y-then-len-11.ensures.value known.prove-then-len-12
+      known.put_2-then-len-9.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x12, binary
+pub local-run-steps-preserved-13 : goal.local-run-steps-preserved-13-goal
+local-run-steps-preserved-13 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 18 (binary 3 (λ x y. of_word (slt_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_18.is refl refl
+    (binary_goes 3 (λ x y. of_word (slt_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_18.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_18.ensures.value known.if-gas-ge3-in_18.is known.if-len-ge2-then-gas-ge3-4.is known.if-len-then-len-ge2-10.is
+      known.item-x-then-len-12.ensures.value known.item-y-then-len-12.ensures.value known.prove-then-len-13
+      known.put_2-then-len-10.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x13, binary
+pub local-run-steps-preserved-14 : goal.local-run-steps-preserved-14-goal
+local-run-steps-preserved-14 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 19 (binary 3 (λ x y. of_word (slt_value (word y) (word x))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_19.is refl refl
+    (binary_goes 3 (λ x y. of_word (slt_value (word y) (word x))) b known.steps.pc known.steps.gas known.len-len-in_19.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_19.ensures.value known.if-gas-ge3-in_19.is known.if-len-ge2-then-gas-ge3-5.is known.if-len-then-len-ge2-11.is
+      known.item-x-then-len-13.ensures.value known.item-y-then-len-13.ensures.value known.prove-then-len-14
+      known.put_2-then-len-11.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x14, binary
+pub local-run-steps-preserved-15 : goal.local-run-steps-preserved-15-goal
+local-run-steps-preserved-15 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 20 (binary 3 (λ x y. of_word (cond (eqb (word x) (word y)) 1 0)) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_20.is refl refl
+    (binary_goes 3 (λ x y. of_word (cond (eqb (word x) (word y)) 1 0)) b known.steps.pc known.steps.gas known.len-len-in_20.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_20.ensures.value known.if-gas-ge3-in_20.is known.if-len-ge2-then-gas-ge3-6.is known.if-len-then-len-ge2-12.is
+      known.item-x-then-len-14.ensures.value known.item-y-then-len-14.ensures.value known.prove-then-len-15
+      known.put_2-then-len-12.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x15, unary
+pub local-run-steps-preserved-16 : goal.local-run-steps-preserved-16-goal
+local-run-steps-preserved-16 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 21 (unary 3 (λ x. of_word (cond (eqb (word x) 0) 1 0)) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_21.is refl refl
+    (unary_goes 3 (λ x. of_word (cond (eqb (word x) 0) 1 0)) b known.steps.pc known.steps.gas known.len-len-in_21.result _ _ _ _ _
+      known.prove.2 known.len-len-in_21.ensures.value known.if-gas-ge3-in_21.is known.if-len-ge1.is known.if-len-le1024.is
+      known.item-x-then-len-le1024.ensures.value known.prove-then-len-le1024
+      known.put_1.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x16, binary
+pub local-run-steps-preserved-17 : goal.local-run-steps-preserved-17-goal
+local-run-steps-preserved-17 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 22 (binary 3 (λ x y. of_word (bit_and (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_22.is refl refl
+    (binary_goes 3 (λ x y. of_word (bit_and (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_22.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_22.ensures.value known.if-gas-ge3-in_22.is known.if-len-ge2-then-gas-ge3-7.is known.if-len-then-len-ge2-13.is
+      known.item-x-then-len-15.ensures.value known.item-y-then-len-15.ensures.value known.prove-then-len-16
+      known.put_2-then-len-13.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x17, binary
+pub local-run-steps-preserved-18 : goal.local-run-steps-preserved-18-goal
+local-run-steps-preserved-18 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 23 (binary 3 (λ x y. of_word (bit_or (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_23.is refl refl
+    (binary_goes 3 (λ x y. of_word (bit_or (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_23.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_23.ensures.value known.if-gas-ge3-in_23.is known.if-len-ge2-then-gas-ge3-8.is known.if-len-then-len-ge2-14.is
+      known.item-x-then-len-16.ensures.value known.item-y-then-len-16.ensures.value known.prove-then-len-17
+      known.put_2-then-len-14.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x18, binary
+pub local-run-steps-preserved-19 : goal.local-run-steps-preserved-19-goal
+local-run-steps-preserved-19 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 24 (binary 3 (λ x y. of_word (bit_xor (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_24.is refl refl
+    (binary_goes 3 (λ x y. of_word (bit_xor (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_24.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_24.ensures.value known.if-gas-ge3-in_24.is known.if-len-ge2-then-gas-ge3-9.is known.if-len-then-len-ge2-15.is
+      known.item-x-then-len-17.ensures.value known.item-y-then-len-17.ensures.value known.prove-then-len-18
+      known.put_2-then-len-15.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x19, unary
+pub local-run-steps-preserved-20 : goal.local-run-steps-preserved-20-goal
+local-run-steps-preserved-20 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 25 (unary 3 (λ x. of_word (not_value (word x))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_25.is refl refl
+    (unary_goes 3 (λ x. of_word (not_value (word x))) b known.steps.pc known.steps.gas known.len-len-in_25.result _ _ _ _ _
+      known.prove.2 known.len-len-in_25.ensures.value known.if-gas-ge3-in_25.is known.if-len-ge1-then-gas-ge3.is known.if-len-le1024-then-len-ge1.is
+      known.item-x-then-len-le1024-2.ensures.value known.prove-then-len-le1024-2
+      known.put_1-then-len-le1024.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x1a, binary
+pub local-run-steps-preserved-21 : goal.local-run-steps-preserved-21-goal
+local-run-steps-preserved-21 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 26 (binary 3 (λ x y. of_word (byte_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_26.is refl refl
+    (binary_goes 3 (λ x y. of_word (byte_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_26.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_26.ensures.value known.if-gas-ge3-in_26.is known.if-len-ge2-then-gas-ge3-10.is known.if-len-then-len-ge2-16.is
+      known.item-x-then-len-18.ensures.value known.item-y-then-len-18.ensures.value known.prove-then-len-19
+      known.put_2-then-len-16.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x1b, binary
+pub local-run-steps-preserved-22 : goal.local-run-steps-preserved-22-goal
+local-run-steps-preserved-22 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 27 (binary 3 (λ x y. of_word (shl_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_27.is refl refl
+    (binary_goes 3 (λ x y. of_word (shl_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_27.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_27.ensures.value known.if-gas-ge3-in_27.is known.if-len-ge2-then-gas-ge3-11.is known.if-len-then-len-ge2-17.is
+      known.item-x-then-len-19.ensures.value known.item-y-then-len-19.ensures.value known.prove-then-len-20
+      known.put_2-then-len-17.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x1c, binary
+pub local-run-steps-preserved-23 : goal.local-run-steps-preserved-23-goal
+local-run-steps-preserved-23 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 28 (binary 3 (λ x y. of_word (shr_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_28.is refl refl
+    (binary_goes 3 (λ x y. of_word (shr_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_28.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_28.ensures.value known.if-gas-ge3-in_28.is known.if-len-ge2-then-gas-ge3-12.is known.if-len-then-len-ge2-18.is
+      known.item-x-then-len-20.ensures.value known.item-y-then-len-20.ensures.value known.prove-then-len-21
+      known.put_2-then-len-18.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x1d, binary
+pub local-run-steps-preserved-24 : goal.local-run-steps-preserved-24-goal
+local-run-steps-preserved-24 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 29 (binary 3 (λ x y. of_word (sar_value (word x) (word y))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_29.is refl refl
+    (binary_goes 3 (λ x y. of_word (sar_value (word x) (word y))) b known.steps.pc known.steps.gas known.len-len-in_29.result _ _ _ _ _ _
+      known.prove.2 known.len-len-in_29.ensures.value known.if-gas-ge3-in_29.is known.if-len-ge2-then-gas-ge3-13.is known.if-len-then-len-ge2-19.is
+      known.item-x-then-len-21.ensures.value known.item-y-then-len-21.ensures.value known.prove-then-len-22
+      known.put_2-then-len-19.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x1e, unary
+pub local-run-steps-preserved-25 : goal.local-run-steps-preserved-25-goal
+local-run-steps-preserved-25 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 30 (unary 5 (λ x. of_word (clz_value (word x))) (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_30.is refl refl
+    (unary_goes 5 (λ x. of_word (clz_value (word x))) b known.steps.pc known.steps.gas known.len-len-in_30.result _ _ _ _ _
+      known.prove.2 known.len-len-in_30.ensures.value known.if-gas-ge5-in_30.is known.if-len-ge1-then-gas-ge5.is known.if-len-le1024-then-len-ge1-2.is
+      known.item-x-then-len-le1024-3.ensures.value known.prove-then-len-le1024-3
+      known.put_1-then-len-le1024-2.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x30, fresh
+pub local-run-steps-preserved-26 : goal.local-run-steps-preserved-26-goal
+local-run-steps-preserved-26 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 48 (constant (held b known.steps.pc known.steps.gas) 2 (known.args.message.now.current_target)) _
+    known.steps.invariant known.prove known.in_48.is refl refl
+    (fresh_goes b known.steps.pc known.steps.gas known.len-len-in_48.result _ (known.args.message.now.current_target) _ _ _
+      known.prove.2 known.len-len-in_48.ensures.value known.if-gas-ge2.is known.if-len-lt1024.is known.prove-then-len-lt1024
+      known.push.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x33, fresh
+pub local-run-steps-preserved-27 : goal.local-run-steps-preserved-27-goal
+local-run-steps-preserved-27 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 51 (constant (held b known.steps.pc known.steps.gas) 2 (known.args.message.now.caller)) _
+    known.steps.invariant known.prove known.in_51.is refl refl
+    (fresh_goes b known.steps.pc known.steps.gas known.len-len-in_51.result _ (known.args.message.now.caller) _ _ _
+      known.prove.2 known.len-len-in_51.ensures.value known.if-gas-ge2-in_51.is known.if-len-lt1024-then-gas-ge2.is known.prove-then-len-lt1024-2
+      known.push-then-len-lt1024.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x34, fresh
+pub local-run-steps-preserved-28 : goal.local-run-steps-preserved-28-goal
+local-run-steps-preserved-28 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 52 (constant (held b known.steps.pc known.steps.gas) 2 (known.args.message.now.value)) _
+    known.steps.invariant known.prove known.in_52.is refl refl
+    (fresh_goes b known.steps.pc known.steps.gas known.len-len-in_52.result _ (known.args.message.now.value) _ _ _
+      known.prove.2 known.len-len-in_52.ensures.value known.if-gas-ge2-in_52.is known.if-len-lt1024-then-gas-ge2-2.is known.prove-then-len-lt1024-3
+      known.push-then-len-lt1024-2.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x36, fresh
+pub local-run-steps-preserved-29 : goal.local-run-steps-preserved-29-goal
+local-run-steps-preserved-29 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 54 (constant (held b known.steps.pc known.steps.gas) 2 (of_word (length known.args.message.now.«data»))) _
+    known.steps.invariant known.prove known.in_54.is refl refl
+    (fresh_goes b known.steps.pc known.steps.gas known.len-len-in_54.result _ (of_word (length known.args.message.now.«data»)) _ _ _
+      known.prove.2 known.len-len-in_54.ensures.value known.if-gas-ge2-in_54.is known.if-len-lt1024-then-gas-ge2-3.is known.prove-then-len-lt1024-4
+      known.push-then-len-lt1024-3.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x38, fresh
+pub local-run-steps-preserved-30 : goal.local-run-steps-preserved-30-goal
+local-run-steps-preserved-30 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 56 (constant (held b known.steps.pc known.steps.gas) 2 (of_word (length known.args.message.now.code))) _
+    known.steps.invariant known.prove known.in_56.is refl refl
+    (fresh_goes b known.steps.pc known.steps.gas known.len-len-in_56.result _ (of_word (length known.args.message.now.code)) _ _ _
+      known.prove.2 known.len-len-in_56.ensures.value known.if-gas-ge2-in_56.is known.if-len-lt1024-then-gas-ge2-4.is known.prove-then-len-lt1024-5
+      known.push-then-len-lt1024-4.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x3d, fresh
+pub local-run-steps-preserved-31 : goal.local-run-steps-preserved-31-goal
+local-run-steps-preserved-31 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 61 (constant (held b known.steps.pc known.steps.gas) 2 (of_word (length known.steps.frame.return_data))) _
+    known.steps.invariant known.prove known.in_61.is refl refl
+    (fresh_goes b known.steps.pc known.steps.gas known.len-len-in_61.result _ (of_word (length known.steps.frame.return_data)) _ _ _
+      known.prove.2 known.len-len-in_61.ensures.value known.if-gas-ge2-in_61.is known.if-len-lt1024-then-gas-ge2-5.is known.prove-then-len-lt1024-6
+      known.push-then-len-lt1024-5.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x50, pop
+pub local-run-steps-preserved-32 : goal.local-run-steps-preserved-32-goal
+local-run-steps-preserved-32 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 80 (POP (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_80.is refl refl
+    (pop_goes b known.steps.pc known.steps.gas known.len-len-in_80.result _ _ _
+      known.prove.2 known.len-len-in_80.ensures.value known.if-gas-ge2-in_80.is known.if-len-ge1-then-gas-ge2.is
+      known.pop.ensures.rest known.gas.is known.pc.is)
+    refl
+
+-- 0x56, jump
+pub local-run-steps-preserved-33 : goal.local-run-steps-preserved-33-goal
+local-run-steps-preserved-33 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 86 (JUMP (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_86.is refl refl
+    (jump_goes b known.steps.pc known.steps.gas known.len-len-in_86.result _ _ _ _ _
+      known.len-len-in_86.ensures.value known.if-gas-ge8-in_86.is known.if-len-ge1-then-gas-ge8.is
+      known.item-to.ensures.value known.position-target.ensures.value
+      known.is_jump_destination.ensures.value known.if-is_jump_destination.is
+      known.pop-then-is_jump_destination.ensures.rest known.gas.is)
+    refl
+
+-- 0x57, jumpi_stay
+pub local-run-steps-preserved-34 : goal.local-run-steps-preserved-34-goal
+local-run-steps-preserved-34 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 87 (JUMPI (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_87.is refl refl
+    (jumpi_stays b known.steps.pc known.steps.gas known.len-len-in_87.result _ _ _ _ _
+      known.prove.2 known.len-len-in_87.ensures.value known.if-gas-ge10.is known.if-len-ge2-then-gas-ge10.is
+      known.item-test.ensures.value known.is_zero-then-len-ge2.ensures.value known.if-is_zero.is
+      known.truncate.ensures.keeps known.gas.is known.pc.is)
+    refl
+
+-- 0x57, jumpi_go
+pub local-run-steps-preserved-35 : goal.local-run-steps-preserved-35-goal
+local-run-steps-preserved-35 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 87 (JUMPI (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_87.is refl refl
+    (jumpi_goes b known.steps.pc known.steps.gas known.len-len-in_87.result _ _ _ _ _ _ _
+      known.len-len-in_87.ensures.value known.if-gas-ge10.is known.if-len-ge2-then-gas-ge10.is
+      known.item-to-then-len-ge2.ensures.value known.item-test.ensures.value
+      known.is_zero-then-len-ge2.ensures.value known.if-is_zero.is
+      known.position-target-then-len-ge2.ensures.value known.is_jump_destination-then-len-ge2.ensures.value known.if-is_jump_destination-then-len-ge2.is
+      known.truncate-then-is_jump_destination.ensures.keeps known.gas.is)
+    refl
+
+-- 0x58, fresh
+pub local-run-steps-preserved-36 : goal.local-run-steps-preserved-36-goal
+local-run-steps-preserved-36 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 88 (constant (held b known.steps.pc known.steps.gas) 2 (of_word known.steps.pc)) _
+    known.steps.invariant known.prove known.in_88.is refl refl
+    (fresh_goes b known.steps.pc known.steps.gas known.len-len-in_88.result _ (of_word known.steps.pc) _ _ _
+      known.prove.2 known.len-len-in_88.ensures.value known.if-gas-ge2-in_88.is known.if-len-lt1024-then-gas-ge2-6.is known.prove-then-len-lt1024-7
+      known.push-then-len-lt1024-6.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x59, fresh
+pub local-run-steps-preserved-37 : goal.local-run-steps-preserved-37-goal
+local-run-steps-preserved-37 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 89 (constant (held b known.steps.pc known.steps.gas) 2 (of_word (length known.steps.frame.memory))) _
+    known.steps.invariant known.prove known.in_89.is refl refl
+    (fresh_goes b known.steps.pc known.steps.gas known.len-len-in_89.result _ (of_word (length known.steps.frame.memory)) _ _ _
+      known.prove.2 known.len-len-in_89.ensures.value known.if-gas-ge2-in_89.is known.if-len-lt1024-then-gas-ge2-7.is known.prove-then-len-lt1024-8
+      known.push-then-len-lt1024-7.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x5a, gas
+pub local-run-steps-preserved-38 : goal.local-run-steps-preserved-38-goal
+local-run-steps-preserved-38 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 90 (GAS (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_90.is refl refl
+    (gas_goes b known.steps.pc known.steps.gas known.len-len-in_90.result _ _ _ _
+      known.prove.2 known.len-len-in_90.ensures.value known.if-gas-ge2-in_90.is known.if-len-lt1024-then-gas-ge2-8.is known.gas.is known.prove-then-len-lt1024-9
+      known.push-then-len-lt1024-8.ensures.value known.pc.is)
+    refl
+
+-- 0x5b, jumpdest
+pub local-run-steps-preserved-39 : goal.local-run-steps-preserved-39-goal
+local-run-steps-preserved-39 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 91 (JUMPDEST (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_91.is refl refl
+    (jumpdest_goes b known.steps.pc known.steps.gas _ _ known.prove.2 known.if-gas-ge1.is known.gas.is known.pc.is)
+    refl
+
+-- 0x5f, push0
+pub local-run-steps-preserved-40 : goal.local-run-steps-preserved-40-goal
+local-run-steps-preserved-40 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 95 (push_n known.args.message.now.code 0 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_95.is refl refl
+    (push0_goes known.args.message.now.code b known.steps.pc known.steps.gas known.len-len-in_95.result _ _ _ _
+      known.prove.2 known.len-len-in_95.ensures.value known.if-gas-ge2-in_95.is known.if-len-lt1024-then-gas-ge2-9.is known.prove-then-len-lt1024-10
+      known.push-then-len-lt1024-9.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x80, dup
+pub local-run-steps-preserved-41 : goal.local-run-steps-preserved-41-goal
+local-run-steps-preserved-41 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 128 (dup_n 0 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_128.is refl refl
+    (dup_goes 0 b known.steps.pc known.steps.gas known.len-len-in_128.result _ _ _ _
+      known.prove.2 known.len-len-in_128.ensures.value known.if-gas-ge3-in_128.is known.if-len-then-gas-ge3.is known.if-len-lt1024-then-len.is
+      known.item-value.ensures.value known.push-then-len-lt1024-10.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x81, dup
+pub local-run-steps-preserved-42 : goal.local-run-steps-preserved-42-goal
+local-run-steps-preserved-42 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 129 (dup_n 1 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_129.is refl refl
+    (dup_goes 1 b known.steps.pc known.steps.gas known.len-len-in_129.result _ _ _ _
+      known.prove.2 known.len-len-in_129.ensures.value known.if-gas-ge3-in_129.is known.if-len-then-gas-ge3-2.is known.if-len-lt1024-then-len-2.is
+      known.item-value-then-len-lt1024.ensures.value known.push-then-len-lt1024-11.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x82, dup
+pub local-run-steps-preserved-43 : goal.local-run-steps-preserved-43-goal
+local-run-steps-preserved-43 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 130 (dup_n 2 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_130.is refl refl
+    (dup_goes 2 b known.steps.pc known.steps.gas known.len-len-in_130.result _ _ _ _
+      known.prove.2 known.len-len-in_130.ensures.value known.if-gas-ge3-in_130.is known.if-len-then-gas-ge3-3.is known.if-len-lt1024-then-len-3.is
+      known.item-value-then-len-lt1024-2.ensures.value known.push-then-len-lt1024-12.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x83, dup
+pub local-run-steps-preserved-44 : goal.local-run-steps-preserved-44-goal
+local-run-steps-preserved-44 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 131 (dup_n 3 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_131.is refl refl
+    (dup_goes 3 b known.steps.pc known.steps.gas known.len-len-in_131.result _ _ _ _
+      known.prove.2 known.len-len-in_131.ensures.value known.if-gas-ge3-in_131.is known.if-len-then-gas-ge3-4.is known.if-len-lt1024-then-len-4.is
+      known.item-value-then-len-lt1024-3.ensures.value known.push-then-len-lt1024-13.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x84, dup
+pub local-run-steps-preserved-45 : goal.local-run-steps-preserved-45-goal
+local-run-steps-preserved-45 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 132 (dup_n 4 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_132.is refl refl
+    (dup_goes 4 b known.steps.pc known.steps.gas known.len-len-in_132.result _ _ _ _
+      known.prove.2 known.len-len-in_132.ensures.value known.if-gas-ge3-in_132.is known.if-len-then-gas-ge3-5.is known.if-len-lt1024-then-len-5.is
+      known.item-value-then-len-lt1024-4.ensures.value known.push-then-len-lt1024-14.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x85, dup
+pub local-run-steps-preserved-46 : goal.local-run-steps-preserved-46-goal
+local-run-steps-preserved-46 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 133 (dup_n 5 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_133.is refl refl
+    (dup_goes 5 b known.steps.pc known.steps.gas known.len-len-in_133.result _ _ _ _
+      known.prove.2 known.len-len-in_133.ensures.value known.if-gas-ge3-in_133.is known.if-len-then-gas-ge3-6.is known.if-len-lt1024-then-len-6.is
+      known.item-value-then-len-lt1024-5.ensures.value known.push-then-len-lt1024-15.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x86, dup
+pub local-run-steps-preserved-47 : goal.local-run-steps-preserved-47-goal
+local-run-steps-preserved-47 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 134 (dup_n 6 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_134.is refl refl
+    (dup_goes 6 b known.steps.pc known.steps.gas known.len-len-in_134.result _ _ _ _
+      known.prove.2 known.len-len-in_134.ensures.value known.if-gas-ge3-in_134.is known.if-len-then-gas-ge3-7.is known.if-len-lt1024-then-len-7.is
+      known.item-value-then-len-lt1024-6.ensures.value known.push-then-len-lt1024-16.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x87, dup
+pub local-run-steps-preserved-48 : goal.local-run-steps-preserved-48-goal
+local-run-steps-preserved-48 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 135 (dup_n 7 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_135.is refl refl
+    (dup_goes 7 b known.steps.pc known.steps.gas known.len-len-in_135.result _ _ _ _
+      known.prove.2 known.len-len-in_135.ensures.value known.if-gas-ge3-in_135.is known.if-len-then-gas-ge3-8.is known.if-len-lt1024-then-len-8.is
+      known.item-value-then-len-lt1024-7.ensures.value known.push-then-len-lt1024-17.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x88, dup
+pub local-run-steps-preserved-49 : goal.local-run-steps-preserved-49-goal
+local-run-steps-preserved-49 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 136 (dup_n 8 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_136.is refl refl
+    (dup_goes 8 b known.steps.pc known.steps.gas known.len-len-in_136.result _ _ _ _
+      known.prove.2 known.len-len-in_136.ensures.value known.if-gas-ge3-in_136.is known.if-len-then-gas-ge3-9.is known.if-len-lt1024-then-len-9.is
+      known.item-value-then-len-lt1024-8.ensures.value known.push-then-len-lt1024-18.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x89, dup
+pub local-run-steps-preserved-50 : goal.local-run-steps-preserved-50-goal
+local-run-steps-preserved-50 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 137 (dup_n 9 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_137.is refl refl
+    (dup_goes 9 b known.steps.pc known.steps.gas known.len-len-in_137.result _ _ _ _
+      known.prove.2 known.len-len-in_137.ensures.value known.if-gas-ge3-in_137.is known.if-len-then-gas-ge3-10.is known.if-len-lt1024-then-len-10.is
+      known.item-value-then-len-lt1024-9.ensures.value known.push-then-len-lt1024-19.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x8a, dup
+pub local-run-steps-preserved-51 : goal.local-run-steps-preserved-51-goal
+local-run-steps-preserved-51 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 138 (dup_n 10 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_138.is refl refl
+    (dup_goes 10 b known.steps.pc known.steps.gas known.len-len-in_138.result _ _ _ _
+      known.prove.2 known.len-len-in_138.ensures.value known.if-gas-ge3-in_138.is known.if-len-then-gas-ge3-11.is known.if-len-lt1024-then-len-11.is
+      known.item-value-then-len-lt1024-10.ensures.value known.push-then-len-lt1024-20.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x8b, dup
+pub local-run-steps-preserved-52 : goal.local-run-steps-preserved-52-goal
+local-run-steps-preserved-52 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 139 (dup_n 11 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_139.is refl refl
+    (dup_goes 11 b known.steps.pc known.steps.gas known.len-len-in_139.result _ _ _ _
+      known.prove.2 known.len-len-in_139.ensures.value known.if-gas-ge3-in_139.is known.if-len-then-gas-ge3-12.is known.if-len-lt1024-then-len-12.is
+      known.item-value-then-len-lt1024-11.ensures.value known.push-then-len-lt1024-21.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x8c, dup
+pub local-run-steps-preserved-53 : goal.local-run-steps-preserved-53-goal
+local-run-steps-preserved-53 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 140 (dup_n 12 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_140.is refl refl
+    (dup_goes 12 b known.steps.pc known.steps.gas known.len-len-in_140.result _ _ _ _
+      known.prove.2 known.len-len-in_140.ensures.value known.if-gas-ge3-in_140.is known.if-len-then-gas-ge3-13.is known.if-len-lt1024-then-len-13.is
+      known.item-value-then-len-lt1024-12.ensures.value known.push-then-len-lt1024-22.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x8d, dup
+pub local-run-steps-preserved-54 : goal.local-run-steps-preserved-54-goal
+local-run-steps-preserved-54 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 141 (dup_n 13 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_141.is refl refl
+    (dup_goes 13 b known.steps.pc known.steps.gas known.len-len-in_141.result _ _ _ _
+      known.prove.2 known.len-len-in_141.ensures.value known.if-gas-ge3-in_141.is known.if-len-then-gas-ge3-14.is known.if-len-lt1024-then-len-14.is
+      known.item-value-then-len-lt1024-13.ensures.value known.push-then-len-lt1024-23.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x8e, dup
+pub local-run-steps-preserved-55 : goal.local-run-steps-preserved-55-goal
+local-run-steps-preserved-55 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 142 (dup_n 14 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_142.is refl refl
+    (dup_goes 14 b known.steps.pc known.steps.gas known.len-len-in_142.result _ _ _ _
+      known.prove.2 known.len-len-in_142.ensures.value known.if-gas-ge3-in_142.is known.if-len-then-gas-ge3-15.is known.if-len-lt1024-then-len-15.is
+      known.item-value-then-len-lt1024-14.ensures.value known.push-then-len-lt1024-24.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x8f, dup
+pub local-run-steps-preserved-56 : goal.local-run-steps-preserved-56-goal
+local-run-steps-preserved-56 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 143 (dup_n 15 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_143.is refl refl
+    (dup_goes 15 b known.steps.pc known.steps.gas known.len-len-in_143.result _ _ _ _
+      known.prove.2 known.len-len-in_143.ensures.value known.if-gas-ge3-in_143.is known.if-len-then-gas-ge3-16.is known.if-len-lt1024-then-len-16.is
+      known.item-value-then-len-lt1024-15.ensures.value known.push-then-len-lt1024-25.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x90, swap
+pub local-run-steps-preserved-57 : goal.local-run-steps-preserved-57-goal
+local-run-steps-preserved-57 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 144 (swap_n 1 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_144.is refl refl
+    (swap_goes 1 b known.steps.pc known.steps.gas known.len-len-in_144.result _ _ _
+      known.prove.2 known.len-len-in_144.ensures.value known.if-gas-ge3-in_144.is known.if-len-then-gas-ge3-17.is
+      known.swap_items.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x91, swap
+pub local-run-steps-preserved-58 : goal.local-run-steps-preserved-58-goal
+local-run-steps-preserved-58 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 145 (swap_n 2 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_145.is refl refl
+    (swap_goes 2 b known.steps.pc known.steps.gas known.len-len-in_145.result _ _ _
+      known.prove.2 known.len-len-in_145.ensures.value known.if-gas-ge3-in_145.is known.if-len-then-gas-ge3-18.is
+      known.swap_items-then-len.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x92, swap
+pub local-run-steps-preserved-59 : goal.local-run-steps-preserved-59-goal
+local-run-steps-preserved-59 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 146 (swap_n 3 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_146.is refl refl
+    (swap_goes 3 b known.steps.pc known.steps.gas known.len-len-in_146.result _ _ _
+      known.prove.2 known.len-len-in_146.ensures.value known.if-gas-ge3-in_146.is known.if-len-then-gas-ge3-19.is
+      known.swap_items-then-len-2.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x93, swap
+pub local-run-steps-preserved-60 : goal.local-run-steps-preserved-60-goal
+local-run-steps-preserved-60 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 147 (swap_n 4 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_147.is refl refl
+    (swap_goes 4 b known.steps.pc known.steps.gas known.len-len-in_147.result _ _ _
+      known.prove.2 known.len-len-in_147.ensures.value known.if-gas-ge3-in_147.is known.if-len-then-gas-ge3-20.is
+      known.swap_items-then-len-3.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x94, swap
+pub local-run-steps-preserved-61 : goal.local-run-steps-preserved-61-goal
+local-run-steps-preserved-61 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 148 (swap_n 5 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_148.is refl refl
+    (swap_goes 5 b known.steps.pc known.steps.gas known.len-len-in_148.result _ _ _
+      known.prove.2 known.len-len-in_148.ensures.value known.if-gas-ge3-in_148.is known.if-len-then-gas-ge3-21.is
+      known.swap_items-then-len-4.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x95, swap
+pub local-run-steps-preserved-62 : goal.local-run-steps-preserved-62-goal
+local-run-steps-preserved-62 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 149 (swap_n 6 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_149.is refl refl
+    (swap_goes 6 b known.steps.pc known.steps.gas known.len-len-in_149.result _ _ _
+      known.prove.2 known.len-len-in_149.ensures.value known.if-gas-ge3-in_149.is known.if-len-then-gas-ge3-22.is
+      known.swap_items-then-len-5.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x96, swap
+pub local-run-steps-preserved-63 : goal.local-run-steps-preserved-63-goal
+local-run-steps-preserved-63 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 150 (swap_n 7 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_150.is refl refl
+    (swap_goes 7 b known.steps.pc known.steps.gas known.len-len-in_150.result _ _ _
+      known.prove.2 known.len-len-in_150.ensures.value known.if-gas-ge3-in_150.is known.if-len-then-gas-ge3-23.is
+      known.swap_items-then-len-6.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x97, swap
+pub local-run-steps-preserved-64 : goal.local-run-steps-preserved-64-goal
+local-run-steps-preserved-64 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 151 (swap_n 8 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_151.is refl refl
+    (swap_goes 8 b known.steps.pc known.steps.gas known.len-len-in_151.result _ _ _
+      known.prove.2 known.len-len-in_151.ensures.value known.if-gas-ge3-in_151.is known.if-len-then-gas-ge3-24.is
+      known.swap_items-then-len-7.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x98, swap
+pub local-run-steps-preserved-65 : goal.local-run-steps-preserved-65-goal
+local-run-steps-preserved-65 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 152 (swap_n 9 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_152.is refl refl
+    (swap_goes 9 b known.steps.pc known.steps.gas known.len-len-in_152.result _ _ _
+      known.prove.2 known.len-len-in_152.ensures.value known.if-gas-ge3-in_152.is known.if-len-then-gas-ge3-25.is
+      known.swap_items-then-len-8.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x99, swap
+pub local-run-steps-preserved-66 : goal.local-run-steps-preserved-66-goal
+local-run-steps-preserved-66 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 153 (swap_n 10 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_153.is refl refl
+    (swap_goes 10 b known.steps.pc known.steps.gas known.len-len-in_153.result _ _ _
+      known.prove.2 known.len-len-in_153.ensures.value known.if-gas-ge3-in_153.is known.if-len-then-gas-ge3-26.is
+      known.swap_items-then-len-9.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x9a, swap
+pub local-run-steps-preserved-67 : goal.local-run-steps-preserved-67-goal
+local-run-steps-preserved-67 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 154 (swap_n 11 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_154.is refl refl
+    (swap_goes 11 b known.steps.pc known.steps.gas known.len-len-in_154.result _ _ _
+      known.prove.2 known.len-len-in_154.ensures.value known.if-gas-ge3-in_154.is known.if-len-then-gas-ge3-27.is
+      known.swap_items-then-len-10.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x9b, swap
+pub local-run-steps-preserved-68 : goal.local-run-steps-preserved-68-goal
+local-run-steps-preserved-68 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 155 (swap_n 12 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_155.is refl refl
+    (swap_goes 12 b known.steps.pc known.steps.gas known.len-len-in_155.result _ _ _
+      known.prove.2 known.len-len-in_155.ensures.value known.if-gas-ge3-in_155.is known.if-len-then-gas-ge3-28.is
+      known.swap_items-then-len-11.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x9c, swap
+pub local-run-steps-preserved-69 : goal.local-run-steps-preserved-69-goal
+local-run-steps-preserved-69 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 156 (swap_n 13 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_156.is refl refl
+    (swap_goes 13 b known.steps.pc known.steps.gas known.len-len-in_156.result _ _ _
+      known.prove.2 known.len-len-in_156.ensures.value known.if-gas-ge3-in_156.is known.if-len-then-gas-ge3-29.is
+      known.swap_items-then-len-12.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x9d, swap
+pub local-run-steps-preserved-70 : goal.local-run-steps-preserved-70-goal
+local-run-steps-preserved-70 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 157 (swap_n 14 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_157.is refl refl
+    (swap_goes 14 b known.steps.pc known.steps.gas known.len-len-in_157.result _ _ _
+      known.prove.2 known.len-len-in_157.ensures.value known.if-gas-ge3-in_157.is known.if-len-then-gas-ge3-30.is
+      known.swap_items-then-len-13.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x9e, swap
+pub local-run-steps-preserved-71 : goal.local-run-steps-preserved-71-goal
+local-run-steps-preserved-71 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 158 (swap_n 15 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_158.is refl refl
+    (swap_goes 15 b known.steps.pc known.steps.gas known.len-len-in_158.result _ _ _
+      known.prove.2 known.len-len-in_158.ensures.value known.if-gas-ge3-in_158.is known.if-len-then-gas-ge3-31.is
+      known.swap_items-then-len-14.ensures.value known.gas.is known.pc.is)
+    refl
+
+-- 0x9f, swap
+pub local-run-steps-preserved-72 : goal.local-run-steps-preserved-72-goal
+local-run-steps-preserved-72 known =
+  let b = known.steps.frame in
+  next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    known.in-Some.field-0.now 159 (swap_n 16 (held b known.steps.pc known.steps.gas)) _
+    known.steps.invariant known.prove known.in_159.is refl refl
+    (swap_goes 16 b known.steps.pc known.steps.gas known.len-len-in_159.result _ _ _
+      known.prove.2 known.len-len-in_159.ensures.value known.if-gas-ge3-in_159.is known.if-len-then-gas-ge3-32.is
+      known.swap_items-then-len-15.ensures.value known.gas.is known.pc.is)
+    refl
