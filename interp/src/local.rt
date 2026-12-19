@@ -31,6 +31,7 @@ use u256::U256;
 
 ghost { use Rattle.u256.specs as u256specs };
 ghost { from native.List use get_or, set };
+ghost { from Rattle.u256.types use U256 };
 
 const BASE: u64 = 2;
 const VERY_LOW: u64 = 3;
@@ -113,6 +114,112 @@ fn length(len: usize) -> U256
     ensures { result ≡ u256specs.of_word len }
 {
     U256::from_u64(len as u64)
+}
+
+/// The word at `start` of `bytes`, if all 32 bytes are inside.
+#[inline(always)]
+fn word_at(bytes: &[u8], start: usize) -> Option<U256>
+    ensures some { (value : U256) → result ≡ Some value → (start + 32 ≤ length bytes.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take 32 (drop start bytes.now)))) }
+{
+    let rest = match bytes.get(start..) {
+        Some(rest) => rest,
+        None => return None,
+    };
+    match rest.first_chunk::<32>() {
+        Some(chunk) => Some(U256::from_be_bytes(*chunk)),
+        None => None,
+    }
+}
+
+/// Whether all 32 bytes from `start` are inside `bytes`.
+#[inline(always)]
+fn holds_word(bytes: &[u8], start: usize) -> bool
+    ensures { result ≡ true → start + 32 ≤ length bytes.now }
+{
+    match bytes.get(start..) {
+        Some(rest) => rest.len() >= 32,
+        None => false,
+    }
+}
+
+/// Writes the word as 32 bytes from `start`, the most significant first, into memory that holds
+/// them.
+#[inline(always)]
+fn write_word(memory: &mut Vec<u8>, start: usize, value: U256)
+    requires { start + 32 ≤ length memory.old }
+    ensures { memory.new ≡ specs.overwritten memory.old start (u256specs.big_endian 32 (u256specs.word value)) }
+{
+    let rest = match memory.get_mut(start..) {
+        Some(rest) => rest,
+        None => return,
+    };
+    let chunk = match rest.get_mut(..32) {
+        Some(chunk) => chunk,
+        None => return,
+    };
+    chunk.copy_from_slice(&value.to_be_bytes());
+}
+
+/// Writes one byte into memory that holds it.
+#[inline(always)]
+fn write_byte(memory: &mut Vec<u8>, start: usize, byte: u8)
+    requires { start < length memory.old }
+    ensures { memory.new ≡ set memory.old start byte }
+{
+    memory[start] = byte;
+}
+
+/// The low `count` bytes of the limb: all of it for a count of 8 or more.
+#[inline(always)]
+fn low_bytes(limb: u64, count: usize) -> u64
+    ensures { result ≡ limb % 2 ^ (8 * min count 8) }
+{
+    if count >= 8 {
+        limb
+    } else {
+        limb % (1u64 << (8 * count))
+    }
+}
+
+/// The big-endian number in the `count` bytes of the code that end at `end`, for a count from 1 to
+/// 32: what `U256::from_be_slice` gives for them. `None` if the code does not hold them all.
+///
+/// Where the code has 32 bytes that end there, they are read as one word, and the bytes before
+/// the last `count` are masked off. That takes a few instructions where reading a byte at a time
+/// takes a dozen for each byte. Near the start of the code, the bytes are read one at a time.
+#[inline(always)]
+fn immediate(code: &[u8], end: usize, count: usize) -> Option<U256>
+    requires { (1 ≤ count) × (count ≤ 32) × (count ≤ end) }
+    ensures some { (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M)) }
+{
+    if let Some(from) = end.checked_sub(32) {
+        if let Some(part) = code.get(from..end) {
+            if let Some(chunk) = part.first_chunk::<32>() {
+                let word = U256::from_be_bytes(*chunk);
+                return Some(U256 {
+                    w0: low_bytes(word.w0, count),
+                    w1: low_bytes(word.w1, count.saturating_sub(8)),
+                    w2: low_bytes(word.w2, count.saturating_sub(16)),
+                    w3: low_bytes(word.w3, count.saturating_sub(24)),
+                });
+            }
+        }
+    }
+    early(code, end, count)
+}
+
+/// The same number, read a byte at a time: for data that end in the first 32 bytes of the code.
+/// Not inlined, so that the arms of the 31 instructions stay small.
+#[inline(never)]
+fn early(code: &[u8], end: usize, count: usize) -> Option<U256>
+    requires { count ≤ end }
+    ensures some { (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M)) }
+{
+    let bytes = match code.get(end - count..end) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    Some(U256::from_be_slice(bytes))
 }
 
 /// The plain interpreter's loop, word for word (its `local::run`). `run` uses it for a frame that
@@ -550,6 +657,20 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
                     continue;
                 }
             }
+            // CALLDATALOAD, when the whole word is inside the data
+            0x35 => {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len >= 1 && len <= LIMIT {
+                    let x = item(&frame.stack, len - 1);
+                    let start = position(x);
+                    if let Some(value) = word_at(&message.data, start) {
+                        put_1(&mut frame.stack, len, value);
+                        gas -= VERY_LOW;
+                        pc += 1;
+                        continue;
+                    }
+                }
+            }
             // CALLDATASIZE
             0x36 => {
                 let len = frame.stack.len();
@@ -594,6 +715,63 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
                     gas -= BASE;
                     pc += 1;
                     continue;
+                }
+            }
+            // MLOAD, when the memory already holds the word
+            0x51 => {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len >= 1 && len <= LIMIT {
+                    let x = item(&frame.stack, len - 1);
+                    if let Some(start) = small(x) {
+                        let size = frame.memory.len();
+                        if frame.size_with(size, start, 32) == size {
+                            if let Some(value) = word_at(&frame.memory, start) {
+                                put_1(&mut frame.stack, len, value);
+                                gas -= VERY_LOW;
+                                pc += 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+            // MSTORE, when the memory already has the room
+            0x52 => {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len >= 2 {
+                    let x = item(&frame.stack, len - 1);
+                    if let Some(start) = small(x) {
+                        let size = frame.memory.len();
+                        if frame.size_with(size, start, 32) == size && holds_word(&frame.memory, start) {
+                            let value = item(&frame.stack, len - 2);
+                            write_word(&mut frame.memory, start, value);
+                            frame.stack.pop();
+                            frame.stack.pop();
+                            gas -= VERY_LOW;
+                            pc += 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+            // MSTORE8, when the memory already has the room
+            0x53 => {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len >= 2 {
+                    let x = item(&frame.stack, len - 1);
+                    if let Some(start) = small(x) {
+                        let size = frame.memory.len();
+                        if frame.size_with(size, start, 1) == size && start < size {
+                            let value = item(&frame.stack, len - 2);
+                            // The last of the word's 32 big-endian bytes.
+                            write_byte(&mut frame.memory, start, (value.w0 % 256) as u8);
+                            frame.stack.pop();
+                            frame.stack.pop();
+                            gas -= VERY_LOW;
+                            pc += 1;
+                            continue;
+                        }
+                    }
                 }
             }
             // JUMP, to a valid destination
@@ -685,6 +863,393 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
                     gas -= BASE;
                     pc += 1;
                     continue;
+                }
+            }
+            // PUSH1, when the code holds the byte
+            0x60 => {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(byte) = code.get(pc + 1) {
+                        let value = U256::from_u64(*byte as u64);
+                        prove! { (pc + 1 < length message.now.code) × (value ≡ u256specs.of_word (get_or message.now.code (pc + 1) 0)) };
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc += 2;
+                        continue;
+                    }
+                }
+            }
+            // PUSH2 to PUSH32, when the code holds the data
+            0x61 => {
+                let end = pc + 3;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 2) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x62 => {
+                let end = pc + 4;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 3) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x63 => {
+                let end = pc + 5;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 4) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x64 => {
+                let end = pc + 6;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 5) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x65 => {
+                let end = pc + 7;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 6) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x66 => {
+                let end = pc + 8;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 7) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x67 => {
+                let end = pc + 9;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 8) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x68 => {
+                let end = pc + 10;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 9) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x69 => {
+                let end = pc + 11;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 10) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x6a => {
+                let end = pc + 12;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 11) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x6b => {
+                let end = pc + 13;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 12) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x6c => {
+                let end = pc + 14;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 13) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x6d => {
+                let end = pc + 15;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 14) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x6e => {
+                let end = pc + 16;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 15) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x6f => {
+                let end = pc + 17;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 16) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x70 => {
+                let end = pc + 18;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 17) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x71 => {
+                let end = pc + 19;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 18) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x72 => {
+                let end = pc + 20;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 19) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x73 => {
+                let end = pc + 21;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 20) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x74 => {
+                let end = pc + 22;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 21) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x75 => {
+                let end = pc + 23;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 22) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x76 => {
+                let end = pc + 24;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 23) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x77 => {
+                let end = pc + 25;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 24) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x78 => {
+                let end = pc + 26;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 25) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x79 => {
+                let end = pc + 27;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 26) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x7a => {
+                let end = pc + 28;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 27) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x7b => {
+                let end = pc + 29;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 28) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x7c => {
+                let end = pc + 30;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 29) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x7d => {
+                let end = pc + 31;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 30) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x7e => {
+                let end = pc + 32;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 31) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
+                }
+            }
+            0x7f => {
+                let end = pc + 33;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 32) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             // DUP1 to DUP16

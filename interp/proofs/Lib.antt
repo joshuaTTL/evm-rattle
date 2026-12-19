@@ -11,6 +11,7 @@ pub mod RunLemmas
 pub mod RunGas
 pub mod RunReverts
 pub mod Run
+pub mod FastNumbers
 pub mod FastLemmas
 pub mod FastRun
 pub mod Calls

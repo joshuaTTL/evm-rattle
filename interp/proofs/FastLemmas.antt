@@ -1,30 +1,37 @@
 -- Facts for the fast loop of `src/local.rt`: what an arm that does an instruction in place has
 -- to show, and for each kind of arm that the specification's instruction gives the frame that
 -- the arm leaves. They cite no goal.
+from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
     ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from Rattle.common.types use Env, Message
-from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.engine.types use Done, Halt, Host, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
 from Rattle.engine.specs.Machine use
     LIMIT, advanced, and_then, binary, buffer_read, charged, constant, finished, is_destination, one, peeked,
     poked, popped, position, pushed, ternary, three, two, unary, with_gas, with_pc, with_stack
+from Rattle.engine.specs.Machine use
+    extended, extension_cost, memory_cost, overwritten, range, size_with, sliced, touched, with_memory, written
+from Rattle.engine.specs.Machine use small as small_of
 from Rattle.engine.specs.Machine use zero as no_word
-from Rattle.engine.specs.Flow use dup_n, push_n, swap_n
+from Rattle.engine.specs.Flow use dup_n, push_n, reached, swap_n
+from Rattle.engine.specs.Flow use mload as MLOAD, mstore as MSTORE, mstore8 as MSTORE8
 from Rattle.engine.specs.Flow use gas as GAS, jump as JUMP, jumpdest as JUMPDEST, jumpi as JUMPI, pop as POP
 from Rattle.engine.specs.Run use
     Does, Ends, Failed, Fails, Goes, Outcome, Reverted, Reverts, Step, Stopped, asks_host, continued,
     local, opcode, run, run_frame, settled
-from Rattle.engine.crate.proofs.Lists use no_padding
+from Rattle.engine.crate.proofs.Lists use no_padding, write_next, write_nothing
+from Rattle.engine.crate.proofs.FastNumbers use of_word_mod
+from Rattle.u256.specs.Lemmas.Limbs use word_of_word
 from Rattle.engine.crate.proofs.RunLemmas use Gives, at_next, by_group
 from Rattle.u256.types use U256
 from Rattle.u256.specs.OfWord use of_word
 from Rattle.u256.specs.Words use M, word
 from native.List use
     elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set,
-    take-take, take_of_length-le
+    take-take, take_of_length-le, drop-drop, drop-eq-get_or-cons, set-eq-take-append-cons-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -241,3 +248,176 @@ pub swap_goes : (depth : ℕ) (b : frame-Frame) (pc gas len : ℕ) (stack : List
   → swap_n depth (held b pc gas) ≡ inl (made b stack pc' gas')
 swap_goes depth b pc gas len stack pc' gas' small at pays has put paid moved =
   grind (lengths, small, at, pays, has, put, paid, moved)
+
+-- ---- The arms that read the code, the data and the memory
+
+-- The frame that an arm that writes the memory leaves.
+abbrev pub stored : frame-Frame → List ℕ → List U256 → ℕ → ℕ → frame-Frame
+stored b memory stack pc gas = record {
+  pc = pc; stack = stack; memory = memory; gas_left = gas; running = b.running;
+  output = b.output; return_data = b.return_data; jump_destinations = b.jump_destinations;
+  target = b.target }
+
+-- PUSH1: the one byte of the code spells its own number.
+pub one_read : (code : List ℕ) (from : ℕ) → from < length code
+  → of_word (of_big_endian (buffer_read code from 1) % M) ≡ of_word (get_or code from 0)
+one_read code from inside =
+  let none : replicate (1 - (length code - from)) 0 ≡ [] =
+    no_padding (1 - (length code - from)) 0 (omega only inside) in
+  let first = drop-eq-get_or-cons code from 0 inside in
+  let same : buffer_read code from 1 ≡ [ get_or code from 0 ] = grind (none, first, append-nil) in
+  let number : of_big_endian [ get_or code from 0 ] ≡ get_or code from 0 = grind in
+  ap (λ l. of_word (of_big_endian l % M)) same ∙ of_word_mod (of_big_endian [ get_or code from 0 ]) ∙ ap of_word number
+
+pub push1_goes : (code : List ℕ) (b : frame-Frame) (pc gas len : ℕ) (v : U256) (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ gas → len < 1024
+  → (pc + 1 < length code) × (v ≡ of_word (get_or code (pc + 1) 0))
+  → stack ≡ b.stack ++ [ v ] → gas' ≡ gas - 3 → pc' ≡ pc + 2
+  → push_n code 1 (held b pc gas) ≡ inl (made b stack pc' gas')
+push1_goes code b pc gas len v stack pc' gas' small at pays room read put paid moved =
+  let value = one_read code (pc + 1) read.0 in
+  let same = read.1 in
+  grind (value, same, small, at, pays, room, put, paid, moved)
+
+-- PUSH2 to PUSH32: the code holds all the bytes, so none of them is padding.
+pub push_goes : (code bytes : List ℕ) (count : ℕ) (b : frame-Frame) (pc gas len end : ℕ) (v : U256)
+  (stack : List U256) (gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ gas → len < 1024 → 1 ≤ count → count ≤ 32
+  → bytes ≡ code → end ≡ pc + (count + 1)
+  → (end ≤ length bytes) × (v ≡ of_word (of_big_endian (take count (drop (end - count) bytes)) % M))
+  → stack ≡ b.stack ++ [ v ] → gas' ≡ gas - 3
+  → push_n code count (held b pc gas) ≡ inl (made b stack end gas')
+push_goes code bytes count b pc gas len end v stack gas' small at pays room low high same ends read put paid =
+  let inside = read.0 in
+  let value = read.1 in
+  let enough : count - (length code - (pc + 1)) ≡ 0 = grind (same, ends, inside) in
+  let none : replicate (count - (length code - (pc + 1))) 0 ≡ [] =
+    no_padding (count - (length code - (pc + 1))) 0 enough in
+  let from : end - count ≡ pc + 1 = omega only ends in
+  grind (none, append-nil, from, small, at, pays, room, low, high, same, ends, inside, value, put, paid)
+
+-- CALLDATALOAD: the data hold the whole word, so none of its bytes is padding.
+pub word_read : (bytes : List ℕ) (start : ℕ) → start + 32 ≤ length bytes
+  → of_word (of_big_endian (buffer_read bytes start 32) % M) ≡ of_word (of_big_endian (take 32 (drop start bytes)))
+word_read bytes start inside =
+  let none : replicate (32 - (length bytes - start)) 0 ≡ [] =
+    no_padding (32 - (length bytes - start)) 0 (omega only inside) in
+  let same : buffer_read bytes start 32 ≡ take 32 (drop start bytes) = grind (none, append-nil) in
+  ap (λ l. of_word (of_big_endian l % M)) same ∙ of_word_mod (of_big_endian (take 32 (drop start bytes)))
+
+pub calldata_value : (input bytes : List ℕ) (start : ℕ) (x v : U256) → bytes ≡ input → start ≡ position x
+  → (start + 32 ≤ length bytes) × (v ≡ of_word (of_big_endian (take 32 (drop start bytes))))
+  → v ≡ of_word (of_big_endian (buffer_read input (position x) 32) % M)
+calldata_value input bytes start x v same at read =
+  let value = word_read bytes start read.0 in
+  let is = read.1 in
+  grind only (value, same, at, is)
+
+-- An instruction that touches `count` bytes of memory that the frame already has: the memory
+-- costs nothing more, and it stays as it is.
+pub reached_same : (f : frame-Frame) (x : U256) (start size sized count : ℕ)
+  → small_of x ≡ Some start → size ≡ length f.memory → 1 ≤ count → count ≤ 32
+  → (start + count + 31 < 2 ^ 64 → sized ≡ size_with size start count) → sized ≡ size
+  → 3 ≤ f.gas_left
+  → reached f x (of_word count) 3
+    ≡ inl (record { start = start; size = count; grown = length f.memory; cost = 0 }, with_gas f (f.gas_left - 3))
+reached_same f x start size sized count near many low high grows fixed pays =
+  let none : replicate (length f.memory - length f.memory) 0 ≡ [] =
+    no_padding (length f.memory - length f.memory) 0 omega in
+  let number : word (of_word count) ≡ count = word_of_word count (omega only high) in
+  let is : size_with (length f.memory) start count ≡ length f.memory = grind (near, many, grows, fixed, high) in
+  grind (none, append-nil, number, is, near, low, high, pays)
+
+-- MLOAD, in memory that already holds the word.
+pub mload_goes : (b : frame-Frame) (bytes : List ℕ) (pc gas len : ℕ) (x v : U256) (start size sized : ℕ)
+  (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ gas → 1 ≤ len → len ≤ 1024
+  → x ≡ get_or b.stack (len - 1) no_word → small_of x ≡ Some start
+  → size ≡ length b.memory → (start + 32 + 31 < 2 ^ 64 → sized ≡ size_with size start 32) → sized ≡ size
+  → bytes ≡ b.memory
+  → (start + 32 ≤ length bytes) × (v ≡ of_word (of_big_endian (take 32 (drop start bytes))))
+  → stack ≡ set b.stack (len - 1) v → gas' ≡ gas - 3 → pc' ≡ pc + 1
+  → MLOAD (held b pc gas) ≡ inl (made b stack pc' gas')
+mload_goes b bytes pc gas len x v start size sized stack pc' gas' small at pays has room top near many grows fixed
+    same read put paid moved =
+  let put' : take (len - 1 + 1) (set b.stack (len - 1) v) ≡ take (len - 1) b.stack ++ [ v ] =
+    put_at b.stack (len - 1) v (grind (at, has)) in
+  let whole : take (len - 1 + 1) (set b.stack (len - 1) v) ≡ set b.stack (len - 1) v =
+    take_of_length-le (set b.stack (len - 1) v) (grind (lengths, at, has)) in
+  let f = with_stack (held b pc gas) (take (length b.stack - 1) b.stack) in
+  let near' : small_of (get_or b.stack (length b.stack - 1) no_word) ≡ Some start = grind only (near, top, at) in
+  let low : 1 ≤ 32 = omega in
+  let high : 32 ≤ 32 = omega in
+  let area = reached_same f (get_or b.stack (length b.stack - 1) no_word) start size sized 32 near' many low high
+    grows fixed pays in
+  let value = read.1 in
+  grind (elements, lengths, area, put', whole, small, at, pays, has, room, top, same, value, put, paid, moved)
+
+-- The memory after `write_word`: the slice from `start` lends its first 32 bytes, they are
+-- replaced, and the memory gets back what the slices end as.
+pub word_written : (old new slice slice' rest rest' lent chunk' made bytes : List ℕ) (start : ℕ)
+  → slice ≡ old → slice' ≡ new
+  → rest ≡ drop start slice → slice' ≡ take start slice ++ rest'
+  → lent ≡ chunk' ++ drop 32 rest → rest' ≡ lent
+  → chunk' ≡ made → made ≡ bytes → length made ≡ 32
+  → new ≡ take start old ++ bytes ++ drop (start + length bytes) old
+word_written old new slice slice' rest rest' lent chunk' made bytes start before after from back kept ends copied is many =
+  let twice = drop-drop 32 start old in
+  let assoc = append_assoc (take start old) bytes (drop (start + 32) old) in
+  grind only (twice, assoc, before, after, from, back, kept, ends, copied, is, many)
+
+-- MSTORE, in memory that already has the room.
+pub mstore_goes : (b : frame-Frame) (pc gas len : ℕ) (x value : U256) (start size sized : ℕ) (memory : List ℕ)
+  (mid stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ gas → 2 ≤ len
+  → x ≡ get_or b.stack (len - 1) no_word → small_of x ≡ Some start
+  → size ≡ length b.memory → (start + 32 + 31 < 2 ^ 64 → sized ≡ size_with size start 32) → sized ≡ size
+  → value ≡ get_or b.stack (len - 2) no_word
+  → memory ≡ overwritten b.memory start (big_endian 32 (word value))
+  → mid ≡ take (length b.stack - 1) b.stack → stack ≡ take (length mid - 1) mid
+  → gas' ≡ gas - 3 → pc' ≡ pc + 1
+  → MSTORE (held b pc gas) ≡ inl (stored b memory stack pc' gas')
+mstore_goes b pc gas len x value start size sized memory mid stack pc' gas' small at pays has top near many grows
+    fixed second wrote first rest paid moved =
+  let s1 = take (length b.stack - 1) b.stack in
+  let s2 = take (length s1 - 1) s1 in
+  let f = with_stack (held b pc gas) s2 in
+  let near' : small_of (get_or b.stack (length b.stack - 1) no_word) ≡ Some start = grind only (near, top, at) in
+  let low : 1 ≤ 32 = omega in
+  let high : 32 ≤ 32 = omega in
+  let area = reached_same f (get_or b.stack (length b.stack - 1) no_word) start size sized 32 near' many low high
+    grows fixed pays in
+  grind (elements, lengths, area, small, at, pays, has, top, second, wrote, first, rest, paid, moved)
+
+-- MSTORE8, in memory that already has the byte.
+pub mstore8_goes : (b : frame-Frame) (pc gas len : ℕ) (x value : U256) (start size sized byte : ℕ) (memory : List ℕ)
+  (mid stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ gas → 2 ≤ len
+  → x ≡ get_or b.stack (len - 1) no_word → small_of x ≡ Some start
+  → size ≡ length b.memory → (start + 1 + 31 < 2 ^ 64 → sized ≡ size_with size start 1) → sized ≡ size
+  → start < size
+  → value ≡ get_or b.stack (len - 2) no_word → byte ≡ value.w0 % 256
+  → memory ≡ set b.memory start byte
+  → mid ≡ take (length b.stack - 1) b.stack → stack ≡ take (length mid - 1) mid
+  → gas' ≡ gas - 3 → pc' ≡ pc + 1
+  → MSTORE8 (held b pc gas) ≡ inl (stored b memory stack pc' gas')
+mstore8_goes b pc gas len x value start size sized byte memory mid stack pc' gas' small at pays has top near many
+    grows fixed inside second least wrote first rest paid moved =
+  let s1 = take (length b.stack - 1) b.stack in
+  let s2 = take (length s1 - 1) s1 in
+  let f = with_stack (held b pc gas) s2 in
+  let near' : small_of (get_or b.stack (length b.stack - 1) no_word) ≡ Some start = grind only (near, top, at) in
+  let low : 1 ≤ 1 = omega in
+  let high : 1 ≤ 32 = omega in
+  let area = reached_same f (get_or b.stack (length b.stack - 1) no_word) start size sized 1 near' many low high
+    grows fixed pays in
+  let below = get_or s1 (length s1 - 1) no_word in
+  let is : below ≡ value = grind (elements, lengths, second, at, has) in
+  let lowest : word value % 256 ≡ value.w0 % 256 = omega in
+  let spelled : word below % 256 ≡ byte = grind only (is, lowest, least) in
+  let one : overwritten b.memory start (byte ∷ []) ≡ set b.memory start byte =
+    sym (write_next b.memory start byte [] (grind only (inside, many)))
+    ∙ write_nothing (set b.memory start byte) (start + 1) in
+  let put : overwritten b.memory start (word below % 256 ∷ []) ≡ memory =
+    ap (λ n. overwritten b.memory start (n ∷ [])) spelled ∙ one ∙ sym wrote in
+  grind (elements, lengths, area, put, small, at, pays, has, top, first, rest, paid, moved)

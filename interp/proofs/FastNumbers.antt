@@ -1,0 +1,326 @@
+-- Facts about the numbers that bytes spell, for the arms of the fast loop of `src/local.rt` that
+-- read the data of a PUSH or a word of the memory. They cite no goal. The 32 facts `mask_N` and
+-- their summary `masked` are written by a script: one for each number of bytes of a PUSH.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from native.List use
+    drop-drop, drop-take, elements, get_elem?, get_or, lengths, replicate, set, take-add, take-take
+from native.Nat use mod-eq_of_lt, mul-add-mod_self_right, add-mul, mul_assoc, pow-add, pow-le-pow_right
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.engine.crate.proofs.FlowLists use number_small
+from Rattle.u256.types use U256
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, W, value, word
+from Rattle.u256.specs.Lemmas.Limbs use of_word_is
+
+-- ---- Words
+
+-- The word of a number is the word of what the number leaves modulo 2^256.
+pub of_word_mod : (n : ℕ) → of_word (n % M) ≡ of_word n
+of_word_mod n =
+  let e0 : n % M % 18446744073709551616 ≡ n % 18446744073709551616 = omega in
+  let e1 : n % M / 18446744073709551616 % 18446744073709551616 ≡ n / 18446744073709551616 % 18446744073709551616 = omega in
+  let e2 : n % M / 340282366920938463463374607431768211456 % 18446744073709551616
+      ≡ n / 340282366920938463463374607431768211456 % 18446744073709551616 = omega in
+  let e3 : n % M / 6277101735386680763835789423207666416102355444464034512896 % 18446744073709551616
+      ≡ n / 6277101735386680763835789423207666416102355444464034512896 % 18446744073709551616 = omega in
+  grind only (e0, e1, e2, e3)
+
+-- ---- Lists of bytes
+
+-- Each item of the list is a byte.
+abbrev pub Bytes : List ℕ → Type 0
+Bytes bytes = (index item : ℕ) → get_elem? bytes index ≡ Some item → item < 2 ^ 8
+
+-- The back of a list of bytes is a list of bytes.
+pub bytes_back : (front back : List ℕ) → Bytes (front ++ back) → Bytes back
+bytes_back [] back each = each
+bytes_back (byte ∷ front) back each = bytes_back front back (λ index item is. each (suc index) item is)
+
+-- The number of two lists of bytes, one after the other.
+pub number_append : (front back : List ℕ)
+  → of_big_endian (front ++ back) ≡ of_big_endian front * 256 ^ length back + of_big_endian back
+number_append [] back = grind
+number_append (byte ∷ front) back =
+  let rest = number_append front back in
+  let many : length (front ++ back) ≡ length front + length back = grind (lengths) in
+  let power : 256 ^ (length front + length back) ≡ 256 ^ length front * 256 ^ length back =
+    pow-add 256 (length front) (length back) in
+  let split : (byte * 256 ^ length front + of_big_endian front) * 256 ^ length back
+      ≡ byte * 256 ^ length front * 256 ^ length back + of_big_endian front * 256 ^ length back =
+    add-mul (byte * 256 ^ length front) (of_big_endian front) (256 ^ length back) in
+  let assoc : byte * 256 ^ length front * 256 ^ length back ≡ byte * (256 ^ length front * 256 ^ length back) =
+    mul_assoc byte (256 ^ length front) (256 ^ length back) in
+  grind only (rest, many, power, split, assoc)
+
+-- The number of the back of a list of bytes is what the number of the list leaves modulo 256 to
+-- the power of the length of the back.
+pub number_tail : (front back : List ℕ) → Bytes (front ++ back)
+  → of_big_endian (front ++ back) % 256 ^ length back ≡ of_big_endian back
+number_tail front back each =
+  let whole = number_append front back in
+  let cut = mul-add-mod_self_right (of_big_endian front) (256 ^ length back) (of_big_endian back) in
+  let small = number_small back (bytes_back front back each) in
+  let same : of_big_endian back % 256 ^ length back ≡ of_big_endian back = mod-eq_of_lt small in
+  ap (λ n. n % 256 ^ length back) whole ∙ cut ∙ same
+
+-- ---- The limbs of a word with the bytes before its last `count` masked off
+
+pub mask_1 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 256) (w1 % 1) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 256
+mask_1 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_2 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 65536) (w1 % 1) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 65536
+mask_2 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_3 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 16777216) (w1 % 1) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 16777216
+mask_3 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_4 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 4294967296) (w1 % 1) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 4294967296
+mask_4 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_5 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 1099511627776) (w1 % 1) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 1099511627776
+mask_5 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_6 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 281474976710656) (w1 % 1) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 281474976710656
+mask_6 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_7 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 72057594037927936) (w1 % 1) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 72057594037927936
+mask_7 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_8 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 1) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 18446744073709551616
+mask_8 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_9 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 256) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 4722366482869645213696
+mask_9 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_10 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 65536) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 1208925819614629174706176
+mask_10 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_11 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 16777216) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 309485009821345068724781056
+mask_11 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_12 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 4294967296) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 79228162514264337593543950336
+mask_12 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_13 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 1099511627776) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 20282409603651670423947251286016
+mask_13 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_14 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 281474976710656) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 5192296858534827628530496329220096
+mask_14 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_15 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 72057594037927936) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 1329227995784915872903807060280344576
+mask_15 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_16 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 1) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 340282366920938463463374607431768211456
+mask_16 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_17 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 256) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 87112285931760246646623899502532662132736
+mask_17 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_18 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 65536) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 22300745198530623141535718272648361505980416
+mask_18 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_19 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 16777216) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 5708990770823839524233143877797980545530986496
+mask_19 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_20 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 4294967296) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 1461501637330902918203684832716283019655932542976
+mask_20 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_21 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 1099511627776) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 374144419156711147060143317175368453031918731001856
+mask_21 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_22 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 281474976710656) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 95780971304118053647396689196894323976171195136475136
+mask_22 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_23 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 72057594037927936) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 24519928653854221733733552434404946937899825954937634816
+mask_23 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_24 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 1)
+    ≡ value w0 w1 w2 w3 % 6277101735386680763835789423207666416102355444464034512896
+mask_24 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_25 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 256)
+    ≡ value w0 w1 w2 w3 % 1606938044258990275541962092341162602522202993782792835301376
+mask_25 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_26 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 65536)
+    ≡ value w0 w1 w2 w3 % 411376139330301510538742295639337626245683966408394965837152256
+mask_26 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_27 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 16777216)
+    ≡ value w0 w1 w2 w3 % 105312291668557186697918027683670432318895095400549111254310977536
+mask_27 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_28 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 4294967296)
+    ≡ value w0 w1 w2 w3 % 26959946667150639794667015087019630673637144422540572481103610249216
+mask_28 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_29 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 1099511627776)
+    ≡ value w0 w1 w2 w3 % 6901746346790563787434755862277025452451108972170386555162524223799296
+mask_29 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_30 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 281474976710656)
+    ≡ value w0 w1 w2 w3 % 1766847064778384329583297500742918515827483896875618958121606201292619776
+mask_30 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_31 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 72057594037927936)
+    ≡ value w0 w1 w2 w3 % 452312848583266388373324160190187140051835877600158453279131187530910662656
+mask_31 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+pub mask_32 : (w0 w1 w2 w3 : ℕ) → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 18446744073709551616) (w1 % 18446744073709551616) (w2 % 18446744073709551616) (w3 % 18446744073709551616)
+    ≡ value w0 w1 w2 w3 % 115792089237316195423570985008687907853269984665640564039457584007913129639936
+mask_32 w0 w1 w2 w3 h0 h1 h2 h3 = omega
+
+-- The same for any count from 1 to 32, as the code of `immediate` computes the masks.
+pub masked : (count w0 w1 w2 w3 : ℕ) → 1 ≤ count → count ≤ 32 → w0 < W → w1 < W → w2 < W → w3 < W
+  → value (w0 % 2 ^ (8 * min count 8)) (w1 % 2 ^ (8 * min (count - 8) 8))
+      (w2 % 2 ^ (8 * min (count - 16) 8)) (w3 % 2 ^ (8 * min (count - 24) 8))
+    ≡ value w0 w1 w2 w3 % 256 ^ count
+masked zero w0 w1 w2 w3 low high h0 h1 h2 h3 = absurd (omega only low)
+masked (suc zero) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_1 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc zero)) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_2 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc zero))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_3 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc zero)))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_4 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc zero))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_5 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc zero)))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_6 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc zero))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_7 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_8 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_9 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_10 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_11 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_12 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_13 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_14 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_15 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_16 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_17 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_18 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_19 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_20 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_21 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_22 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_23 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_24 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_25 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_26 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_27 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_28 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_29 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_30 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_31 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = mask_32 w0 w1 w2 w3 h0 h1 h2 h3
+masked (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc more))))))))))))))))))))))))))))))))) w0 w1 w2 w3 low high h0 h1 h2 h3 = absurd (omega only high)
+
+-- ---- The data of a PUSH
+
+-- What `immediate` computes from the 32 bytes of the code that end at `end`: the word of the
+-- number of the last `count` of them.
+pub immediate_is : (code : List ℕ) (end count from : ℕ) (part chunk : List ℕ) (w r : U256)
+  → Bytes chunk → 1 ≤ count → count ≤ 32 → 32 ≤ end → end ≤ length code
+  → from ≡ end - 32 → part ≡ drop from (take end code) → chunk ≡ take 32 part
+  → word w ≡ of_big_endian chunk
+  → w.w0 < W → w.w1 < W → w.w2 < W → w.w3 < W
+  → r.w0 < W → r.w1 < W → r.w2 < W → r.w3 < W
+  → r.w0 ≡ w.w0 % 2 ^ (8 * min count 8) → r.w1 ≡ w.w1 % 2 ^ (8 * min (count - 8) 8)
+  → r.w2 ≡ w.w2 % 2 ^ (8 * min (count - 16) 8) → r.w3 ≡ w.w3 % 2 ^ (8 * min (count - 24) 8)
+  → r ≡ of_word (of_big_endian (take count (drop (end - count) code)) % M)
+immediate_is code end count from part chunk w r each low high far inside starts parts cuts number
+    h0 h1 h2 h3 r0 r1 r2 r3 m0 m1 m2 m3 =
+  let whole = drop (end - 32) code in
+  let front = take (32 - count) whole in
+  let back = take count (drop (end - count) code) in
+  let e1 : drop (end - 32) (take end code) ≡ take (end - (end - 32)) whole = drop-take (end - 32) end code in
+  let n1 : end - (end - 32) ≡ 32 = omega only far in
+  let e2 : take (32 - count + count) whole ≡ front ++ take count (drop (32 - count) whole) =
+    take-add (32 - count) count whole in
+  let n2 : 32 - count + count ≡ 32 = omega only high in
+  let e3 : drop (32 - count) whole ≡ drop (end - 32 + (32 - count)) code = drop-drop (32 - count) (end - 32) code in
+  let n3 : end - 32 + (32 - count) ≡ end - count = omega only (far, high) in
+  let e4 : take 32 (take 32 whole) ≡ take (min 32 32) whole = take-take 32 32 whole in
+  let split : chunk ≡ front ++ back = grind only (e1, n1, e2, n2, e3, n3, e4, starts, parts, cuts) in
+  let many : length back ≡ count = grind (lengths, inside, far, high) in
+  let each' : Bytes (front ++ back) = subst Bytes split each in
+  let cut = number_tail front back each' in
+  let small = number_small back (bytes_back front back each') in
+  let positive : 0 < 256 = omega in
+  let le : 256 ^ count ≤ 256 ^ 32 = pow-le-pow_right positive high in
+  let top : 256 ^ 32 ≡ M = refl in
+  let below : of_big_endian back < M = grind only (small, many, le, top) in
+  let fits : of_big_endian back % M ≡ of_big_endian back = mod-eq_of_lt below in
+  let mask = masked count w.w0 w.w1 w.w2 w.w3 low high h0 h1 h2 h3 in
+  let value : word r ≡ of_big_endian back % M = grind only (mask, m0, m1, m2, m3, number, split, cut, many, fits) in
+  of_word_is r (of_big_endian back % M) r0 r1 r2 r3 value
+
+-- What `early` computes from the `count` bytes of the code that end at `end`.
+pub early_is : (code : List ℕ) (end count : ℕ) (bytes : List ℕ) (r : U256)
+  → count ≤ end → end ≤ length code → bytes ≡ drop (end - count) (take end code)
+  → r.w0 < W → r.w1 < W → r.w2 < W → r.w3 < W
+  → word r ≡ of_big_endian bytes % M
+  → r ≡ of_word (of_big_endian (take count (drop (end - count) code)) % M)
+early_is code end count bytes r low inside parts r0 r1 r2 r3 number =
+  let e1 : drop (end - count) (take end code) ≡ take (end - (end - count)) (drop (end - count) code) =
+    drop-take (end - count) end code in
+  let n1 : end - (end - count) ≡ count = omega only low in
+  let value : word r ≡ of_big_endian (take count (drop (end - count) code)) % M =
+    grind only (e1, n1, parts, number) in
+  of_word_is r (of_big_endian (take count (drop (end - count) code)) % M) r0 r1 r2 r3 value
