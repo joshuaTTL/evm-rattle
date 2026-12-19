@@ -53,8 +53,8 @@ frame-impl-Frame-peek-returns-clause-step known =
   ]
 
 -- The gas sums do not saturate for a memory below 2^37 bytes.
-pub frame-memory_cost-returns : goal.frame-memory_cost-returns-goal
-frame-memory_cost-returns known = λ fits.
+pub frame-memory_cost-returns-clause-cost : goal.frame-memory_cost-returns-clause-cost-goal
+frame-memory_cost-returns-clause-cost known = λ fits.
   let square = small_square known.words.result (grind) in
   grind (square)
 

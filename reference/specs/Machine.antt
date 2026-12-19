@@ -32,6 +32,13 @@ words size = (size + 31) / 32
 abbrev pub memory_cost : ℕ → ℕ
 memory_cost size = 3 * words size + words size * words size / 512
 
+-- What the code computes for `memory_cost`: each step stops at the largest `u64`. It is
+-- `memory_cost size` when `size + 31 < 2^37`, and no frame can pay for more.
+abbrev pub saturated_memory_cost : ℕ → ℕ
+saturated_memory_cost size =
+  min (min (min (size + 31) LIMIT / 32 * 3) LIMIT
+       + min (min (size + 31) LIMIT / 32 * (min (size + 31) LIMIT / 32)) LIMIT / 512) LIMIT
+
 -- The memory size, a multiple of 32, that covers `current` bytes and the range. An empty range
 -- needs nothing, wherever it starts.
 abbrev pub size_with : ℕ → ℕ → ℕ → ℕ

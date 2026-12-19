@@ -60,7 +60,8 @@ pub fn valid_jump_destinations(code: &[u8]) -> Vec<bool>
 
 /// `calculate_memory_gas_cost`
 pub fn memory_cost(size_in_bytes: u64) -> u64
-    ensures { size_in_bytes + 31 < 2 ^ 37 → result ≡ specs.memory_cost size_in_bytes }
+    ensures cost { size_in_bytes + 31 < 2 ^ 37 → result ≡ specs.memory_cost size_in_bytes }
+    ensures saturated { result ≡ specs.saturated_memory_cost size_in_bytes }
 {
     let words = size_in_bytes.saturating_add(31) / 32;
     words.saturating_mul(3).saturating_add(words.saturating_mul(words) / 512)
@@ -238,7 +239,8 @@ impl Frame {
 
     /// `calculate_gas_extend_memory(..).cost`, for growing the memory to `size`.
     pub fn extension_cost(&self, size: usize) -> u64
-        ensures { size + 31 < 2 ^ 37 → length self.now.memory + 31 < 2 ^ 37 → result ≡ specs.extension_cost self.now size }
+        ensures cost { size + 31 < 2 ^ 37 → length self.now.memory + 31 < 2 ^ 37 → result ≡ specs.extension_cost self.now size }
+        ensures none { size ≡ length self.now.memory → result ≡ 0 }
     {
         memory_cost(size as u64).saturating_sub(memory_cost(self.memory.len() as u64))
     }

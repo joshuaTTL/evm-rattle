@@ -101,7 +101,7 @@ struct Touch {
 }
 
 fn touch(frame: &Frame, start: U256, size: U256) -> Result<Touch, Exit>
-    ensures { length frame.now.memory + 31 < 2 ^ 37 → elim (specs.touched frame.now start size) [ inl it ↦ result ≡ Ok it | inr exit ↦ result ≡ Err exit ] }
+    ensures { elim (specs.touched frame.now start size) [ inl it ↦ result ≡ Ok it | inr exit ↦ result ≡ Err exit ] }
 {
     let (start, size) = range(start, size)?;
     let grown = frame.size_with(frame.memory.len(), start, size);
