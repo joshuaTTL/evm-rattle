@@ -384,6 +384,46 @@ Times are UTC, read with `date` on the server.
   the loop" holds by construction and not by a check. Decision: these run while the calls
   helper finishes L4's three open items; speed changes stop when the ladder is done or at the
   3-hour mark, whichever is first, and the held-out workloads stay untouched until then.
+- 20:26 The message specification answers for MODEXP too (merged; both proved builds exit 0,
+  binaries unchanged). No precompile address is without an answer any more.
+- 20:32 **L4 reached, and with it L5.** Merged the statement without fuel (commit 065fd72; both
+  proved builds exit 0; reference binary 051bb8c6…, fast 6c8034a1…, unchanged; suite 11,990
+  pass on each; 0 of 14,664 jobs differ).
+  - `engine::process_message_call` has the clause `whole`: its result and the host it leaves
+    are `specs.message_call env host message`, for every environment, host and message.
+    `message_call` is the fuel specification at the fuel `call_fuel m.gas = m.gas + 2356226`,
+    proved always to answer: a host instruction sends at most one message one level deeper
+    with at most the frame's gas plus the stipend, none below depth 1024; no instruction inside
+    a frame raises the gas; a frame that goes on after a host instruction has less gas; every
+    precompile answers.
+  - I added to `tx::run` the clause `unconditional`: `phases.Whole (phases.run (λ env world
+    message. Some (enginespecs.message_call env world message)) host.old prepared.now tx.now)
+    result host.new`. With an engine that always answers, `phases.run` is always `Some`, so
+    this says for every host, prepared transaction and transaction: the receipt or the
+    rejection, and the host left, are that function of the inputs. The default tactic proves
+    it in both variants. Checked that it bites: `host.increment_nonce(sender)` put after the
+    engine call leaves the goals `returns-clause-whole` and `returns-clause-unconditional`
+    open (build exit 1); restored.
+  - Why this is L4: `tx::prepare` and `tx::run` are what `cli` calls for a transaction; in
+    both variants they are proved equal to the same specification functions (`tx/specs/`,
+    and the engine's `specs/` which are the same text in both), so for one whole transaction
+    the fast variant returns what the reference returns: the receipt (status, gas used,
+    output) and the host left (accounts, storage, logs, the refund counter), through nested
+    calls, creates, reverts and refunds.
+  - Why L5 now counts: its two contracts (`keccak256`, `sha256` equal to plain specifications)
+    were proved early, out of order; with L3 and L4 reached the ladder is climbed in order.
+  - Still not said (for RESULTS.md): the outer loop's run-time gas check is in the
+    specification, not proved unreachable for host instructions (helper on it; it does not
+    affect the equality of the variants); `cli` is L0; the specification functions are this
+    project's own reading of the rules, tested by the fixtures, not proved against the Python
+    specification; shared text is by a check until the shared build is merged.
+  The ladder is done 4.4 hours in. Decision: the spec says to move to final measurements "at 3
+  hours left or when the ladder is done". I read "done" as including the open strengthening
+  that is already running and bounded (the gas-check lemma, the shared build, the two speed
+  helpers, each asked to hand back within about 90 minutes): they finish and are merged or
+  dropped by about 22:15 UTC, then final measurements start on a quiet machine. Nothing new
+  is started.
+
 
 
 

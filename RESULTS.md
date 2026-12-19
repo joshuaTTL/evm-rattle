@@ -1,32 +1,32 @@
 # evm-rattle results
 
-Commit: b1fe95c (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
-Wall-clock used: 4.1 hours of 24 (in progress) · Level reached: reference L3, fast L3 (L4 in progress: see "Toward L4"; L5's contracts are proved too)
+Commit: 065fd72 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Wall-clock used: 4.4 hours of 24 (in progress) · Level reached: reference L5, fast L5
 
 ## Headline
 - Conformance (proved fast | proved reference): fast 11,990/11,990 pass, 0 fail, 2,674 unsupported | reference 11,990/11,990 pass, 0 fail, 2,674 unsupported
 - revme on the same fixtures: 14,636/14,664 (revme never executes the other 28 entries)
 - Speed, fast vs revm, geometric mean over not reached workloads: not reached (final timings not taken yet; an early figure is under Speed)
 - Speed, fast vs evmone advanced: not reached
-- Proof: 0 open goals at L3, 0 axioms, 0 foreign functions, 0 unsafe blocks
+- Proof: 0 open goals at L5, 0 axioms, 0 foreign functions, 0 unsafe blocks
 - Planted bugs refused by the proved build: not reached
 
 ## What is proved
-Level L3, both variants: `bazel build //cli:evm-rattle` (the proved O3 build of the `reference`
+Level L5, both variants: `bazel build //cli:evm-rattle` (the proved O3 build of the `reference`
 variant) and `bazel build //cli:evm-rattle --define=variant=fast` each exit 0 with the contracts
 below in place.
 
 | Crate | Level | Lines of code | Lines of spec | Lines of proof | Open goals |
 |---|---|---:|---:|---:|---:|
 | u256 | L2 | 877 | 341 | 1,641 | 0 |
-| keccak | L1, and L5's contract | 218 | 163 | 408 | 0 |
+| keccak | L5 | 218 | 163 | 408 | 0 |
 | common | L1 | 119 | 0 | 1 | 0 |
-| host | L1; every function equals a specification function (L3's host, and toward L4) | 742 | 671 | 1,625 | 0 |
-| precompiles | L1; L5's contract for SHA-256; the whole result of each of the five (toward L4) | 1,099 | 1,127 | 2,651 | 0 |
-| reference | L3 | 1,790 | 2,031 | 3,236 | 0 |
-| tx | L1; `check`, `prepare`, `run` as functions (toward L4) | 698 | 772 | 676 | 0 |
+| host | L4 (every function equals a specification function) | 742 | 671 | 1,625 | 0 |
+| precompiles | L5 (SHA-256), L4 (the whole result of each of the five) | 1,099 | 1,127 | 2,651 | 0 |
+| reference | L4 | 1,795 | 2,048 | 3,603 | 0 |
+| tx | L4 | 698 | 773 | 676 | 0 |
 | cli | L0 | 480 | 3 | 1 | 0 |
-| interp (fast), its own lines only | L3 | 1,535 | 31 | 2,339 | 0 |
+| interp (fast), its own lines only | L4 | 1,535 | 31 | 2,339 | 0 |
 
 Lines are counted by `tools/count_lines.py`: code is the non-blank lines of `src/`, without
 contract clauses and the brace that follows them; spec is the contract clauses and `specs/`; proof is `proofs/` and `lemmas/`.
@@ -66,8 +66,31 @@ name does not have.
   a specification function of the host's value (`host/specs/`), and the frame's contracts are
   stated over those functions, so the sequence of host calls with their arguments is part of
   what is proved equal.
-- **L5's contracts** (proved, but the level is not claimed while L4 is open):
-  `keccak::keccak256` equals a plain specification of Keccak-256 (FIPS 202, with Ethereum's
+- **L4**: for one whole transaction, the fast variant returns what the reference returns.
+  `tx::prepare` and `tx::run` are what the binary calls for a transaction. In both variants'
+  builds they are proved equal to the same specification functions:
+  - `tx::prepare block tx` is `checks.prepared_of block tx` (`tx/specs/Check.antt`): which
+    rejection in which order of tests, when the answer is "unsupported: the sender would have
+    to be recovered", and every field of what is prepared.
+  - `tx::run host prepared tx`: the receipt (status, gas used, output) or the rejection, and
+    the host left (accounts, balances, nonces, code, storage, logs, the refund counter), are
+    `phases.run (message_call) host prepared tx` (`tx/specs/Run.antt`), for every host,
+    prepared transaction and transaction, with no hypothesis (clause `unconditional`).
+  - Under it, `engine::process_message_call` is `specs.message_call env host message`
+    (`reference/specs/Messages.antt`) for every input: the processing of a message, with its
+    nested calls and creates, reverts with rollback, SELFDESTRUCT, the EIP-7702 delegations
+    and the precompiles, defined by recursion on a fuel (one unit a turn of the frame loop or
+    a level of depth) and taken at a fuel that is proved always to be enough
+    (`call_fuel gas = gas + 2356226`: the gas goes down at every turn, the depth stops at 1024).
+  - Under that, each of `process_message`, `process_create_message`, `execute`, the outer
+    loop, the calls, the creates, every instruction, and every function of `host` and of
+    `precompiles::run` equals a specification function (see L3 and the rules listed below).
+  The rules inside are functions with plain definitions (`reference/specs/Rules.antt`,
+  `specs/Calls.antt`, `tx/specs/{Lib,Fees}.antt`, `precompiles/specs/Gas.antt`): the 63/64 rule
+  and the stipend, SSTORE gas and refunds, the costs of LOG, SELFDESTRUCT, CREATE and the
+  calls, code deposit, the CREATE and CREATE2 addresses, intrinsic gas, the floor, the refund
+  cap, the fees, the blob gas price, precompile gas.
+- **L5**: `keccak::keccak256` equals a plain specification of Keccak-256 (FIPS 202, with Ethereum's
   0x01 .. 0x80 padding) and `precompiles::sha256::sha256` equals one of SHA-256 (FIPS 180-4), for
   every input. Each specification is itself tested: the checker evaluates it on known messages
   (`keccak/specs/Tests.antt`, `precompiles/specs/Sha256Tests.antt`) and gets the digests that
@@ -75,35 +98,17 @@ name does not have.
   written from its paper, and the BLAKE2 precompile equals RFC 7693's function F in EIP-152's
   wire format, both tested the same way; and MODEXP's output is `base ^ exponent % modulus`
   written big-endian in the modulus's length, for every input.
-- **Toward L4** (not a level yet), proved in both variants' builds:
-  - A message: `process_message`, `process_create_message`, `execute`, `set_delegation` and
-    `process_message_call` equal specification functions (`reference/specs/Messages.antt`)
-    that recurse on a fuel: one unit for each turn of the outer loop and each level of call
-    depth. Each contract reads: for every fuel and answer, if the specification at that fuel
-    gives the answer, then the result and the host left are that answer. Also proved: more
-    fuel never changes an answer.
-  - A transaction: `tx::check` and `tx::prepare` equal specification functions (which
-    rejection, in which order of tests; every field of what is prepared), and `tx::run`'s
-    receipt and the host it leaves are `phases.run (process_message_call fuel) host prepared
-    tx` wherever that gives an answer (`tx/specs/`).
-  - The rules inside: the 63/64 rule and the stipend, SSTORE gas and refunds, the costs of
-    LOG, SELFDESTRUCT, CREATE and the calls, code deposit, the CREATE and CREATE2 addresses,
-    intrinsic gas, the floor, the refund cap, fees, the blob gas price, precompile gas.
-  What is missing for L4:
-  1. No clause says yet that for every input some fuel gives an answer. Until then the
-     transaction statement is conditional on the specification answering.
-  2. A message that runs MODEXP has no answer in the message specification yet. (MODEXP itself
-     now equals `base ^ exponent % modulus` in the EIP's format for every input; the message
-     specification has to take it in.)
-  3. The outer loop checks at run time that a host instruction which leaves the frame running
-     lowered the gas, and the specification has that check in it; it is not yet proved that
-     the check never fires.
 
 ## What is not proved
 - The reference interpreter is tested against Ethereum's fixtures, not proved against the official specification.
   The specification functions named above are this project's own, written to be read against
   the Python specification, and checked against it only by the conformance tests.
-- L4 and L5 are not reached yet: see "Toward L4" for what is proved and what is missing.
+- What L3 and L4 compare is the two variants with each other, through specification functions
+  that both are proved equal to. That those functions are Ethereum's rules is tested, not proved.
+- The outer loop checks at run time that an instruction which asks the host and leaves the
+  frame running lowered the gas, and the message specification has that check in it (the answer
+  would be UNSUPPORTED `internal-fault`, in both variants alike). That it never fires is not
+  proved yet.
 - The two variants are "the same text" outside `local.rt` by a check (`tools/sync_interp.sh
   --check`), not by construction: `interp/` holds copies of the reference's files.
 - `u256` functions without an L2 contract: `saturating_u64`, `new`, and Knuth's division
@@ -118,7 +123,7 @@ name does not have.
 - At L1 the interpreter loop ends because the gas that is left goes down, and the loop checks
   this at run time after each instruction (an instruction that charged nothing would end the run
   with `internal-fault`). For the instructions inside a frame it is proved that the check never
-  fires; for the instructions that ask the host it is not yet.
+  fires; for the instructions that ask the host see above.
 - `host::revert` is proved to be the function the code computes (`specs.reverted`); that this
   function gives back the accounts as they were at the checkpoint is not proved.
 - `cli` (reading the job, loading the state, writing the result) is at L0: what it passes to
