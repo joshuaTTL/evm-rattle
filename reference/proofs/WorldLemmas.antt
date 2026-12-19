@@ -1,0 +1,87 @@
+-- Facts about the instructions that use the host (`specs/World.antt`), for whoever chains them:
+-- what the host of SLOAD comes to, that each instruction that goes on lowers the gas, and that
+-- none of them reverts. These cite no goal.
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, has_some
+from Rattle.engine.types use Halt, Revert, frame-Exit, frame-Frame
+from Rattle.engine.specs.Machine use charged, finished, popped, zero
+from Rattle.engine.specs.World use Aborts, Act, Proceeds, Unwinds, selfbalance, sload, tload, tstore, under, within
+from Rattle.host.types use Host
+from Rattle.host.specs.State use changed_slot, checked, slot_warm, storage, warm_slot, with_slot_warm, with_storage
+from Rattle.host.specs.Lemmas.Storage use storage_after_warm_slot
+from Rattle.u256.types use U256
+from native.List use get_elem?, get_elem?-eq-none, get_or
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- The host of SLOAD
+
+-- Reading an account after warming one of its slots finds the fault flag as the warming left
+-- it: the read changes nothing more.
+pub checked_warm_slot : (h : Host) (index : ℕ) (key : U256)
+  → checked (warm_slot h index key) index ≡ warm_slot h index key
+checked_warm_slot h index key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let slots = changed_slot (λ slot. with_slot_warm slot true) it.0.storage key in
+      grind (it.1, at_set_same h.accounts index (with_storage it.0 slots) fits)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- SLOAD in plain words: the host that it leaves once the key is popped is the host with the slot
+-- warm, and the value that it pushes is the value that the slot had before.
+pub sload_plain : (f : frame-Frame) (h : Host)
+  → sload f h ≡
+      under h (popped f) (λ a.
+      under (warm_slot h f.target a.0) (charged a.1 (cond (slot_warm h f.target a.0) 100 2100)) (λ paid.
+      within (warm_slot h f.target a.0) (finished paid (storage h f.target a.0))))
+sload_plain f h =
+  let key = get_or f.stack (length f.stack - 1) zero in
+  let same_host : checked (warm_slot h f.target key) f.target ≡ warm_slot h f.target key =
+    checked_warm_slot h f.target key in
+  let same_value : storage (warm_slot h f.target key) f.target key ≡ storage h f.target key =
+    storage_after_warm_slot h f.target f.target key key in
+  grind only (same_host, same_value)
+
+-- ---- The gas
+
+-- Each of these instructions lowers the gas when it goes on, so a loop over them ends.
+pub sload_spends : (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → sload f h ≡ Proceeds next world → next.gas_left < f.gas_left
+sload_spends f h next world is = grind (is)
+
+pub tload_spends : (target : U256) (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → tload target f h ≡ Proceeds next world → next.gas_left < f.gas_left
+tload_spends target f h next world is = grind (is)
+
+pub tstore_spends : (target : U256) (is_static : Bool) (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → tstore target is_static f h ≡ Proceeds next world → next.gas_left < f.gas_left
+tstore_spends target is_static f h next world is = grind (is)
+
+pub selfbalance_spends : (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → selfbalance f h ≡ Proceeds next world → next.gas_left < f.gas_left
+selfbalance_spends f h next world is = grind (is)
+
+-- ---- No revert
+
+-- None of these instructions reverts: each goes on or fails.
+pub sload_quiet : (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → sload f h ≢ Unwinds kept world
+sload_quiet f h kept world is = grind (is)
+
+pub tload_quiet : (target : U256) (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → tload target f h ≢ Unwinds kept world
+tload_quiet target f h kept world is = grind (is)
+
+pub tstore_quiet : (target : U256) (is_static : Bool) (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → tstore target is_static f h ≢ Unwinds kept world
+tstore_quiet target is_static f h kept world is = grind (is)
+
+pub selfbalance_quiet : (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → selfbalance f h ≢ Unwinds kept world
+selfbalance_quiet f h kept world is = grind (is)
