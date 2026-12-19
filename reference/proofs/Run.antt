@@ -1,6 +1,6 @@
 -- KECCAK256 and the dispatcher `local`: the goals that the default tactic leaves. (The goals of
--- the loop inside the frame are answered in Local.antt, the one proof file that the plain
--- interpreter and the fast one do not share.)
+-- the loop inside the frame are answered in Local.antt, of which the fast interpreter has its
+-- own: this file is the same for both.)
 from RattleGenerated.Prelude use ThisTarget
 mod Run {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero

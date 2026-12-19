@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes interp/src/local.rt (the fast loop with its contract) and arms.json (what each `continue` is).
+"""Writes interp/fast/src/local.rt (the fast loop with its contract) and arms.json (what each `continue` is).
 Usage: gen2.py OUT ARMS.json [stage]"""
 import sys, json
 out = sys.argv[1]

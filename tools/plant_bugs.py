@@ -163,11 +163,8 @@ def main():
             print("%-16s NOT PLANTED: %s" % (name, problem), flush=True)
             continue
         entry["planted"] = True
-        # A file that the fast variant shares is the same text in `interp/`: tools/sync_interp.sh
-        # (if the repository has it) copies it there, as the build of the fast variant expects.
-        if os.path.exists(os.path.join(work, "tools/sync_interp.sh")):
-            subprocess.call("tools/sync_interp.sh", cwd=work, shell=True,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Nothing to do for the fast variant: its build takes the files of `reference/` itself
+        # (interp/BUILD.bazel), so a bug planted in a shared file is in both variants.
         for variant in variants:
             define = "" if variant == "reference" else " --define=variant=%s" % variant
             log = os.path.join(out, "%s.%s.log" % (name, variant))

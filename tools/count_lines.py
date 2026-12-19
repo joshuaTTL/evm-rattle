@@ -9,9 +9,12 @@
 
 Comments are counted with the file that they are in.
 
-`interp` (the fast variant) holds copies of the files of `reference` (tools/sync_interp.sh keeps
-them the same) and its own loop. Its row counts only its own lines: a line of a file of `interp`
-is left out when the file of the same name in `reference` has the same line.
+`interp` (the fast variant) is built from the files of `reference` and stores none of them: its
+own files are under `interp/fast/` (the loop inside the frame, the loop's invariants and the
+proofs of the loop), at the paths that they have in the crate. Its row counts those files, and
+of them only its own lines: a line is left out when the file at the same path in `reference` has
+the same line (the plain loop, which the fast loop keeps for a frame that comes in not running,
+and its answers).
 """
 import glob
 from collections import Counter
@@ -19,6 +22,8 @@ import os
 import sys
 
 CRATES = ["u256", "keccak", "common", "host", "precompiles", "reference", "tx", "cli", "interp"]
+# Where the files of a crate are, if not in the crate's own folder.
+FOLDERS = {"interp": os.path.join("interp", "fast")}
 CLAUSES = ("requires", "ensures", "always", "ghost ")
 
 
@@ -32,7 +37,7 @@ def own(path, root, crate):
     lines = nonblank(path)
     if crate != "interp":
         return [(line, True) for line in lines]
-    twin = os.path.join(root, "reference", os.path.relpath(path, os.path.join(root, crate)))
+    twin = os.path.join(root, "reference", os.path.relpath(path, folder(root, crate)))
     theirs = Counter(nonblank(twin)) if os.path.exists(twin) else Counter()
     out = []
     for line in lines:
@@ -42,6 +47,10 @@ def own(path, root, crate):
         else:
             out.append((line, True))
     return out
+
+
+def folder(root, crate):
+    return os.path.join(root, FOLDERS.get(crate, crate))
 
 
 def split_source(lines):
@@ -69,17 +78,18 @@ def main():
     print("|---|---:|---:|---:|")
     for crate in CRATES:
         code = spec = proof = 0
-        for path in sorted(glob.glob(os.path.join(root, crate, "src", "*.rt"))):
+        here = folder(root, crate)
+        for path in sorted(glob.glob(os.path.join(here, "src", "*.rt"))):
             c, s = split_source(own(path, root, crate))
             code += c
             spec += s
-        for path in sorted(glob.glob(os.path.join(root, crate, "specs", "**", "*.antt"), recursive=True)):
-            if os.path.relpath(path, os.path.join(root, crate)) == os.path.join("specs", "Lemmas.antt"):
+        for path in sorted(glob.glob(os.path.join(here, "specs", "**", "*.antt"), recursive=True)):
+            if os.path.relpath(path, here) == os.path.join("specs", "Lemmas.antt"):
                 proof += count(own(path, root, crate))
             else:
                 spec += count(own(path, root, crate))
-        for folder in ("proofs", "lemmas"):
-            for path in sorted(glob.glob(os.path.join(root, crate, folder, "**", "*.antt"), recursive=True)):
+        for name in ("proofs", "lemmas"):
+            for path in sorted(glob.glob(os.path.join(here, name, "**", "*.antt"), recursive=True)):
                 proof += count(own(path, root, crate))
         print(f"| {crate} | {code:,} | {spec:,} | {proof:,} |")
 

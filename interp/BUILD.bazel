@@ -19,7 +19,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 #
 # A package can't list another one's files, so the shared names are here. A file that is added to
 # //reference and not here fails this build (its `mod` line is in the shared `lib.rt` or
-# `Lib.antt`), and `tools/check_shared.sh` says which.
+# `Lib.antt`), and `tools/check_shared.py` says which.
 
 SHARED_SOURCES = [
     "address.rt",
@@ -129,6 +129,15 @@ genrule(
     cmd = "sed 's|^pub mod Local$$|pub mod Local\\npub mod FastNumbers\\npub mod FastLemmas\\npub mod FastRun|' $< > $@" +
           " && test $$(grep -c '^pub mod Fast' $@) = 3" +
           " && test $$(diff $< $@ | grep -c '^[<>]') = 3",
+)
+
+# The files of the crate, as the build puts them together, without proving anything:
+# `bazel build //interp:crate_files`, then see bazel-bin/interp/{src,specs,proofs}.
+filegroup(
+    name = "crate_files",
+    srcs = ["src/" + name for name in SHARED_SOURCES + OWN_SOURCES] + ["src/frame.rt"] +
+           ["specs/" + name for name in SHARED_SPECS] +
+           ["proofs/" + name for name in SHARED_PROOFS + OWN_PROOFS] + ["proofs/Lib.antt"],
 )
 
 rattle_library(
