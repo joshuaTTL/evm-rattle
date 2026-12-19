@@ -15,9 +15,10 @@ from Rattle.engine.specs.Machine use
 from Rattle.engine.specs.Machine use
     extended, extension_cost, memory_cost, overwritten, range, size_with, sliced, touched, with_memory, written
 from Rattle.engine.specs.Machine use small as small_of
+from Rattle.engine.specs.Machine use words
 from Rattle.engine.specs.Machine use zero as no_word
-from Rattle.engine.specs.Flow use dup_n, push_n, reached, swap_n
-from Rattle.engine.specs.Flow use mload as MLOAD, mstore as MSTORE, mstore8 as MSTORE8
+from Rattle.engine.specs.Flow use copy_size, dup_n, push_n, reached, swap_n
+from Rattle.engine.specs.Flow use mcopy as MCOPY, mload as MLOAD, mstore as MSTORE, mstore8 as MSTORE8
 from Rattle.engine.specs.Flow use gas as GAS, jump as JUMP, jumpdest as JUMPDEST, jumpi as JUMPI, pop as POP
 from Rattle.engine.specs.Run use
     Does, Ends, Failed, Fails, Goes, Outcome, Reverted, Reverts, Step, Stopped, asks_host, continued,
@@ -421,3 +422,57 @@ mstore8_goes b pc gas len x value start size sized byte memory mid stack pc' gas
   let put : overwritten b.memory start (word below % 256 ∷ []) ≡ memory =
     ap (λ n. overwritten b.memory start (n ∷ [])) spelled ∙ one ∙ sym wrote in
   grind (elements, lengths, area, put, small, at, pays, has, top, first, rest, paid, moved)
+
+-- The memory after `copy_bytes`: the slice of the memory gets the bytes of the source range at
+-- the destination.
+pub bytes_copied : (old new slice slice' : List ℕ) (source destination size : ℕ)
+  → slice ≡ old → slice' ≡ new → source + size ≤ length old
+  → slice' ≡ take destination slice ++ (take size (drop source slice) ++ drop (destination + size) slice)
+  → new ≡ take destination old ++ take size (drop source old) ++ drop (destination + length (take size (drop source old))) old
+bytes_copied old new slice slice' source destination size before after fits copied =
+  let many : length (take size (drop source old)) ≡ size = grind (lengths, fits) in
+  let assoc = append_assoc (take destination old) (take size (drop source old)) (drop (destination + size) old) in
+  grind only (many, assoc, before, after, copied)
+
+-- MCOPY of a range that is not empty, in memory that already holds both ranges.
+pub mcopy_goes : (b : frame-Frame) (pc gas len : ℕ) (to from count : U256)
+  (destination source size have sized resized cost : ℕ) (memory : List ℕ) (stack : List U256) (pc' gas' : ℕ)
+  → pc < 9223372036854775808 → len ≡ length b.stack → 3 ≤ len
+  → to ≡ get_or b.stack (len - 1) no_word → from ≡ get_or b.stack (len - 2) no_word
+  → count ≡ get_or b.stack (len - 3) no_word
+  → small_of to ≡ Some destination → small_of from ≡ Some source → small_of count ≡ Some size
+  → have ≡ length b.memory → 1 ≤ size
+  → (source + size + 31 < 2 ^ 64 → sized ≡ size_with have source size) → sized ≡ have
+  → (destination + size + 31 < 2 ^ 64 → resized ≡ size_with have destination size) → resized ≡ have
+  → source + size ≤ have → destination + size ≤ have
+  → (size ≤ 4294967296 → cost ≡ 3 * words size + 3) → cost ≤ gas
+  → memory ≡ overwritten b.memory destination (take size (drop source b.memory))
+  → stack ≡ take (len - 3) b.stack → gas' ≡ gas - cost → pc' ≡ pc + 1
+  → MCOPY (held b pc gas) ≡ inl (stored b memory stack pc' gas')
+mcopy_goes b pc gas len to from count destination source size have sized resized cost memory stack pc' gas'
+    small at has top second third near_to near_from near_count many some grows fixed regrows refixed
+    source_fits destination_fits costs pays wrote cut paid moved =
+  let s1 = take (length b.stack - 1) b.stack in
+  let s2 = take (length s1 - 1) s1 in
+  let s3 = take (length s2 - 1) s2 in
+  let twice = take-take (len - 2) (len - 1) b.stack in
+  let thrice = take-take (len - 3) (len - 2) b.stack in
+  let is_from : get_or s1 (length s1 - 1) no_word ≡ from = grind (elements, lengths, second, at, has) in
+  let is_count : get_or s2 (length s2 - 1) no_word ≡ count = grind (elements, lengths, twice, third, at, has) in
+  let is_stack : s3 ≡ stack = grind (lengths, twice, thrice, cut, at, has) in
+  let d : (destination ≡ word to) × (word to ≤ 4294967296) = grind (near_to) in
+  let s : (source ≡ word from) × (word from ≤ 4294967296) = grind (near_from) in
+  let n : (size ≡ word count) × (word count ≤ 4294967296) = grind (near_count) in
+  let d0 = d.0 in
+  let d1 = d.1 in
+  let s0 = s.0 in
+  let s1' = s.1 in
+  let n0 = n.0 in
+  let n1 = n.1 in
+  let grown : copy_size (length b.memory) source destination size ≡ length b.memory =
+    grind (many, grows, fixed, regrows, refixed, d0, d1, s0, s1', n0, n1) in
+  let none : replicate (length b.memory - length b.memory) 0 ≡ [] =
+    no_padding (length b.memory - length b.memory) 0 omega in
+  let price : cost ≡ 3 * words size + 3 = costs (grind only (n0, n1)) in
+  grind (elements, lengths, is_from, is_count, is_stack, d0, d1, s0, s1', n0, n1, grown, none, append-nil, price,
+    small, at, has, top, some, pays, wrote, paid, moved)

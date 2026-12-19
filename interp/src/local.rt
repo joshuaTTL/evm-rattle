@@ -27,6 +27,7 @@
 use crate::frame::{Exit, Frame, fault, position, small, words_of};
 use crate::ops::{self, Stop};
 use common::{Env, Message};
+use core::slice::copy_run;
 use u256::U256;
 
 ghost { use Rattle.u256.specs as u256specs };
@@ -167,6 +168,24 @@ fn write_byte(memory: &mut Vec<u8>, start: usize, byte: u8)
     ensures { memory.new ≡ set memory.old start byte }
 {
     memory[start] = byte;
+}
+
+/// MCOPY's gas in memory that needs not grow: 3 and 3 for each word.
+#[inline(always)]
+fn copy_cost(size: usize) -> u64
+    ensures { size ≤ 4294967296 → result ≡ 3 * specs.words size + 3 }
+{
+    words_of(size).saturating_mul(3).saturating_add(VERY_LOW)
+}
+
+/// Copies `size` bytes of the memory from `source` to `destination`, in memory that holds both
+/// ranges. The ranges may overlap: the bytes written are those that the source range had.
+#[inline(always)]
+fn copy_bytes(memory: &mut Vec<u8>, source: usize, destination: usize, size: usize)
+    requires { (source + size ≤ length memory.old) × (destination + size ≤ length memory.old) }
+    ensures { memory.new ≡ specs.overwritten memory.old destination (take size (drop source memory.old)) }
+{
+    copy_run(memory, source, destination, size);
 }
 
 /// The low `count` bytes of the limb: all of it for a count of 8 or more.
@@ -851,6 +870,37 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
                     gas -= JUMPDEST;
                     pc += 1;
                     continue;
+                }
+            }
+            // MCOPY of a range that is not empty, when the memory already holds both ranges
+            0x5e => {
+                let len = frame.stack.len();
+                if len >= 3 {
+                    let to = item(&frame.stack, len - 1);
+                    let from = item(&frame.stack, len - 2);
+                    let count = item(&frame.stack, len - 3);
+                    if let Some(destination) = small(to) {
+                        if let Some(source) = small(from) {
+                            if let Some(size) = small(count) {
+                                let have = frame.memory.len();
+                                if size >= 1
+                                    && frame.size_with(have, source, size) == have
+                                    && frame.size_with(have, destination, size) == have
+                                    && source + size <= have
+                                    && destination + size <= have
+                                {
+                                    let cost = copy_cost(size);
+                                    if gas >= cost {
+                                        copy_bytes(&mut frame.memory, source, destination, size);
+                                        frame.stack.truncate(len - 3);
+                                        gas -= cost;
+                                        pc += 1;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             // PUSH0
