@@ -1,0 +1,175 @@
+-- One instruction by its opcode, and a frame run from one instruction that asks the host to the
+-- next.
+--
+-- The instructions are of two kinds. Those that ask the host read or write an account, the
+-- storage or the logs, or start another frame: `asks_host`. Every other instruction is a
+-- function of the frame, the environment and the message alone: `local`. A run takes the frame
+-- through instructions of the second kind until the frame ends or the instruction at the counter
+-- is of the first kind: `run`. It never sees the host.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from Rattle.common.types use Env, Message
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.engine.types use Done, Halt, Host, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
+from Rattle.engine.specs.Machine use and_then, charged, extended, finished, popped, sliced, touched, words
+from Rattle.engine.specs.Arithmetic use arithmetic
+from Rattle.engine.specs.Comparison use comparison
+from Rattle.engine.specs.Environment use block, environment
+from Rattle.engine.specs.Flow use dup_n, push_n, return_, reverted, storage, swap_n
+from Rattle.keccak.specs.Keccak use keccak256
+from Rattle.u256.specs.OfWord use of_word
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- KECCAK256
+
+-- KECCAK256: pop the offset and the size, pay 30, 6 for each word of the range and the gas for
+-- growing the memory, grow it, push the number of the hash of the range, move on.
+abbrev pub keccak : frame-Frame → frame-Frame ⊎ frame-Exit
+keccak f =
+  and_then (popped f) (λ a.
+  and_then (popped a.1) (λ b.
+  and_then (touched b.1 a.0 b.0) (λ area.
+  and_then (charged b.1 (30 + 6 * words area.size + area.cost)) (λ paid.
+  finished (extended paid area.grown)
+    (of_word (of_big_endian (keccak256 (sliced (extended paid area.grown) area.start area.size))))))))
+
+-- ---- What one instruction does
+
+-- What an instruction that stays in the frame does.
+pub data Step : Type 0 where
+  -- It completed (`Ok`) and left this frame, which may have stopped running (STOP, RETURN).
+  Goes : frame-Frame → Step
+  -- REVERT (`Err Revert`), leaving this frame: the caller reads its `gas_left` and its `output`.
+  Reverts : frame-Frame → Step
+  -- It failed with this reason (`Err`): an exceptional halt, or the fault. Nothing is said of
+  -- the frame that it leaves, which the caller throws away.
+  Fails : frame-Exit → Step
+
+-- That the code did what a `Step` says: `result` is what it returned and `left` is the frame
+-- that it left.
+abbrev pub Does : Step → Result ⊤ frame-Exit → frame-Frame → Type 0
+Does step result left =
+  elim step [
+    Goes next ↦ (result ≡ Ok tt) × (left ≡ next)
+  | Reverts kept ↦ (result ≡ Err Revert) × (left ≡ kept)
+  | Fails exit ↦ result ≡ Err exit
+  ]
+
+-- An instruction that cannot revert: its next frame, or the reason that it failed.
+abbrev pub settled : frame-Frame ⊎ frame-Exit → Step
+settled it = elim it [ inl next ↦ Goes next | inr exit ↦ Fails exit ]
+
+-- REVERT: the frame that it leaves, or the reason of a halt before that.
+abbrev pub unwound : frame-Frame ⊎ frame-Exit → Step
+unwound it = elim it [ inl kept ↦ Reverts kept | inr exit ↦ Fails exit ]
+
+-- An opcode that is no instruction: the invalid opcode halt.
+abbrev pub no_instruction : Step
+no_instruction = Fails (Halt 4)
+
+-- ---- The two kinds of instruction
+
+-- Whether the instruction asks the host: BALANCE 0x31, EXTCODESIZE 0x3b, EXTCODECOPY 0x3c,
+-- EXTCODEHASH 0x3f, SELFBALANCE 0x47, SLOAD 0x54, SSTORE 0x55, TLOAD 0x5c, TSTORE 0x5d, LOG0 to
+-- LOG4 0xa0 to 0xa4, CREATE 0xf0, CALL 0xf1, CALLCODE 0xf2, DELEGATECALL 0xf4, CREATE2 0xf5,
+-- STATICCALL 0xfa and SELFDESTRUCT 0xff.
+abbrev pub asks_host : ℕ → Bool
+asks_host op =
+  eqb op 49 || eqb op 59 || eqb op 60 || eqb op 63 || eqb op 71
+  || eqb op 84 || eqb op 85 || eqb op 92 || eqb op 93
+  || (leb 160 op && leb op 164)
+  || eqb op 240 || eqb op 241 || eqb op 242 || eqb op 244 || eqb op 245 || eqb op 250 || eqb op 255
+
+-- The instructions 0xf0 to 0xff that stay in the frame: RETURN (0xf3) and REVERT (0xfd). Any
+-- other number is no instruction of this group.
+abbrev pub frames : ℕ → frame-Frame → Step
+frames op f =
+  cond (eqb op 243) (settled (return_ f)) (                                          -- RETURN
+  cond (eqb op 253) (unwound (reverted f)) (                                         -- REVERT
+  no_instruction))
+
+-- What the instruction with the number `op` does to the frame `f`, for the environment and the
+-- message of the frame. It is for the instructions that do not ask the host. The code is never
+-- called with one that does, and answers with the fault, `Unsupported 10`.
+abbrev pub local : Env → Message → ℕ → frame-Frame → Step
+local env message op f =
+  cond (asks_host op) (Fails (Unsupported 10)) (
+  cond (ltb op 16) (settled (arithmetic op f)) (                                     -- 0x00 to 0x0f
+  cond (ltb op 32) (settled (comparison op f)) (                                     -- 0x10 to 0x1f
+  cond (eqb op 32) (settled (keccak f)) (                                            -- KECCAK256
+  cond (ltb op 48) no_instruction (                                                  -- 0x21 to 0x2f
+  cond (ltb op 64) (settled (environment env message op f)) (                        -- 0x30 to 0x3f
+  cond (ltb op 80) (settled (block env op f)) (                                      -- 0x40 to 0x4f
+  cond (ltb op 96) (settled (storage message.code op f)) (                           -- 0x50 to 0x5f
+  cond (ltb op 128) (settled (push_n message.code (op - 95) f)) (                    -- PUSH1 to PUSH32
+  cond (ltb op 144) (settled (dup_n (op - 128) f)) (                                 -- DUP1 to DUP16
+  cond (ltb op 160) (settled (swap_n (op - 143) f)) (                                -- SWAP1 to SWAP16
+  cond (ltb op 240) no_instruction (                                                 -- 0xa0 to 0xef
+  frames op f))))))))))))                                                            -- 0xf0 to 0xff
+
+-- ---- A run inside the frame
+
+-- How a run inside the frame ends.
+pub data Outcome : Type 0 where
+  -- It stopped (`Ok`) and left this frame: the frame is done, or the instruction at its counter
+  -- asks the host and has this opcode.
+  Stopped : frame-Frame → ops-Stop → Outcome
+  -- REVERT (`Err Revert`), leaving this frame: the caller reads its `gas_left` and its `output`.
+  Reverted : frame-Frame → Outcome
+  -- It failed with this reason (`Err`): an exceptional halt, or the fault. Nothing is said of
+  -- the frame that it leaves, which the caller throws away.
+  Failed : frame-Exit → Outcome
+
+-- That the code did what an `Outcome` says: `result` is what it returned and `left` is the frame
+-- that it left.
+abbrev pub Ends : Outcome → Result ops-Stop frame-Exit → frame-Frame → Type 0
+Ends outcome result left =
+  elim outcome [
+    Stopped last stop ↦ (result ≡ Ok stop) × (left ≡ last)
+  | Reverted kept ↦ (result ≡ Err Revert) × (left ≡ kept)
+  | Failed exit ↦ result ≡ Err exit
+  ]
+
+-- The opcode at the counter of the frame.
+abbrev pub opcode : List ℕ → frame-Frame → ℕ
+opcode code f = get_or code f.pc 0
+
+-- What the loop makes of an instruction that it ran on the frame `f`. A revert or a failure ends
+-- the run. So does a frame that no longer runs (STOP, RETURN): the frame is done. A frame that
+-- runs on must have less gas than before, and then `rest` is the run from it. The code checks
+-- the gas, and where it did not go down it gives up with the fault, `Unsupported 10`.
+abbrev pub continued : (frame-Frame → Option Outcome) → frame-Frame → Step → Option Outcome
+continued rest f step =
+  elim step [
+    Goes next ↦
+      cond next.running
+        (cond (ltb next.gas_left f.gas_left) (rest next) (Some (Failed (Unsupported 10))))
+        (Some (Stopped next Done))
+  | Reverts kept ↦ Some (Reverted kept)
+  | Fails exit ↦ Some (Failed exit)
+  ]
+
+-- The run of the frame `f` over the code of the message, for at most `fuel` instructions.
+-- `None` only when the fuel is used up. Past the end of the code the frame is done as it is. At
+-- an instruction that asks the host the run stops with the frame as it is, and names the
+-- opcode. Otherwise the instruction at the counter runs, and `continued` goes on from it.
+abbrev pub run : ℕ → Env → Message → frame-Frame → Option Outcome
+run zero env message f = None
+run (suc fuel) env message f =
+  cond (ltb f.pc (length message.code))
+    (cond (asks_host (opcode message.code f))
+      (Some (Stopped f (Host (opcode message.code f))))
+      (continued (λ next. run fuel env message next) f (local env message (opcode message.code f) f)))
+    (Some (Stopped f Done))
+
+-- The whole run of a frame. Each instruction that the run goes on from lowers the gas, so one
+-- more fuel than the gas of the frame is enough: `RunLemmas.enough` proves that `run` is `Some`
+-- here, and the `None` case never comes.
+abbrev pub run_frame : Env → Message → frame-Frame → Outcome
+run_frame env message f =
+  elim (run (suc f.gas_left) env message f) [ None ↦ Failed (Unsupported 10) | Some outcome ↦ outcome ]

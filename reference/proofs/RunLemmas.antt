@@ -1,0 +1,336 @@
+-- Facts about `specs.run`, the specification of the loop inside the frame. They cite no goal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.common.types use Env, Message
+from Rattle.engine.types use Done, Halt, Host, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
+from Rattle.engine.specs.Run use
+    Does, Ends, Failed, Fails, Goes, Outcome, Reverted, Reverts, Step, Stopped, asks_host, continued,
+    local, opcode, run, run_frame, settled
+from native.List use get_or
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- One turn of the loop, with the instruction left open
+
+-- One turn of the loop on the frame `f`: `asks` is whether the instruction at the counter asks
+-- the host, `op` is its opcode, `step` is what it does, and `rest` is the run that follows it.
+-- `specs.run` with one more fuel is this, with `asks_host`, `opcode` and `local` for them. The
+-- facts below are about any `asks`, `op` and `step`, so that no proof looks into an instruction.
+abbrev pub turn : (frame-Frame → Option Outcome) → List ℕ → frame-Frame → Bool → ℕ → Step → Option Outcome
+turn rest code f asks op step =
+  cond (ltb f.pc (length code))
+    (cond asks (Some (Stopped f (Host op))) (continued rest f step))
+    (Some (Stopped f Done))
+
+-- A turn whose rest answers wherever another rest does, with the same answer, answers the same.
+pub turn_more : (rest more : frame-Frame → Option Outcome) (code : List ℕ) (f : frame-Frame)
+  (asks : Bool) (op : ℕ) (step : Step) (o : Outcome)
+  → ((next : frame-Frame) → rest next ≡ Some o → more next ≡ Some o)
+  → turn rest code f asks op step ≡ Some o → turn more code f asks op step ≡ Some o
+turn_more rest more code f asks op (Goes next) o grows is = grind (is, grows next)
+turn_more rest more code f asks op (Reverts kept) o grows is = is
+turn_more rest more code f asks op (Fails exit) o grows is = is
+
+-- A turn past the end of the code: the frame is done as it is.
+pub turn_at_end : (rest : frame-Frame → Option Outcome) (code : List ℕ) (f : frame-Frame)
+  (asks : Bool) (op : ℕ) (step : Step) (o : Outcome)
+  → turn rest code f asks op step ≡ Some o → length code ≤ f.pc → o ≡ Stopped f Done
+turn_at_end rest code f asks op step o is past = grind (is, past)
+
+-- A turn at an instruction that asks the host: the run stops there with the frame as it is.
+pub turn_at_host : (rest : frame-Frame → Option Outcome) (code : List ℕ) (f : frame-Frame)
+  (asks : Bool) (op : ℕ) (step : Step) (o : Outcome)
+  → turn rest code f asks op step ≡ Some o → f.pc < length code → asks ≡ true → o ≡ Stopped f (Host op)
+turn_at_host rest code f asks op step o is inside host = grind (is, inside, host)
+
+-- A turn at any other instruction: the loop makes the answer of what the instruction does.
+pub turn_inside : (rest : frame-Frame → Option Outcome) (code : List ℕ) (f : frame-Frame)
+  (asks : Bool) (op : ℕ) (step : Step) (o : Outcome)
+  → turn rest code f asks op step ≡ Some o → f.pc < length code → asks ≡ false
+  → continued rest f step ≡ Some o
+turn_inside rest code f asks op step o is inside not_host = grind (is, inside, not_host)
+
+-- ---- The loop after an instruction
+
+-- What the loop makes of an instruction that returned `Ok` and left the frame `left`: the frame
+-- is done if it no longer runs, the rest of the run if it runs with less gas, and the fault if
+-- it runs with no less gas.
+pub continued_ok : (rest : frame-Frame → Option Outcome) (f : frame-Frame) (step : Step) (o : Outcome)
+  (unit : ⊤) (left : frame-Frame)
+  → continued rest f step ≡ Some o → Does step (Ok unit) left
+  → (left.running ≡ false → o ≡ Stopped left Done)
+    × (left.running ≡ true → left.gas_left < f.gas_left → rest left ≡ Some o)
+    × (left.running ≡ true → f.gas_left ≤ left.gas_left → o ≡ Failed (Unsupported 10))
+continued_ok rest f (Goes next) o unit left is does =
+  (λ ended. grind (is, does.1, ended),
+   λ runs less. grind (is, does.1, runs, less),
+   λ runs same. grind (is, does.1, runs, same))
+continued_ok rest f (Reverts kept) o unit left is does = grind (does.0)
+continued_ok rest f (Fails exit) o unit left is does = grind (does)
+
+-- What the loop makes of an instruction that returned `Err`: the run ends as the instruction
+-- did.
+pub continued_err : (rest : frame-Frame → Option Outcome) (f : frame-Frame) (step : Step) (o : Outcome)
+  (stop : Result ops-Stop frame-Exit) (exit : frame-Exit) (left : frame-Frame)
+  → continued rest f step ≡ Some o → Does step (Err exit) left → stop ≡ Err exit → Ends o stop left
+continued_err rest f (Goes next) o stop exit left is does same = grind (does.0)
+continued_err rest f (Reverts kept) o stop exit left is does same =
+  let answer : Reverted kept ≡ o = grind (is) in
+  let ends : Ends (Reverted kept) stop left = (grind (does.0, same), does.1) in
+  subst (λ x. Ends x stop left) answer ends
+continued_err rest f (Fails reason) o stop exit left is does same =
+  let answer : Failed reason ≡ o = grind (is) in
+  let ends : Ends (Failed reason) stop left = grind (does, same) in
+  subst (λ x. Ends x stop left) answer ends
+
+-- ---- The run
+
+-- More fuel never changes an answer.
+pub more_fuel : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome)
+  → run fuel env message f ≡ Some o → run (suc fuel) env message f ≡ Some o
+more_fuel zero env message f o is = grind (is)
+more_fuel (suc k) env message f o is =
+  turn_more (λ next. run k env message next) (λ next. run (suc k) env message next) message.code f
+    (asks_host (opcode message.code f)) (opcode message.code f) (local env message (opcode message.code f) f) o
+    (λ next. more_fuel k env message next o) is
+
+-- A run that has an answer past the end of the code: the frame is done as it is.
+pub run_at_end : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome)
+  → run fuel env message f ≡ Some o → length message.code ≤ f.pc → o ≡ Stopped f Done
+run_at_end zero env message f o is past = grind (is)
+run_at_end (suc k) env message f o is past =
+  turn_at_end (λ next. run k env message next) message.code f
+    (asks_host (opcode message.code f)) (opcode message.code f) (local env message (opcode message.code f) f) o
+    is past
+
+-- A run that has an answer at an instruction that asks the host: it stops there.
+pub run_at_host : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome)
+  → run fuel env message f ≡ Some o → f.pc < length message.code
+  → asks_host (opcode message.code f) ≡ true → o ≡ Stopped f (Host (opcode message.code f))
+run_at_host zero env message f o is inside host = grind (is)
+run_at_host (suc k) env message f o is inside host =
+  turn_at_host (λ next. run k env message next) message.code f
+    (asks_host (opcode message.code f)) (opcode message.code f) (local env message (opcode message.code f) f) o
+    is inside host
+
+-- A run that has an answer at any other instruction: it had fuel for that instruction, and the
+-- loop makes the answer of what the instruction does, with the fuel that is left.
+pub run_inside : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome)
+  → run fuel env message f ≡ Some o → f.pc < length message.code
+  → asks_host (opcode message.code f) ≡ false
+  → (k : ℕ) × (fuel ≡ suc k)
+    × (continued (λ next. run k env message next) f (local env message (opcode message.code f) f) ≡ Some o)
+run_inside zero env message f o is inside not_host = grind (is)
+run_inside (suc k) env message f o is inside not_host =
+  (k, refl,
+   turn_inside (λ next. run k env message next) message.code f
+     (asks_host (opcode message.code f)) (opcode message.code f) (local env message (opcode message.code f) f) o
+     is inside not_host)
+
+-- ---- The run always has an answer
+
+-- One of two answers is an answer.
+pub either_answers : (test : Bool) (one other : Option Outcome)
+  → (o : Outcome) × (one ≡ Some o) → (o : Outcome) × (other ≡ Some o)
+  → (o : Outcome) × (cond test one other ≡ Some o)
+either_answers true one other first second = first
+either_answers false one other first second = second
+
+-- The loop has an answer after any instruction, if the rest has one for every frame with less
+-- gas.
+pub continued_answers : (rest : frame-Frame → Option Outcome) (f : frame-Frame) (step : Step)
+  → ((next : frame-Frame) → next.gas_left < f.gas_left → (o : Outcome) × (rest next ≡ Some o))
+  → (o : Outcome) × (continued rest f step ≡ Some o)
+continued_answers rest f (Goes next) has =
+  let cases : (next.gas_left < f.gas_left) ⊎ (f.gas_left ≤ next.gas_left) = omega in
+  let lower : (o : Outcome) × (cond (ltb next.gas_left f.gas_left) (rest next) (Some (Failed (Unsupported 10))) ≡ Some o) =
+    elim cases [
+      inl less ↦ let it = has next less in (it.0, grind (it.1, less))
+    | inr same ↦ (Failed (Unsupported 10), grind (same))
+    ] in
+  either_answers next.running
+    (cond (ltb next.gas_left f.gas_left) (rest next) (Some (Failed (Unsupported 10))))
+    (Some (Stopped next Done)) lower (Stopped next Done, refl)
+continued_answers rest f (Reverts kept) has = (Reverted kept, refl)
+continued_answers rest f (Fails exit) has = (Failed exit, refl)
+
+-- So has a turn.
+pub turn_answers : (rest : frame-Frame → Option Outcome) (code : List ℕ) (f : frame-Frame)
+  (asks : Bool) (op : ℕ) (step : Step)
+  → ((next : frame-Frame) → next.gas_left < f.gas_left → (o : Outcome) × (rest next ≡ Some o))
+  → (o : Outcome) × (turn rest code f asks op step ≡ Some o)
+turn_answers rest code f asks op step has =
+  either_answers (ltb f.pc (length code))
+    (cond asks (Some (Stopped f (Host op))) (continued rest f step))
+    (Some (Stopped f Done))
+    (either_answers asks (Some (Stopped f (Host op))) (continued rest f step)
+      (Stopped f (Host op), refl) (continued_answers rest f step has))
+    (Stopped f Done, refl)
+
+-- A run with more fuel than the frame has gas has an answer: each instruction that the run goes
+-- on from lowers the gas.
+pub answers : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame)
+  → f.gas_left < fuel → (o : Outcome) × (run fuel env message f ≡ Some o)
+answers zero env message f small = absurd omega
+answers (suc k) env message f small =
+  turn_answers (λ next. run k env message next) message.code f
+    (asks_host (opcode message.code f)) (opcode message.code f) (local env message (opcode message.code f) f)
+    (λ next less. answers k env message next (omega (less, small)))
+
+-- The statement about `run` is never empty: one more fuel than the gas of the frame is enough.
+pub enough : (env : Env) (message : Message) (f : frame-Frame)
+  → (o : Outcome) × (run (suc f.gas_left) env message f ≡ Some o)
+enough env message f = answers (suc f.gas_left) env message f omega
+
+-- `run_frame` is that answer.
+pub whole : (env : Env) (message : Message) (f : frame-Frame)
+  → run (suc f.gas_left) env message f ≡ Some (run_frame env message f)
+whole env message f =
+  let it = enough env message f in
+  let same : run_frame env message f ≡ it.0 = grind (it.1) in
+  it.1 ∙ ap (λ x. Some x) (sym same)
+
+-- ---- What a loop over the instructions has to show at each of its exits
+--
+-- A loop that keeps "the run of the frame at the start is the run of the frame now" cites one of
+-- these where it returns or goes round. In each, `f` is the frame before the instruction, `op`
+-- its opcode, and `is` what the invariant gives for the fuel and the outcome of the contract.
+
+-- The loop ran the instruction at the counter with `local`: the run had fuel for it, and the
+-- loop of the specification makes its answer of what `local` says.
+pub ran : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome) (op : ℕ)
+  (result : Result ⊤ frame-Exit) (left : frame-Frame)
+  → run fuel env message f ≡ Some o → f.pc < length message.code → op ≡ opcode message.code f
+  → asks_host op ≡ false → Does (local env message op f) result left
+  → (k : ℕ) × (fuel ≡ suc k)
+    × (continued (λ next. run k env message next) f (local env message (opcode message.code f) f) ≡ Some o)
+    × Does (local env message (opcode message.code f) f) result left
+ran fuel env message f o op result left is inside at not_host does =
+  let it = run_inside fuel env message f o is inside (subst (λ x. asks_host x ≡ false) at not_host) in
+  (it.0, it.1, it.2, subst (λ x. Does (local env message x f) result left) at does)
+
+-- The loop returned `Ok(Stop::Host(op))` at an instruction that asks the host, with the frame
+-- as it was.
+pub at_host : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome) (op : ℕ)
+  (stop : Result ops-Stop frame-Exit) (left : frame-Frame)
+  → run fuel env message f ≡ Some o → f.pc < length message.code → op ≡ opcode message.code f
+  → asks_host op ≡ true → stop ≡ Ok (Host op) → left ≡ f → Ends o stop left
+at_host fuel env message f o op stop left is inside at host same kept =
+  let answer = run_at_host fuel env message f o is inside (subst (λ x. asks_host x ≡ true) at host) in
+  let ends : Ends (Stopped f (Host (opcode message.code f))) stop left = (grind only (same, at), kept) in
+  subst (λ x. Ends x stop left) (sym answer) ends
+
+-- The loop returned the `Err` of the instruction.
+pub at_error : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome) (op : ℕ)
+  (result : Result ⊤ frame-Exit) (exit : frame-Exit) (left : frame-Frame)
+  → run fuel env message f ≡ Some o → f.pc < length message.code → op ≡ opcode message.code f
+  → asks_host op ≡ false → Does (local env message op f) result left → result ≡ Err exit
+  → Ends o (Err exit) left
+at_error fuel env message f o op result exit left is inside at not_host does failed =
+  let it = ran fuel env message f o op result left is inside at not_host does in
+  continued_err (λ next. run it.0 env message next) f (local env message (opcode message.code f) f) o
+    (Err exit) exit left it.2
+    (subst (λ r. Does (local env message (opcode message.code f) f) r left) failed it.3) refl
+
+-- The loop returned `Ok(Stop::Done)` after an instruction that left the frame not running.
+pub at_done : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome) (op : ℕ)
+  (result : Result ⊤ frame-Exit) (unit : ⊤) (left : frame-Frame)
+  → run fuel env message f ≡ Some o → f.pc < length message.code → op ≡ opcode message.code f
+  → asks_host op ≡ false → Does (local env message op f) result left → result ≡ Ok unit
+  → left.running ≡ false → Ends o (Ok Done) left
+at_done fuel env message f o op result unit left is inside at not_host does fine ended =
+  let it = ran fuel env message f o op result left is inside at not_host does in
+  let after = continued_ok (λ next. run it.0 env message next) f (local env message (opcode message.code f) f) o
+    unit left it.2 (subst (λ r. Does (local env message (opcode message.code f) f) r left) fine it.3) in
+  subst (λ x. Ends x (Ok Done) left) (sym (after.0 ended)) (refl, refl)
+
+-- The loop returned the fault after an instruction that left the frame running with no less gas.
+pub at_fault : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome) (op : ℕ)
+  (result : Result ⊤ frame-Exit) (unit : ⊤) (left : frame-Frame)
+  → run fuel env message f ≡ Some o → f.pc < length message.code → op ≡ opcode message.code f
+  → asks_host op ≡ false → Does (local env message op f) result left → result ≡ Ok unit
+  → left.running ≡ true → f.gas_left ≤ left.gas_left → Ends o (Err (Unsupported 10)) left
+at_fault fuel env message f o op result unit left is inside at not_host does fine runs same =
+  let it = ran fuel env message f o op result left is inside at not_host does in
+  let after = continued_ok (λ next. run it.0 env message next) f (local env message (opcode message.code f) f) o
+    unit left it.2 (subst (λ r. Does (local env message (opcode message.code f) f) r left) fine it.3) in
+  subst (λ x. Ends x (Err (Unsupported 10)) left) (sym (after.2 runs same)) refl
+
+-- The loop goes round after an instruction that left the frame running with less gas: the
+-- invariant holds of the frame that the instruction left.
+pub at_next : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome) (op : ℕ)
+  (result : Result ⊤ frame-Exit) (unit : ⊤) (left : frame-Frame)
+  → run fuel env message f ≡ Some o → f.pc < length message.code → op ≡ opcode message.code f
+  → asks_host op ≡ false → Does (local env message op f) result left → result ≡ Ok unit
+  → left.running ≡ true → left.gas_left < f.gas_left → run fuel env message left ≡ Some o
+at_next fuel env message f o op result unit left is inside at not_host does fine runs less =
+  let it = ran fuel env message f o op result left is inside at not_host does in
+  let after = continued_ok (λ next. run it.0 env message next) f (local env message (opcode message.code f) f) o
+    unit left it.2 (subst (λ r. Does (local env message (opcode message.code f) f) r left) fine it.3) in
+  subst (λ n. run n env message left ≡ Some o) (sym it.1) (more_fuel it.0 env message left o (after.1 runs less))
+
+-- The loop ended past the end of the code and returned `Ok(Stop::Done)`.
+pub at_end : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome)
+  → run fuel env message f ≡ Some o → length message.code ≤ f.pc → Ends o (Ok Done) f
+at_end fuel env message f o is past =
+  subst (λ x. Ends x (Ok Done) f) (sym (run_at_end fuel env message f o is past)) (refl, refl)
+
+-- ---- The dispatcher `local`, with the groups of instructions left open
+
+-- What a group of instructions gives, as the contract of each group states it.
+abbrev pub Gives : frame-Frame ⊎ frame-Exit → Result ⊤ frame-Exit → frame-Frame → Type 0
+Gives it result left = elim it [ inl next ↦ (result ≡ Ok tt) × (left ≡ next) | inr exit ↦ result ≡ Err exit ]
+
+-- Code that gives what a group says does what the group says as a `Step`.
+pub settled_does : (it : frame-Frame ⊎ frame-Exit) (result : Result ⊤ frame-Exit) (left : frame-Frame)
+  → Gives it result left → Does (settled it) result left
+settled_does (inl next) result left gives = gives
+settled_does (inr exit) result left gives = gives
+
+-- The same where the step is known by an equation, and the result is that of an arm of a `match`.
+pub by_group : (step : Step) (it : frame-Frame ⊎ frame-Exit) (value result : Result ⊤ frame-Exit) (left : frame-Frame)
+  → step ≡ settled it → value ≡ result → Gives it result left → Does step value left
+by_group step it value result left is same gives =
+  subst (λ s. Does s value left) (sym is)
+    (subst (λ r. Does (settled it) r left) (sym same) (settled_does it result left gives))
+
+-- `specs.local` by its conditions: it is this with the groups for `a` to `m`.
+abbrev pub dispatch : Bool → ℕ → Step → Step → Step → Step → Step → Step → Step → Step → Step → Step → Step → Step → Step
+dispatch asks op a b c d e g h i j k l m =
+  cond asks (Fails (Unsupported 10)) (
+  cond (ltb op 16) a (
+  cond (ltb op 32) b (
+  cond (eqb op 32) c (
+  cond (ltb op 48) d (
+  cond (ltb op 64) e (
+  cond (ltb op 80) g (
+  cond (ltb op 96) h (
+  cond (ltb op 128) i (
+  cond (ltb op 144) j (
+  cond (ltb op 160) k (
+  cond (ltb op 240) l (
+  m))))))))))))
+
+-- Which group an opcode below 256 is sent to, by its high four bits as the code reads them.
+pub dispatched : (asks : Bool) (op : ℕ) (a b c d e g h i j k l m : Step) → asks ≡ false → op < 256
+  → (op / 16 ≡ 0 → dispatch asks op a b c d e g h i j k l m ≡ a)
+    × (op / 16 ≡ 1 → dispatch asks op a b c d e g h i j k l m ≡ b)
+    × (op ≡ 32 → dispatch asks op a b c d e g h i j k l m ≡ c)
+    × (op / 16 ≡ 2 → op ≢ 32 → dispatch asks op a b c d e g h i j k l m ≡ d)
+    × (op / 16 ≡ 3 → dispatch asks op a b c d e g h i j k l m ≡ e)
+    × (op / 16 ≡ 4 → dispatch asks op a b c d e g h i j k l m ≡ g)
+    × (op / 16 ≡ 5 → dispatch asks op a b c d e g h i j k l m ≡ h)
+    × (op / 16 ≡ 6 → dispatch asks op a b c d e g h i j k l m ≡ i)
+    × (op / 16 ≡ 7 → dispatch asks op a b c d e g h i j k l m ≡ i)
+    × (op / 16 ≡ 8 → dispatch asks op a b c d e g h i j k l m ≡ j)
+    × (op / 16 ≡ 9 → dispatch asks op a b c d e g h i j k l m ≡ k)
+    × (160 ≤ op → op < 240 → dispatch asks op a b c d e g h i j k l m ≡ l)
+    × (op / 16 ≡ 15 → dispatch asks op a b c d e g h i j k l m ≡ m)
+dispatched asks op a b c d e g h i j k l m not_host byte =
+  (λ at. grind (not_host, at), λ at. grind (not_host, at), λ at. grind (not_host, at),
+   λ at other. grind (not_host, at, other), λ at. grind (not_host, at), λ at. grind (not_host, at),
+   λ at. grind (not_host, at), λ at. grind (not_host, at), λ at. grind (not_host, at),
+   λ at. grind (not_host, at), λ at. grind (not_host, at), λ low high. grind (not_host, low, high),
+   λ at. grind (not_host, at))

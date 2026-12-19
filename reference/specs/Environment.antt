@@ -114,40 +114,37 @@ blobhash hashes f = unary 3 (λ x. get_or hashes (position x) zero) f
 abbrev pub invalid : frame-Frame ⊎ frame-Exit
 invalid = inr (Halt 4)
 
--- The instructions 0x30 to 0x3f. `None` is for those that ask the host, which are not specified
--- here: BALANCE, EXTCODESIZE, EXTCODECOPY and EXTCODEHASH.
-abbrev pub environment : Env → Message → ℕ → frame-Frame → Option (frame-Frame ⊎ frame-Exit)
+-- The instructions 0x30 to 0x3f that stay in the frame. BALANCE, EXTCODESIZE, EXTCODECOPY and
+-- EXTCODEHASH (0x31, 0x3b, 0x3c, 0x3f) ask the host and are no instruction of this group: the
+-- dispatcher `local` never sends them here.
+abbrev pub environment : Env → Message → ℕ → frame-Frame → frame-Frame ⊎ frame-Exit
 environment env message op f =
-  cond (eqb op 48) (Some (constant f 2 message.current_target)) (                    -- ADDRESS
-  cond (eqb op 49) None (                                                            -- BALANCE
-  cond (eqb op 50) (Some (constant f 2 env.origin)) (                                -- ORIGIN
-  cond (eqb op 51) (Some (constant f 2 message.caller)) (                            -- CALLER
-  cond (eqb op 52) (Some (constant f 2 message.value)) (                             -- CALLVALUE
-  cond (eqb op 53) (Some (calldataload message.«data» f)) (                          -- CALLDATALOAD
-  cond (eqb op 54) (Some (constant f 2 (of_word (length message.«data»)))) (         -- CALLDATASIZE
-  cond (eqb op 55) (Some (calldatacopy message.«data» f)) (                          -- CALLDATACOPY
-  cond (eqb op 56) (Some (constant f 2 (of_word (length message.code)))) (           -- CODESIZE
-  cond (eqb op 57) (Some (codecopy message.code f)) (                                -- CODECOPY
-  cond (eqb op 58) (Some (constant f 2 env.gas_price)) (                             -- GASPRICE
-  cond (eqb op 59) None (                                                            -- EXTCODESIZE
-  cond (eqb op 60) None (                                                            -- EXTCODECOPY
-  cond (eqb op 61) (Some (returndatasize f)) (                                       -- RETURNDATASIZE
-  cond (eqb op 62) (Some (returndatacopy f)) (                                       -- RETURNDATACOPY
-  cond (eqb op 63) None (                                                            -- EXTCODEHASH
-  Some invalid))))))))))))))))
+  cond (eqb op 48) (constant f 2 message.current_target) (                           -- ADDRESS
+  cond (eqb op 50) (constant f 2 env.origin) (                                       -- ORIGIN
+  cond (eqb op 51) (constant f 2 message.caller) (                                   -- CALLER
+  cond (eqb op 52) (constant f 2 message.value) (                                    -- CALLVALUE
+  cond (eqb op 53) (calldataload message.«data» f) (                                 -- CALLDATALOAD
+  cond (eqb op 54) (constant f 2 (of_word (length message.«data»))) (                -- CALLDATASIZE
+  cond (eqb op 55) (calldatacopy message.«data» f) (                                 -- CALLDATACOPY
+  cond (eqb op 56) (constant f 2 (of_word (length message.code))) (                  -- CODESIZE
+  cond (eqb op 57) (codecopy message.code f) (                                       -- CODECOPY
+  cond (eqb op 58) (constant f 2 env.gas_price) (                                    -- GASPRICE
+  cond (eqb op 61) (returndatasize f) (                                              -- RETURNDATASIZE
+  cond (eqb op 62) (returndatacopy f) (                                              -- RETURNDATACOPY
+  invalid))))))))))))
 
--- The instructions 0x40 to 0x4a. `None` is for SELFBALANCE, which asks the host.
-abbrev pub block : Env → ℕ → frame-Frame → Option (frame-Frame ⊎ frame-Exit)
+-- The instructions 0x40 to 0x4a that stay in the frame. SELFBALANCE (0x47) asks the host and is
+-- no instruction of this group.
+abbrev pub block : Env → ℕ → frame-Frame → frame-Frame ⊎ frame-Exit
 block env op f =
-  cond (eqb op 64) (Some (blockhash env.number env.block_hashes f)) (                -- BLOCKHASH
-  cond (eqb op 65) (Some (constant f 2 env.coinbase)) (                              -- COINBASE
-  cond (eqb op 66) (Some (constant f 2 env.timestamp)) (                             -- TIMESTAMP
-  cond (eqb op 67) (Some (constant f 2 (of_word env.number))) (                      -- NUMBER
-  cond (eqb op 68) (Some (constant f 2 env.prev_randao)) (                           -- PREVRANDAO
-  cond (eqb op 69) (Some (constant f 2 env.block_gas_limit)) (                       -- GASLIMIT
-  cond (eqb op 70) (Some (constant f 2 env.chain_id)) (                              -- CHAINID
-  cond (eqb op 71) None (                                                            -- SELFBALANCE
-  cond (eqb op 72) (Some (constant f 2 env.base_fee)) (                              -- BASEFEE
-  cond (eqb op 73) (Some (blobhash env.blob_hashes f)) (                             -- BLOBHASH
-  cond (eqb op 74) (Some (constant f 2 env.blob_gas_price)) (                        -- BLOBBASEFEE
-  Some invalid)))))))))))
+  cond (eqb op 64) (blockhash env.number env.block_hashes f) (                       -- BLOCKHASH
+  cond (eqb op 65) (constant f 2 env.coinbase) (                                     -- COINBASE
+  cond (eqb op 66) (constant f 2 env.timestamp) (                                    -- TIMESTAMP
+  cond (eqb op 67) (constant f 2 (of_word env.number)) (                             -- NUMBER
+  cond (eqb op 68) (constant f 2 env.prev_randao) (                                  -- PREVRANDAO
+  cond (eqb op 69) (constant f 2 env.block_gas_limit) (                              -- GASLIMIT
+  cond (eqb op 70) (constant f 2 env.chain_id) (                                     -- CHAINID
+  cond (eqb op 72) (constant f 2 env.base_fee) (                                     -- BASEFEE
+  cond (eqb op 73) (blobhash env.blob_hashes f) (                                    -- BLOBHASH
+  cond (eqb op 74) (constant f 2 env.blob_gas_price) (                               -- BLOBBASEFEE
+  invalid))))))))))
