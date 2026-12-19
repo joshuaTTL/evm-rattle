@@ -364,6 +364,27 @@ Times are UTC, read with `date` on the server.
   The merge needed two repairs by hand (the union merge of `precompiles/proofs/
   Invariants.antt` dropped a closing brace; `proofs/Lib.antt` had modules after the tactic
   line).
+- 20:21 The fast-loop helper's report (after my merge of its commit): all 109 arms proved, none
+  moved to the plain path; 13 planted bugs in `interp/src/local.rt` refused (logs in
+  `bench/results/planted-fast-loop/`; for four of them the first refusal was only an answer
+  naming a fact that the changed code no longer has, so it regenerated the answers and got the
+  semantic refusal for three; for the fourth, JUMP without its destination check, no such fact
+  exists to prove from). Timings before and after the proof, 400 repeats, loaded machine:
+  geometric mean after/before 0.97 and 0.99 over five workloads (loop_arith 2 to 4 % slower,
+  loop_memory 8 % faster). Its generators are kept in `tools/fastgen/`. Code changes it made
+  for the proof: `write_word` through `copy_from_slice`, MCOPY through the library's
+  `copy_run` (safe, with a precondition that the arm's own tests prove), PUSH without the
+  saturating add.
+- 20:25 Three more helpers, on things that do not touch the open L4 items: (a) `u256`
+  division proved step by step as the MODEXP helper did for `bigint`, to drop the
+  multiply-back check (loop_divmod is 1.41 times revm, division 14 % of snailtracer); (b) the
+  storage path (`slot_of`, SLOAD, SSTORE: 23 % of snailtracer) made faster with the host's
+  specification functions and the instructions' specifications unchanged; (c) the fast
+  variant built from generated copies of the reference's files, so that "same text outside
+  the loop" holds by construction and not by a check. Decision: these run while the calls
+  helper finishes L4's three open items; speed changes stop when the ladder is done or at the
+  3-hour mark, whichever is first, and the held-out workloads stay untouched until then.
+
 
 
 
