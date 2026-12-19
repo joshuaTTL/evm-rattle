@@ -1,0 +1,206 @@
+-- Facts about lists and about the slots of an account that the host needs. They cite no goal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, length-take, lengths, set, take-length,
+    take-take, take_of_length-le
+from std.List use append-nil, append_assoc
+from native.List use set-get_or
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.host.specs.State use values, with_value, zero as zero_word, zeroed
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop, drop_next, take_next
+from native.List use drop_of_length-le
+from Rattle.host.specs.State use changed_slot, fresh_slot, same, slot_position, stored, stored_original, stored_warm, with_slot
+from Rattle.host.types use Slot, Transient-Type
+from Rattle.host.specs.State use transient_position, transient_value, with_transient_entry, with_transient_value, written_transient
+from Rattle.u256.types use U256
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A list that was cut to all but its last `i` items, and then lost its last item, is the list cut
+-- to all but its last `i + 1` items.
+pub one_less : {A : Type 0} (list : List A) (i : ℕ) → i < length list →
+  take (length (take (length list - i) list) - 1) (take (length list - i) list) ≡ take (length list - (i + 1)) list
+one_less list i lt =
+  grind (length-take (length list - i) list, take-take (length (take (length list - i) list) - 1) (length list - i) list)
+
+-- Cutting a list to all but what it has past `to` items is cutting it to `to` items.
+pub back_to : {A : Type 0} (list : List A) (to : ℕ) → take (length list - (length list - to)) list ≡ take to list
+back_to list to =
+  let cases : (to ≤ length list) ⊎ (length list < to) = grind in
+  elim cases [
+    inl le ↦ grind
+  | inr gt ↦ grind (take-length list, take_of_length-le list {i = to} (grind))
+  ]
+
+-- Writing back what a place holds changes nothing.
+pub kept_at : {A : Type 0} (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ Some x → set list i x ≡ list
+kept_at list i x has = grind (with_elements, at_bound list i has, set-get_or list i x)
+
+-- A place that is not below the length holds nothing.
+pub absent_at : {A : Type 0} (list : List A) (i : ℕ) → (i < length list → ⊥) → get_elem? list i ≡ None
+absent_at list i out = get_elem?-eq-none list {n = i} (grind)
+
+-- ---- The slots of an account
+
+-- The place of a key is at most the number of slots.
+pub position_within : (slots : List Slot) (key : U256) → slot_position slots key ≤ length slots
+position_within [] key = grind
+position_within (slot ∷ rest) key = grind (position_within rest key)
+
+-- After `slot_of`, the place of the key holds a slot.
+pub position_found : (slots : List Slot) (key : U256) → slot_position slots key < length (with_slot slots key)
+position_found slots key = grind (lengths, position_within slots key)
+
+-- With one more slot in front that has another key, `slot_of` leaves that slot in front.
+pub with_slot_next : (slot : Slot) (rest : List Slot) (key : U256) → same slot.key key ≡ false →
+  with_slot (slot ∷ rest) key ≡ slot ∷ with_slot rest key
+with_slot_next slot rest key other = grind
+
+-- Changing the slot at the place of the key, after `slot_of`, is `changed_slot`.
+pub changed_at : (change : Slot → Slot) (slots : List Slot) (key : U256) (found : Slot) →
+  get_elem? (with_slot slots key) (slot_position slots key) ≡ Some found →
+  set (with_slot slots key) (slot_position slots key) (change found) ≡ changed_slot change slots key
+changed_at change [] key found has = grind
+changed_at change (slot ∷ rest) key found has =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, changed_at change rest key found (grind (next)))
+  ]
+
+-- The slot at the place of the key, after `slot_of`, has the value that `stored` reads.
+pub value_at : (slots : List Slot) (key : U256) (found : Slot) →
+  get_elem? (with_slot slots key) (slot_position slots key) ≡ Some found → found.value ≡ stored slots key
+value_at [] key found has = grind
+value_at (slot ∷ rest) key found has =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, value_at rest key found (grind (next)))
+  ]
+
+-- The same for its place in the accessed set.
+pub warm_at : (slots : List Slot) (key : U256) (found : Slot) →
+  get_elem? (with_slot slots key) (slot_position slots key) ≡ Some found → found.warm ≡ stored_warm slots key
+warm_at [] key found has = grind
+warm_at (slot ∷ rest) key found has =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, warm_at rest key found (grind (next)))
+  ]
+
+-- A key whose slot is warm has a slot, so `slot_of` adds nothing.
+pub warm_is_there : (slots : List Slot) (key : U256) → stored_warm slots key ≡ true → with_slot slots key ≡ slots
+warm_is_there [] key warm = grind
+warm_is_there (slot ∷ rest) key warm =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, warm_is_there rest key (grind))
+  ]
+
+-- ---- Making every slot zero
+
+pub zeroed_append : (front back : List Slot) → zeroed (front ++ back) ≡ zeroed front ++ zeroed back
+zeroed_append [] back = grind
+zeroed_append (slot ∷ rest) back = grind (zeroed_append rest back)
+
+pub values_append : (front back : List Slot) → values (front ++ back) ≡ values front ++ values back
+values_append [] back = grind
+values_append (slot ∷ rest) back = grind (values_append rest back)
+
+pub zeroed_length : (slots : List Slot) → length (zeroed slots) ≡ length slots
+zeroed_length [] = grind
+zeroed_length (slot ∷ rest) = grind (zeroed_length rest)
+
+-- Replacing the item after `front`.
+pub set_middle : {A : Type 0} (front : List A) (x y : A) (back : List A) →
+  set (front ++ x ∷ back) (length front) y ≡ front ++ y ∷ back
+set_middle [] x y back = grind
+set_middle (first ∷ rest) x y back = grind (set_middle rest x y back)
+
+-- The first `i` slots are zero and the others are as they were: the slot at `i` is as it was.
+pub zero_at : (slots : List Slot) (i : ℕ) → i < length slots →
+  get_elem? (zeroed (take i slots) ++ drop i slots) i ≡ get_elem? slots i
+zero_at slots i fits =
+  let long : i ≡ length (zeroed (take i slots)) + 0 = grind (zeroed_length (take i slots), length-take i slots) in
+  at_back (zeroed (take i slots)) (drop i slots) i 0 long ∙ at_drop slots i
+
+-- Making the slot at `i` zero makes the first `i + 1` slots zero.
+pub zero_step : (slots : List Slot) (i : ℕ) (slot : Slot) → get_elem? slots i ≡ Some slot →
+  set (zeroed (take i slots) ++ drop i slots) i (with_value slot zero_word) ≡ zeroed (take (i + 1) slots) ++ drop (i + 1) slots
+zero_step slots i slot has =
+  let front = zeroed (take i slots) in
+  let long : length front ≡ i = grind (zeroed_length (take i slots), length-take i slots, at_bound slots i has) in
+  let cut = drop_next slots i has in
+  let grown = take_next slots i has in
+  let middle = set_middle front slot (with_value slot zero_word) (drop (i + 1) slots) in
+  grind (long, cut, grown, middle, zeroed_append (take i slots) (slot ∷ []), append_assoc front (with_value slot zero_word ∷ []) (drop (i + 1) slots))
+
+-- The values of the first `i + 1` slots.
+pub values_step : (slots : List Slot) (i : ℕ) (slot : Slot) → get_elem? slots i ≡ Some slot →
+  values (take (i + 1) slots) ≡ values (take i slots) ++ slot.value ∷ []
+values_step slots i slot has = grind (take_next slots i has, values_append (take i slots) (slot ∷ []))
+
+-- Past the last slot, all are zero.
+pub zero_done : (slots : List Slot) (n : ℕ) → length slots ≤ n → zeroed (take n slots) ++ drop n slots ≡ zeroed slots
+zero_done slots n past = grind (take_of_length-le slots {i = n} past, drop_of_length-le slots {i = n} past, append-nil (zeroed slots))
+
+pub values_done : (slots : List Slot) (n : ℕ) → length slots ≤ n → values (take n slots) ≡ values slots
+values_done slots n past = grind (take_of_length-le slots {i = n} past)
+
+-- ---- Transient storage: the same facts as for the slots of an account
+
+pub entry_within : (entries : List Transient-Type) (address key : U256) →
+  transient_position entries address key ≤ length entries
+entry_within [] address key = grind
+entry_within (entry ∷ rest) address key = grind (entry_within rest address key)
+
+pub entry_found : (entries : List Transient-Type) (address key : U256) →
+  transient_position entries address key < length (with_transient_entry entries address key)
+entry_found entries address key = grind (lengths, entry_within entries address key)
+
+pub with_entry_next : (entry : Transient-Type) (rest : List Transient-Type) (address key : U256) →
+  (same entry.key key && same entry.address address) ≡ false →
+  with_transient_entry (entry ∷ rest) address key ≡ entry ∷ with_transient_entry rest address key
+with_entry_next entry rest address key other = grind
+
+pub written_at : (entries : List Transient-Type) (address key value : U256) (found : Transient-Type) →
+  get_elem? (with_transient_entry entries address key) (transient_position entries address key) ≡ Some found →
+  set (with_transient_entry entries address key) (transient_position entries address key) (with_transient_value found value)
+    ≡ written_transient entries address key value
+written_at [] address key value found has = grind
+written_at (entry ∷ rest) address key value found has =
+  let cases : ((same entry.key key && same entry.address address) ≡ true) ⊎ ((same entry.key key && same entry.address address) ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_entry_next entry rest address key miss in
+      grind (next, written_at rest address key value found (grind (next)))
+  ]
+
+pub entry_value_at : (entries : List Transient-Type) (address key : U256) (found : Transient-Type) →
+  get_elem? (with_transient_entry entries address key) (transient_position entries address key) ≡ Some found →
+  found.value ≡ transient_value entries address key
+entry_value_at [] address key found has = grind
+entry_value_at (entry ∷ rest) address key found has =
+  let cases : ((same entry.key key && same entry.address address) ≡ true) ⊎ ((same entry.key key && same entry.address address) ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_entry_next entry rest address key miss in
+      grind (next, entry_value_at rest address key found (grind (next)))
+  ]

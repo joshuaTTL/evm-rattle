@@ -1,0 +1,377 @@
+-- What the operations of the host mean, over the host as a value: the generated record of `Host`,
+-- whose vectors are lists.
+--
+-- A function named like a method gives what the method returns, or the host that it leaves.
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌*◌, ◌/◌, ◌-◌
+from RattleGenerated.Prelude use None, Option, Some, max, min
+from Rattle.host.types use Account, Checkpoint, Cleared, Entry, Header, Host, Log, Slot, Storage, Transient, Transient-Type, WarmAccount, WarmSlot
+from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use M, word
+from Rattle.u256.specs.OfWord use of_word
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, get_or, length, set, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Numbers
+
+-- The largest `u64`: where the refund counters saturate.
+abbrev pub LIMIT : ℕ
+LIMIT = 18446744073709551615
+
+-- The word 0.
+abbrev pub zero : U256
+zero = record { w0 = 0; w1 = 0; w2 = 0; w3 = 0 }
+
+-- Whether two words are the same number: what `U256::eq` returns.
+abbrev pub same : U256 → U256 → Bool
+same a b = eqb (word a) (word b)
+
+-- ---- The host with one field replaced
+
+abbrev pub with_accounts : Host → List Account → Host
+with_accounts h accounts = record {
+  accounts = accounts; logs = h.logs; doomed = h.doomed; fault = h.fault;
+  refund_added = h.refund_added; refund_removed = h.refund_removed; journal = h.journal; transient = h.transient }
+
+abbrev pub with_logs : Host → List Log → Host
+with_logs h logs = record {
+  accounts = h.accounts; logs = logs; doomed = h.doomed; fault = h.fault;
+  refund_added = h.refund_added; refund_removed = h.refund_removed; journal = h.journal; transient = h.transient }
+
+abbrev pub with_fault : Host → Bool → Host
+with_fault h fault = record {
+  accounts = h.accounts; logs = h.logs; doomed = h.doomed; fault = fault;
+  refund_added = h.refund_added; refund_removed = h.refund_removed; journal = h.journal; transient = h.transient }
+
+abbrev pub with_refund_added : Host → ℕ → Host
+with_refund_added h amount = record {
+  accounts = h.accounts; logs = h.logs; doomed = h.doomed; fault = h.fault;
+  refund_added = amount; refund_removed = h.refund_removed; journal = h.journal; transient = h.transient }
+
+abbrev pub with_refund_removed : Host → ℕ → Host
+with_refund_removed h amount = record {
+  accounts = h.accounts; logs = h.logs; doomed = h.doomed; fault = h.fault;
+  refund_added = h.refund_added; refund_removed = amount; journal = h.journal; transient = h.transient }
+
+abbrev pub with_journal : Host → List Entry → Host
+with_journal h journal = record {
+  accounts = h.accounts; logs = h.logs; doomed = h.doomed; fault = h.fault;
+  refund_added = h.refund_added; refund_removed = h.refund_removed; journal = journal; transient = h.transient }
+
+-- ---- An account or a slot with one field replaced
+
+abbrev pub with_warm : Account → Bool → Account
+with_warm a warm = record {
+  address = a.address; exists = a.exists; nonce = a.nonce; balance = a.balance; code = a.code;
+  storage = a.storage; warm = warm; created = a.created; code_hash = a.code_hash; hashed = a.hashed }
+
+abbrev pub with_storage : Account → List Slot → Account
+with_storage a storage = record {
+  address = a.address; exists = a.exists; nonce = a.nonce; balance = a.balance; code = a.code;
+  storage = storage; warm = a.warm; created = a.created; code_hash = a.code_hash; hashed = a.hashed }
+
+abbrev pub with_slot_warm : Slot → Bool → Slot
+with_slot_warm s warm = record { key = s.key; value = s.value; original = s.original; warm = warm }
+
+abbrev pub with_value : Slot → U256 → Slot
+with_value s value = record { key = s.key; value = value; original = s.original; warm = s.warm }
+
+-- ---- Refunds, logs and checkpoints
+
+-- `add_refund`: the first counter grows, and stops at the largest `u64`.
+abbrev pub add_refund : Host → ℕ → Host
+add_refund h amount = with_refund_added h (min (h.refund_added + amount) LIMIT)
+
+-- `remove_refund`: the second counter grows, and stops at the largest `u64`.
+abbrev pub remove_refund : Host → ℕ → Host
+remove_refund h amount = with_refund_removed h (min (h.refund_removed + amount) LIMIT)
+
+-- `refund`: what was added less what was removed, and zero when that is below zero.
+abbrev pub refund : Host → ℕ
+refund h = h.refund_added - h.refund_removed
+
+-- `log`: one more entry, at the end.
+abbrev pub log : Host → U256 → List U256 → List ℕ → Host
+log h address topics bytes = with_logs h (h.logs ++ record { address = address; topics = topics; «data» = bytes } ∷ [])
+
+-- `checkpoint`: how long the journal, the logs and the pending deletions are, and the two counters.
+abbrev pub checkpoint : Host → Checkpoint
+checkpoint h = record {
+  journal = length h.journal; logs = length h.logs; refund_added = h.refund_added;
+  refund_removed = h.refund_removed; doomed = length h.doomed }
+
+-- ---- The accessed set of accounts
+
+-- The host after an index was looked up: `fault` is set when there is no such account.
+abbrev pub checked : Host → ℕ → Host
+checked h index = elim (get_elem? h.accounts index) [ Some account ↦ h | None ↦ with_fault h true ]
+
+-- What `warm_account` returns: whether the account is in the accessed set. An index that is out
+-- of range reads as cold.
+abbrev pub account_warm : Host → ℕ → Bool
+account_warm h index = elim (get_elem? h.accounts index) [ Some account ↦ account.warm | None ↦ false ]
+
+-- The accounts after the one at `index` became warm: its other fields and the other accounts are
+-- the same, and so is the whole list when the index is out of range.
+abbrev pub warmed_accounts : List Account → ℕ → List Account
+warmed_accounts accounts index =
+  elim (get_elem? accounts index) [ Some account ↦ set accounts index (with_warm account true) | None ↦ accounts ]
+
+-- `warm_account`: nothing changes for a warm account. A cold one becomes warm, and the journal
+-- gets the entry that undoes that. An index that is out of range sets `fault`.
+abbrev pub warm_account : Host → ℕ → Host
+warm_account h index =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      cond account.warm h
+        (with_journal (with_accounts h (warmed_accounts h.accounts index)) (h.journal ++ WarmAccount index ∷ []))
+  | None ↦ with_fault h true
+  ]
+
+-- ---- The slots of one account
+
+-- The slot that `slot_of` adds for a key that has none: zero and cold.
+abbrev pub fresh_slot : U256 → Slot
+fresh_slot key = record { key = key; value = zero; original = zero; warm = false }
+
+-- Where the first slot with the key is, and the number of slots when there is none.
+abbrev pub slot_position : List Slot → U256 → ℕ
+slot_position [] _ = 0
+slot_position (slot ∷ rest) key = cond (same slot.key key) 0 (suc (slot_position rest key))
+
+-- `slot_index`: the place of the first slot with the key, if there is one.
+abbrev pub slot_index : List Slot → U256 → Option ℕ
+slot_index slots key =
+  cond (ltb (slot_position slots key) (length slots)) (Some (slot_position slots key)) None
+
+-- The slots after `slot_of`: a fresh slot at the end when no slot has the key.
+abbrev pub with_slot : List Slot → U256 → List Slot
+with_slot slots key = cond (ltb (slot_position slots key) (length slots)) slots (slots ++ fresh_slot key ∷ [])
+
+-- The slots after the first slot with the key was changed. When no slot has the key, a fresh one
+-- is added at the end and changed.
+abbrev pub changed_slot : (Slot → Slot) → List Slot → U256 → List Slot
+changed_slot change [] key = change (fresh_slot key) ∷ []
+changed_slot change (slot ∷ rest) key =
+  cond (same slot.key key) (change slot ∷ rest) (slot ∷ changed_slot change rest key)
+
+-- The value of the first slot with the key, and zero when there is none.
+abbrev pub stored : List Slot → U256 → U256
+stored [] _ = zero
+stored (slot ∷ rest) key = cond (same slot.key key) slot.value (stored rest key)
+
+-- The value before the transaction of the first slot with the key, and zero when there is none.
+abbrev pub stored_original : List Slot → U256 → U256
+stored_original [] _ = zero
+stored_original (slot ∷ rest) key = cond (same slot.key key) slot.original (stored_original rest key)
+
+-- Whether the first slot with the key is in the accessed set. No slot means cold.
+abbrev pub stored_warm : List Slot → U256 → Bool
+stored_warm [] _ = false
+stored_warm (slot ∷ rest) key = cond (same slot.key key) slot.warm (stored_warm rest key)
+
+-- ---- Storage
+
+-- `storage`: the value of the key in the account, and zero when the index is out of range.
+abbrev pub storage : Host → ℕ → U256 → U256
+storage h index key = elim (get_elem? h.accounts index) [ Some account ↦ stored account.storage key | None ↦ zero ]
+
+-- `original_storage`: the value before the transaction, which is zero in a created account.
+abbrev pub original_storage : Host → ℕ → U256 → U256
+original_storage h index key =
+  elim (get_elem? h.accounts index) [
+    Some account ↦ cond account.created zero (stored_original account.storage key)
+  | None ↦ zero
+  ]
+
+-- What `warm_slot` returns: whether the slot is in the accessed set. A slot that the account has
+-- no entry for, and an index that is out of range, read as cold.
+abbrev pub slot_warm : Host → ℕ → U256 → Bool
+slot_warm h index key = elim (get_elem? h.accounts index) [ Some account ↦ stored_warm account.storage key | None ↦ false ]
+
+-- The accounts after the storage of the one at `index` was replaced.
+abbrev pub with_storage_at : List Account → ℕ → List Slot → List Account
+with_storage_at accounts index storage =
+  elim (get_elem? accounts index) [ Some account ↦ set accounts index (with_storage account storage) | None ↦ accounts ]
+
+-- `warm_slot`: nothing changes for a warm slot. A cold one becomes warm (it is added first, as
+-- zero, when the account has no entry for the key), and the journal gets the entry that undoes
+-- that. An index that is out of range sets `fault`.
+abbrev pub warm_slot : Host → ℕ → U256 → Host
+warm_slot h index key =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      cond (stored_warm account.storage key) h
+        (with_journal
+          (with_accounts h (with_storage_at h.accounts index (changed_slot (λ slot. with_slot_warm slot true) account.storage key)))
+          (h.journal ++ WarmSlot index (slot_position account.storage key) ∷ []))
+  | None ↦ with_fault h true
+  ]
+
+-- `set_storage`: the slot of the key gets the value (it is added first when the account has no
+-- entry for the key), and the journal gets the entry that puts the old value back. An index that
+-- is out of range sets `fault`.
+abbrev pub set_storage : Host → ℕ → U256 → U256 → Host
+set_storage h index key value =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      with_journal
+        (with_accounts h (with_storage_at h.accounts index (changed_slot (λ slot. with_value slot value) account.storage key)))
+        (h.journal ++ Storage index (slot_position account.storage key) (stored account.storage key) ∷ [])
+  | None ↦ with_fault h true
+  ]
+
+-- ---- Balances and nonces
+
+abbrev pub with_exists : Account → Bool → Account
+with_exists a exists = record {
+  address = a.address; exists = exists; nonce = a.nonce; balance = a.balance; code = a.code;
+  storage = a.storage; warm = a.warm; created = a.created; code_hash = a.code_hash; hashed = a.hashed }
+
+abbrev pub with_nonce : Account → ℕ → Account
+with_nonce a nonce = record {
+  address = a.address; exists = a.exists; nonce = nonce; balance = a.balance; code = a.code;
+  storage = a.storage; warm = a.warm; created = a.created; code_hash = a.code_hash; hashed = a.hashed }
+
+abbrev pub with_balance : Account → U256 → Account
+with_balance a balance = record {
+  address = a.address; exists = a.exists; nonce = a.nonce; balance = balance; code = a.code;
+  storage = a.storage; warm = a.warm; created = a.created; code_hash = a.code_hash; hashed = a.hashed }
+
+-- `balance`: the balance of the account, and zero when the index is out of range.
+abbrev pub balance : Host → ℕ → U256
+balance h index = elim (get_elem? h.accounts index) [ Some account ↦ account.balance | None ↦ zero ]
+
+-- `nonce`: the nonce of the account, and 0 when the index is out of range.
+abbrev pub nonce : Host → ℕ → ℕ
+nonce h index = elim (get_elem? h.accounts index) [ Some account ↦ account.nonce | None ↦ 0 ]
+
+-- Whether the account reads as empty: no nonce, no balance and no code.
+abbrev pub blank : Account → Bool
+blank a = eqb a.nonce 0 && eqb (word a.balance) 0 && eqb (length a.code) 0
+
+-- Whether any slot holds a value.
+abbrev pub any_set : List Slot → Bool
+any_set [] = false
+any_set (slot ∷ rest) = cond (eqb (word slot.value) 0) (any_set rest) true
+
+-- The slots with every value zero.
+abbrev pub zeroed : List Slot → List Slot
+zeroed [] = []
+zeroed (slot ∷ rest) = with_value slot zero ∷ zeroed rest
+
+-- The values of the slots, in order.
+abbrev pub values : List Slot → List U256
+values [] = []
+values (slot ∷ rest) = slot.value ∷ values rest
+
+-- `clear`: the account and the journal after `destroy_storage`. Storage that holds no value is
+-- left alone. Otherwise every slot becomes zero, and the journal gets the values that they had.
+abbrev pub cleared : ℕ → Account → List Entry → Account × List Entry
+cleared index a journal =
+  cond (any_set a.storage)
+    (with_storage a (zeroed a.storage), journal ++ Cleared index (values a.storage) ∷ [])
+    (a, journal)
+
+-- `settle`: the end of `modify_state`. An empty account is destroyed with its storage, and any
+-- other exists.
+abbrev pub settled : ℕ → Account → List Entry → Account × List Entry
+settled index a journal = cond (blank a) (cleared index (with_exists a false) journal) (with_exists a true, journal)
+
+-- `header_of`: the journal entry that puts back the account as it exists, its nonce and its balance.
+abbrev pub header : ℕ → Account → Entry
+header index a = Header index a.exists a.nonce a.balance
+
+-- `modify_state` around one change to the account at `index`: the journal gets the header as it
+-- was, the account is changed and then settled. An index that is out of range sets `fault`.
+abbrev pub changed_account : (Account → Account) → Host → ℕ → Host
+changed_account change h index =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      with_journal
+        (with_accounts h (set h.accounts index (settled index (change account) (h.journal ++ header index account ∷ [])).0))
+        (settled index (change account) (h.journal ++ header index account ∷ [])).1
+  | None ↦ with_fault h true
+  ]
+
+-- `set_balance`
+abbrev pub set_balance : Host → ℕ → U256 → Host
+set_balance h index balance = changed_account (λ account. with_balance account balance) h index
+
+-- `increment_nonce`: one more, and 0 after the largest `u64` (which the caller rules out).
+abbrev pub increment_nonce : Host → ℕ → Host
+increment_nonce h index = changed_account (λ account. with_nonce account ((account.nonce + 1) % 18446744073709551616)) h index
+
+-- `add_balance`: the balance is read (which checks the index) and written as the sum modulo 2^256.
+abbrev pub add_balance : Host → ℕ → U256 → Host
+add_balance h index amount =
+  set_balance (checked h index) index (of_word ((word (balance h index) + word amount) % M))
+
+-- The same with the difference modulo 2^256: the first half of `move_ether`.
+abbrev pub take_balance : Host → ℕ → U256 → Host
+take_balance h index amount =
+  set_balance (checked h index) index (of_word ((word (balance h index) + M - word amount) % M))
+
+-- `move_ether`: the amount is taken from the one account and then added to the other.
+abbrev pub move_ether : Host → ℕ → ℕ → U256 → Host
+move_ether h from to amount = add_balance (take_balance h from amount) to amount
+
+-- ---- Transient storage
+
+-- The value of the first entry with the key and the address, and zero when there is none.
+abbrev pub transient_value : List Transient-Type → U256 → U256 → U256
+transient_value [] _ _ = zero
+transient_value (entry ∷ rest) address key =
+  cond (same entry.key key && same entry.address address) entry.value (transient_value rest address key)
+
+-- `transient`
+abbrev pub transient : Host → U256 → U256 → U256
+transient h address key = transient_value h.transient address key
+
+abbrev pub with_transient : Host → List Transient-Type → Host
+with_transient h transient = record {
+  accounts = h.accounts; logs = h.logs; doomed = h.doomed; fault = h.fault;
+  refund_added = h.refund_added; refund_removed = h.refund_removed; journal = h.journal; transient = transient }
+
+abbrev pub with_transient_value : Transient-Type → U256 → Transient-Type
+with_transient_value entry value = record { address = entry.address; key = entry.key; value = value }
+
+-- The entry that `set_transient` adds for a key that the address has none for: zero.
+abbrev pub fresh_transient : U256 → U256 → Transient-Type
+fresh_transient address key = record { address = address; key = key; value = zero }
+
+-- Where the first entry with the key and the address is, and the number of entries when there is
+-- none.
+abbrev pub transient_position : List Transient-Type → U256 → U256 → ℕ
+transient_position [] _ _ = 0
+transient_position (entry ∷ rest) address key =
+  cond (same entry.key key && same entry.address address) 0 (suc (transient_position rest address key))
+
+-- `find_transient`: the place of the first entry with the key and the address, if there is one.
+abbrev pub find_transient : Host → U256 → U256 → Option ℕ
+find_transient h address key =
+  cond (ltb (transient_position h.transient address key) (length h.transient))
+    (Some (transient_position h.transient address key)) None
+
+-- The entries with a fresh one at the end when none has the key and the address.
+abbrev pub with_transient_entry : List Transient-Type → U256 → U256 → List Transient-Type
+with_transient_entry entries address key =
+  cond (ltb (transient_position entries address key) (length entries)) entries (entries ++ fresh_transient address key ∷ [])
+
+-- The entries after the first one with the key and the address got the value. When there is
+-- none, one is added at the end.
+abbrev pub written_transient : List Transient-Type → U256 → U256 → U256 → List Transient-Type
+written_transient [] address key value = with_transient_value (fresh_transient address key) value ∷ []
+written_transient (entry ∷ rest) address key value =
+  cond (same entry.key key && same entry.address address)
+    (with_transient_value entry value ∷ rest)
+    (entry ∷ written_transient rest address key value)
+
+-- `set_transient`: the entry of the key and the address gets the value (it is added first when
+-- there is none), and the journal gets the entry that puts the old value back.
+abbrev pub set_transient : Host → U256 → U256 → U256 → Host
+set_transient h address key value =
+  with_journal
+    (with_transient h (written_transient h.transient address key value))
+    (h.journal ++ Transient (transient_position h.transient address key) (transient_value h.transient address key) ∷ [])

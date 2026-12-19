@@ -1,0 +1,52 @@
+-- Writing transient storage.
+from RattleGenerated.Prelude use ThisTarget
+mod Transients {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.host.crate.needs {𝓁} as goal
+from Rattle.host.crate.proofs.Lists use entry_found, entry_value_at, entry_within, written_at
+from Rattle.host.specs.State use transient_position, transient_value, with_transient_entry, with_transient_value, written_transient
+
+-- The entry of the key and the address gets the value, and the journal the value that it had. The
+-- place that was found, or where the fresh entry went, always holds an entry.
+pub impl-Host-set_transient-returns : goal.impl-Host-set_transient-returns-goal
+impl-Host-set_transient-returns known =
+  let entries = known.args.self.old.transient in
+  let address = known.args.address in
+  let key = known.args.key in
+  let within = entry_within entries address key in
+  let place : known.match-find_transient.slot ≡ transient_position entries address key =
+    elim known.match-find_transient.branch [
+      inl way ↦ grind (auto, within)
+    | inr way ↦ grind (auto, within)
+    ] in
+  let list : known.match-find_transient.self-transient ≡ with_transient_entry entries address key =
+    elim known.match-find_transient.branch [
+      inl way ↦ grind (auto, within)
+    | inr way ↦ grind (auto, within)
+    ] in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let entry = way.in-Some-get_mut.field-0 in
+      let picked = rw way.in-Some-get_mut.is at known.get_mut.ensures.value in
+      let has : get_elem? (with_transient_entry entries address key) (transient_position entries address key) ≡ Some entry.old =
+        grind (with_elements, picked.1.0, place, list) in
+      let was = entry_value_at entries address key entry.old has in
+      let written = written_at entries address key known.args.value entry.old has in
+      let after : known.borrow-deref_mut.new ≡ written_transient entries address key known.args.value =
+        grind (with_elements, written, picked.1.1, way.end-entry, place, list) in
+      grind (with_elements, was, after, place)
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let fits : known.match-find_transient.slot < length known.deref_mut.result.old =
+        grind (with_elements, entry_found entries address key, place, list) in
+      absurd (none.0 fits)
+  ]

@@ -1,0 +1,98 @@
+-- What the specification functions of balances and nonces say together. Another crate imports
+-- these from `Rattle.host.specs.Lemmas.Balances`.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.host.specs.State use
+    any_set, balance, blank, changed_account, cleared, header, increment_nonce, nonce, set_balance, settled, storage,
+    with_balance, with_exists, with_nonce, with_storage, zeroed
+from Rattle.host.types use Account, Entry, Host
+from Rattle.u256.types use U256
+
+-- Settling an account changes neither its balance nor its nonce.
+pub settled_balance : (index : ℕ) (a : Account) (journal : List Entry) → (settled index a journal).0.balance ≡ a.balance
+settled_balance index a journal = grind
+
+pub settled_nonce : (index : ℕ) (a : Account) (journal : List Entry) → (settled index a journal).0.nonce ≡ a.nonce
+settled_nonce index a journal = grind
+
+-- After `set_balance`, `balance` reads the new balance of that account.
+pub balance_after_set : (h : Host) (index : ℕ) (value : U256) → index < length h.accounts →
+  balance (set_balance h index value) index ≡ value
+balance_after_set h index value fits =
+  let it = has_some h.accounts index fits in
+  let journal = h.journal ++ header index it.0 ∷ [] in
+  let after = (settled index (with_balance it.0 value) journal).0 in
+  grind (it.1, at_set_same h.accounts index after fits, settled_balance index (with_balance it.0 value) journal)
+
+-- Every other account is as it was: `set_balance` changes only the account at `index`.
+pub accounts_after_set_balance : (h : Host) (index other : ℕ) (value : U256) → other ≢ index →
+  get_elem? (set_balance h index value).accounts other ≡ get_elem? h.accounts other
+accounts_after_set_balance h index other value differ =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let journal = h.journal ++ header index it.0 ∷ [] in
+      let after = (settled index (with_balance it.0 value) journal).0 in
+      grind (it.1, at_set_other h.accounts index other after differ)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- So the balance of every other account is as it was.
+pub balance_after_set_other : (h : Host) (index other : ℕ) (value : U256) → other ≢ index →
+  balance (set_balance h index value) other ≡ balance h other
+balance_after_set_other h index other value differ = grind (accounts_after_set_balance h index other value differ)
+
+-- `set_balance` changes no nonce.
+pub nonce_after_set_balance : (h : Host) (index other : ℕ) (value : U256) →
+  nonce (set_balance h index value) other ≡ nonce h other
+nonce_after_set_balance h index other value =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let journal = h.journal ++ header index it.0 ∷ [] in
+      let after = (settled index (with_balance it.0 value) journal).0 in
+      let which : (other ≡ index) ⊎ (other ≢ index) = grind in
+      elim which [
+        inl here ↦ grind (it.1, at_set_same h.accounts index after fits, settled_nonce index (with_balance it.0 value) journal)
+      | inr there ↦ grind (it.1, at_set_other h.accounts index other after there)
+      ]
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- After `increment_nonce`, `nonce` reads one more (0 after the largest `u64`).
+pub nonce_after_increment : (h : Host) (index : ℕ) → index < length h.accounts →
+  nonce (increment_nonce h index) index ≡ (nonce h index + 1) % 18446744073709551616
+nonce_after_increment h index fits =
+  let it = has_some h.accounts index fits in
+  let journal = h.journal ++ header index it.0 ∷ [] in
+  let changed = with_nonce it.0 ((it.0.nonce + 1) % 18446744073709551616) in
+  let after = (settled index changed journal).0 in
+  grind (it.1, at_set_same h.accounts index after fits, settled_nonce index changed journal)
+
+-- `increment_nonce` changes no balance.
+pub balance_after_increment : (h : Host) (index other : ℕ) →
+  balance (increment_nonce h index) other ≡ balance h other
+balance_after_increment h index other =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let journal = h.journal ++ header index it.0 ∷ [] in
+      let changed = with_nonce it.0 ((it.0.nonce + 1) % 18446744073709551616) in
+      let after = (settled index changed journal).0 in
+      let which : (other ≡ index) ⊎ (other ≢ index) = grind in
+      elim which [
+        inl here ↦ grind (it.1, at_set_same h.accounts index after fits, settled_balance index changed journal)
+      | inr there ↦ grind (it.1, at_set_other h.accounts index other after there)
+      ]
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
