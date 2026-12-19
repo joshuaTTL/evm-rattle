@@ -1,7 +1,7 @@
 # evm-rattle results
 
-Commit: a2d805f (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
-Wall-clock used: 0.7 hours of 24 (in progress) · Level reached: reference L2, fast not reached
+Commit: d4fb32b (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Wall-clock used: 1.3 hours of 24 (in progress) · Level reached: reference L2 (L3 in progress), fast not reached
 
 ## Headline
 - Conformance (proved fast | proved reference): fast not reached | reference 11,990/11,990 pass, 0 fail, 2,674 unsupported
@@ -17,12 +17,12 @@ with the contracts below in place.
 
 | Crate | Level | Lines of code | Lines of spec | Lines of proof | Open goals |
 |---|---|---:|---:|---:|---:|
-| u256 | L2 | 954 | 208 | 1,081 | 0 |
+| u256 | L2 | 957 | 225 | 1,250 | 0 |
 | keccak | L1 | 242 | 0 | 1 | 0 |
 | common | L1 | 119 | 0 | 1 | 0 |
 | host | L1 | 742 | 0 | 1 | 0 |
 | precompiles | L1 | 813 | 0 | 1 | 0 |
-| reference | L1 | 1,553 | 0 | 40 | 0 |
+| reference | L1, and part of L3 (see below) | 1,586 | 222 | 274 | 0 |
 | tx | L1 | 514 | 0 | 1 | 0 |
 | cli | L0 | 483 | 3 | 1 | 0 |
 | interp (fast) | not reached | not reached | not reached | not reached | not reached |
@@ -40,17 +40,23 @@ contract clauses; spec is the contract clauses and `specs/`; proof is `proofs/` 
   `is_zero`, `and`, `or`, `xor`, `not`, `byte`, `shl`, `shr`, `sar`, `clz`, and the helpers
   `overflowing_add`, `carrying_add`, `overflowing_sub`, `checked_add`, `checked_sub`,
   `checked_mul`, `mul_wide`, `div_rem`, `U512::rem`, `neg`, `abs`, `is_negative`, `bit_length`,
-  `from_u64`, `from_bool`, `fits_u64`, `to_be_bytes`, `to_address_bytes`.
+  `from_u64`, `from_bool`, `fits_u64`, `to_be_bytes`, `to_address_bytes`, `from_be_bytes`,
+  `from_be_slice`, `low_160`.
   The signed opcodes are stated over ℕ by cases on the signs (a word of 2^255 or more stands for
   itself minus 2^256), which is the definition over the integers written without them.
 
+- **Toward L3** (not a level yet): in `reference`, each frame primitive (`charge`, `pop`, `push`,
+  `peek`, `poke`, `advance`, memory cost, growth, read and write, the valid jump destinations)
+  and the instructions ADD, SUB, LT and ISZERO equal a function of the frame's value: the next
+  frame, or the reason the instruction stopped. The other instructions are in progress.
+
 ## What is not proved
 - The reference interpreter is tested against Ethereum's fixtures, not proved against the official specification.
-- L3 to L5 are not reached yet.
+- L3 to L5 are not reached yet. L3 is in progress: see above for what is proved of it.
 - L2 covers `u256` only. That an opcode of the interpreter calls the right `u256` function, with
   its operands in the right order, is tested and not proved.
-- `u256` functions without an L2 contract: `from_be_bytes`, `from_be_slice`, `low_160`,
-  `saturating_u64`, and Knuth's division (`knuth.rt`). Knuth's quotient is used only after a
+- `u256` functions without an L2 contract: `saturating_u64`, `new`, and Knuth's division
+  (`knuth.rt`). Knuth's quotient is used only after a
   check that multiplies it back, so `div`, `rem`, `addmod` and `mulmod` are proved whatever it
   returns.
 - At L0 nearly every goal is avoided by construction and not closed by a proof: indexes are looked
@@ -81,10 +87,34 @@ Failing tests: none.
 The harness can fail: with `VERY_LOW` gas changed from 3 to 4 in an **unproved** build, it reports
 8,609 failures (3,381 pass, 2,674 unsupported, 0 harness errors).
 
-Differential check: not reached.
+Differential check against revm (status, gas used, return data), proved reference binary
+(sha256 `00a0b135e560639f…`), seed 20261219: 100,000 cases (50,000 random, 50,000 mutated),
+98,764 match, 0 mismatch, 112 known revm deviation (`empty-account-left-alone`, see NOTES.md),
+1,124 unsupported, 0 error. The fast variant: not reached.
 
 ## Speed
-not reached
+Final timings: not reached.
+
+Early timings, **not headline numbers**: the proved O3 `reference` binary (sha256
+`00a0b135e560639f…`), taken while proof builds were running on the machine. Median of at least
+10 runs, one pinned core, execution only. Full table with minimum and spread:
+`bench/results/early-reference-l2/table.md`.
+
+| Workload | Gas | reference (ms) | revm (ms) | evmone baseline (ms) | evmone advanced (ms) | reference / revm |
+|---|---:|---:|---:|---:|---:|---:|
+| snailtracer_pixel | 16,624,385 | 31.429 | 11.409 | 5.424 | 9.215 | 2.75 |
+| erc20_transfer | 34,217 | 0.00789 | 0.00415 | 0.00455 | 0.00868 | 1.90 |
+| erc20_mint_loop | 9,819,038 | 6.088 | 3.949 | 5.477 | 6.315 | 1.54 |
+| loop_arith | 9,997,825 | 14.471 | 8.727 | 4.768 | 6.308 | 1.66 |
+| loop_divmod | 9,997,994 | 61.490 | 29.565 | 17.450 | 18.820 | 2.08 |
+| loop_exp | 9,996,627 | 12.986 | 13.051 | 14.216 | 15.393 | 0.99 |
+| loop_keccak32 | 9,997,019 | 88.715 | 133.4 | 51.360 | 51.477 | 0.67 |
+| loop_keccak1k | 9,995,130 | 124.8 | 219.9 | 79.982 | 80.019 | 0.57 |
+| loop_memory | 9,997,843 | 40.903 | 7.128 | 4.460 | 5.722 | 5.74 |
+| loop_jumpi | 10,001,947 | 19.968 | 7.117 | 3.558 | 6.595 | 2.81 |
+| storage_warm | 10,002,998 | 3.497 | 4.210 | 4.392 | 4.783 | 0.83 |
+
+Geometric mean of reference / revm over these 11 workloads: 1.57 (early, machine not quiet).
 
 ## Build
 not reached

@@ -47,6 +47,23 @@ Times are UTC, read with `date` on the server.
   and get no contract: an abstract host would need a model of the whole state, which is L4's
   work. A fourth helper agent starts on stage 1 in `~/work/evm-rattle-frame`. The fast variant's
   helper is told to keep its `Frame` the same as the reference's and to hand back by 18:30.
+- 16:58 differential check of the proved reference binary (sha256 `00a0b135e560639f…`), seed
+  20261219: 100,000 cases, 98,764 match, 0 mismatch, 112 known revm deviation
+  (`empty-account-left-alone`), 1,124 unsupported, 0 error.
+- 17:10 early timings of the proved reference binary while proof builds were running on the
+  machine (`bench/results/early-reference-l2`): geometric mean 1.57 times revm's time over 11
+  workloads. Not a headline number: the machine was not quiet.
+- 17:22 **L3 stage 1 merged** (from the fourth helper's copy): every frame primitive of
+  `reference/src/frame.rt`, the helpers of `ops.rt` and ADD, SUB, LT, ISZERO have contracts
+  that give their whole effect, proved. `bazel build //cli:evm-rattle` exits 0 with them; the
+  proved binary is the same file as before and passes 11,990. The helper planted 24 bugs
+  (stack limit 1025, memory cost, `pop` of the wrong item, push data in the jump destinations,
+  and others) and the build refused each. `reference/L3-RECIPE.md` is the recipe.
+- 17:25 four helpers start on stage 2 in copies `~/work/evm-rattle-ops{A,B,C,D}`: arithmetic;
+  comparisons and bits; stack, memory and jumps; environment and block. KECCAK256 waits for the
+  hash specification. `tools/sync_interp.sh` is no longer run: `interp/` in the main repository
+  stays as it was until the fast variant's helper hands back.
+
 
 
 
