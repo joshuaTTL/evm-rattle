@@ -3,3 +3,5 @@ pub mod Sha256Message
 pub mod Ripemd160Message
 pub mod Ripemd160Blocks
 pub mod Blake2Rounds
+pub mod Limbs
+pub mod ModularPowers

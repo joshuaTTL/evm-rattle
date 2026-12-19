@@ -1,0 +1,464 @@
+-- Numbers as lists of 64-bit limbs: what `number` is of a list that is taken apart or changed.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.specs.Bigint use number
+from Rattle.u256.specs.Lemmas.Quotients use div_unique, read, read_bit, read_end, rest
+from Rattle.u256.specs.Words use W
+from native.Bool use leb
+from native.Bits use two-pow-pos
+from native.List use
+    drop, drop-eq-get_or-cons, get_elem?, get_or, get_or-eq_default, get_or-replicate, length, length-drop,
+    length-append, length-replicate, length-take, length-take_of_le, replicate, set, set-eq-take-append-cons-drop, take, take-append-drop, take-length,
+    take-suc, take_of_length-le
+from std.Bool use Bool, cond, false, true
+from native.Nat use
+    add-mod-mod, add-mul-div_left, add-mul-mod_self_left, div-div-eq-div-mul, mod-eq_of_lt, mul-add-mod_self_left,
+    mul-le-mul_left, mul-le-mul_right, mul-mod-mod, pow-add, pow-le-pow_right,
+    pow-suc, pow-zero, zero-div
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some as Some
+from std.Path use ap, refl, sym, ◌≡◌
+
+-- Limbs written after others count from where those end.
+pub number_append : (xs ys : List ℕ) → number (xs ++ ys) ≡ number xs + W ^ length xs * number ys
+number_append [] ys = grind (pow-zero W)
+number_append (x ∷ xs) ys = grind (number_append xs ys, pow-suc W (length xs))
+
+-- One limb more of a list counts at its place. Past the end there is none.
+pub number_take_next : (xs : List ℕ) (i : ℕ) → number (take (i + 1) xs) ≡ number (take i xs) + W ^ i * get_or xs i 0
+number_take_next xs i =
+  let cases : (i < length xs) ⊎ (length xs ≤ i) = omega in
+  elim cases [
+    inl inside ↦
+      let next : take (suc i) xs ≡ take i xs ++ [ get_or xs i 0 ] = take-suc xs i 0 inside in
+      let same : i + 1 ≡ suc i = omega in
+      let le : i ≤ length xs = omega in
+      let len : length (take i xs) ≡ i = length-take_of_le i xs le in
+      grind (next, same, len, number_append (take i xs) [ get_or xs i 0 ])
+  | inr outside ↦
+      let all : take i xs ≡ xs = take_of_length-le xs outside in
+      let le : length xs ≤ i + 1 = omega in
+      let more : take (i + 1) xs ≡ xs = take_of_length-le xs le in
+      let none : get_or xs i 0 ≡ 0 = get_or-eq_default xs 0 outside in
+      grind (all, more, none)
+  ]
+
+-- A limb that is set changes the number by the difference at its place.
+pub number_set : (xs : List ℕ) (i v : ℕ) → i < length xs
+  → number (set xs i v) + W ^ i * get_or xs i 0 ≡ number xs + W ^ i * v
+number_set xs i v inside =
+  let front = take i xs in
+  let back = drop (suc i) xs in
+  let new : set xs i v ≡ front ++ v ∷ back = set-eq-take-append-cons-drop xs i v inside in
+  let split : front ++ drop i xs ≡ xs = take-append-drop i xs in
+  let here : drop i xs ≡ get_or xs i 0 ∷ back = drop-eq-get_or-cons xs i 0 inside in
+  let le : i ≤ length xs = omega in
+  let len : length front ≡ i = length-take_of_le i xs le in
+  let one = number_append front (v ∷ back) in
+  let other = number_append front (get_or xs i 0 ∷ back) in
+  let old : number xs ≡ number (front ++ get_or xs i 0 ∷ back) = grind (split, here) in
+  grind (new, old, len, one, other)
+
+-- Limbs that are all zero stand for zero.
+zero_take : (xs : List ℕ) → ((i : ℕ) → get_or xs i 0 ≡ 0) → (n : ℕ) → number (take n xs) ≡ 0
+zero_take xs zeros zero = refl
+zero_take xs zeros (suc n) =
+  let same : n + 1 ≡ suc n = omega in
+  grind (number_take_next xs n, zero_take xs zeros n, zeros n, same)
+
+pub number_zeros : (xs : List ℕ) → ((i : ℕ) → get_or xs i 0 ≡ 0) → number xs ≡ 0
+number_zeros xs zeros = grind (take-length xs, zero_take xs zeros (length xs))
+
+-- No limb is above the number.
+pub limb_le : (xs : List ℕ) (i : ℕ) → get_or xs i 0 ≤ number xs
+limb_le [] i = omega
+limb_le (x ∷ xs) zero = omega
+limb_le (x ∷ xs) (suc i) = omega (limb_le xs i)
+
+-- ---- Bytes
+
+-- Eight bytes are one limb.
+pub limb_weight : (q : ℕ) → 256 ^ (8 * q) ≡ W ^ q
+limb_weight zero = refl
+limb_weight (suc q) =
+  let split : 8 * suc q ≡ 8 * q + 8 = omega in
+  let eight : 256 ^ 8 ≡ W = refl in
+  grind (split, eight, limb_weight q, pow-add 256 (8 * q) 8, pow-suc W q)
+
+-- What byte `k` counts: whole limbs, and then bytes.
+pub byte_weight : (k : ℕ) → 256 ^ k ≡ W ^ (k / 8) * 256 ^ (k % 8)
+byte_weight k =
+  let split : k ≡ 8 * (k / 8) + k % 8 = omega in
+  grind (split, limb_weight (k / 8), pow-add 256 (8 * (k / 8)) (k % 8))
+
+-- The bytes from one place earlier are one byte more, in front.
+pub tail_next : (bytes : List ℕ) (k : ℕ) → k < length bytes
+  → of_big_endian (drop (length bytes - (k + 1)) bytes)
+    ≡ get_or bytes (length bytes - 1 - k) 0 * 256 ^ k + of_big_endian (drop (length bytes - k) bytes)
+tail_next bytes k inside =
+  let j = length bytes - (k + 1) in
+  let lt : j < length bytes = omega in
+  let here : drop j bytes ≡ get_or bytes j 0 ∷ drop (suc j) bytes = drop-eq-get_or-cons bytes j 0 lt in
+  let same : suc j ≡ length bytes - k = omega in
+  let place : length bytes - 1 - k ≡ j = omega in
+  let len : length (drop (length bytes - k) bytes) ≡ k = omega (length-drop (length bytes - k) bytes) in
+  grind (here, same, place, len)
+
+-- A byte that fills the limb: the last of eight.
+pub read_full : (n limb byte weight k tail product sum : ℕ)
+  → k % 8 ≡ 7 → weight ≡ 256 ^ (k % 8) → limb < weight → byte < 256
+  → product ≡ (byte * weight) % 2 ^ 64 → sum ≡ (limb + product) % 2 ^ 64
+  → n + W ^ (k / 8) * limb ≡ tail
+  → (n + W ^ (k / 8) * sum ≡ byte * 256 ^ k + tail) × ((k + 1) / 8 ≡ k / 8 + 1) × ((k + 1) % 8 ≡ 0)
+read_full n limb byte weight k tail product sum last is_weight small is_byte is_product is_sum before =
+  let seven : 256 ^ 7 ≡ 72057594037927936 = refl in
+  let w : weight ≡ 72057594037927936 = grind (last, is_weight, seven) in
+  let p : product ≡ (byte * 72057594037927936) % 2 ^ 64 = grind (is_product, w) in
+  let room : limb < 72057594037927936 = grind (small, w) in
+  let exact : sum ≡ limb + byte * 72057594037927936 = omega in
+  let whole : 256 ^ k ≡ W ^ (k / 8) * 72057594037927936 = grind (byte_weight k, last, seven) in
+  (grind (exact, whole, before), omega, omega)
+
+-- A byte that leaves room in the limb.
+pub read_part : (n limb byte weight k tail product sum next : ℕ)
+  → (k % 8 ≡ 7 → ⊥) → weight ≡ 256 ^ (k % 8) → limb < weight → byte < 256
+  → product ≡ (byte * weight) % 2 ^ 64 → sum ≡ (limb + product) % 2 ^ 64 → next ≡ (weight * 256) % 2 ^ 64
+  → n + W ^ (k / 8) * limb ≡ tail
+  → (n + W ^ ((k + 1) / 8) * sum ≡ byte * 256 ^ k + tail) × (next ≡ 256 ^ ((k + 1) % 8)) × (sum < next)
+read_part n limb byte weight k tail product sum next not_last is_weight small is_byte is_product is_sum is_next before =
+  let r = k % 8 in
+  let few : r ≤ 6 = omega in
+  let pos : 0 < 256 = omega in
+  let most : 256 ^ r ≤ 256 ^ 6 = pow-le-pow_right pos few in
+  let six : 256 ^ 6 ≡ 281474976710656 = refl in
+  let bound : weight ≤ 281474976710656 = grind (most, six, is_weight) in
+  let le : byte ≤ 255 = omega in
+  let times : byte * weight ≤ 255 * weight = mul-le-mul_right weight le in
+  let exact : sum ≡ limb + byte * weight = omega in
+  let grown : next ≡ weight * 256 = omega in
+  let up : 256 ^ suc r ≡ 256 ^ r * 256 = pow-suc 256 r in
+  let moved : (k + 1) % 8 ≡ suc r = omega in
+  let same : (k + 1) / 8 ≡ k / 8 = omega in
+  let whole : 256 ^ k ≡ W ^ (k / 8) * weight = grind (byte_weight k, is_weight) in
+  (grind (exact, whole, before, same), grind (grown, up, moved, is_weight), omega)
+
+-- All limbs are below 2^64, as a slice of `u64` says it.
+abbrev pub Limbs : List ℕ → Type 0
+Limbs xs = (index item : ℕ) → get_elem? xs index ≡ Some item → item < 2 ^ 64
+
+-- Byte `p` of a number is byte `p % 8` of limb `p / 8`.
+pub byte_of_number : (xs : List ℕ) → Limbs xs → (p : ℕ)
+  → number xs / 2 ^ (8 * p) % 256 ≡ get_or xs (p / 8) 0 / 2 ^ (8 * (p % 8)) % 256
+byte_of_number [] _ p = grind (zero-div (2 ^ (8 * p)), zero-div (2 ^ (8 * (p % 8))))
+byte_of_number (x ∷ xs) all p =
+  let small : x < 2 ^ 64 = all 0 x refl in
+  let cases : (p < 8) ⊎ (8 ≤ p) = omega in
+  elim cases [
+    inl low ↦
+      let d = 2 ^ (8 * p) in
+      let e = 2 ^ (56 - 8 * p) in
+      let sum : 8 * p + (8 + (56 - 8 * p)) ≡ 64 = omega in
+      let one : 2 ^ (8 * p + (8 + (56 - 8 * p))) ≡ d * 2 ^ (8 + (56 - 8 * p)) = pow-add 2 (8 * p) (8 + (56 - 8 * p)) in
+      let two : 2 ^ (8 + (56 - 8 * p)) ≡ 2 ^ 8 * e = pow-add 2 8 (56 - 8 * p) in
+      let whole : W ≡ d * (256 * e) = grind (sum, one, two) in
+      let pos : 0 < d = two-pow-pos (8 * p) in
+      let cut : (x + d * (256 * e * number xs)) / d ≡ x / d + 256 * e * number xs = add-mul-div_left x (256 * e * number xs) pos in
+      let off : (x / d + 256 * (e * number xs)) % 256 ≡ x / d % 256 = add-mul-mod_self_left (x / d) 256 (e * number xs) in
+      let first : p / 8 ≡ 0 = omega in
+      let same : p % 8 ≡ p = omega in
+      grind (whole, cut, off, first, same)
+  | inr high ↦
+      let q = p - 8 in
+      let rest : Limbs xs = λ index item is. all (suc index) item is in
+      let below = byte_of_number xs rest q in
+      let sum : 8 * p ≡ 64 + 8 * q = omega in
+      let one : 2 ^ (64 + 8 * q) ≡ 2 ^ 64 * 2 ^ (8 * q) = pow-add 2 64 (8 * q) in
+      let twice : (x + W * number xs) / 2 ^ 64 / 2 ^ (8 * q) ≡ (x + W * number xs) / (2 ^ 64 * 2 ^ (8 * q)) =
+        div-div-eq-div-mul (x + W * number xs) (2 ^ 64) (2 ^ (8 * q)) in
+      let top : (x + W * number xs) / 2 ^ 64 ≡ number xs = omega in
+      let first : p / 8 ≡ suc (q / 8) = omega in
+      let same : p % 8 ≡ q % 8 = omega in
+      grind (below, sum, one, twice, top, first, same)
+  ]
+
+-- One byte more of `to_be_bytes`.
+pub write_next : (bytes more : List ℕ) (v len k place byte : ℕ)
+  → k < len → place ≡ len - 1 - k → byte ≡ v / 2 ^ (8 * place) % 256 → more ≡ bytes ++ [ byte ]
+  → bytes ++ big_endian (len - k) v ≡ big_endian len v
+  → more ++ big_endian (len - (k + 1)) v ≡ big_endian len v
+write_next bytes more v len k place byte inside is_place is_byte pushed before =
+  let c = len - (k + 1) in
+  let same : len - k ≡ suc c = omega in
+  let here : place ≡ c = omega in
+  let step : big_endian (suc c) v ≡ v / 2 ^ (8 * c) % 256 ∷ big_endian c v = refl in
+  grind (same, here, step, is_byte, pushed, before, append_assoc bytes [ byte ] (big_endian c v))
+
+-- ---- Zeros
+
+pub zero_replicate : (n i : ℕ) → ◌≡◌ {A = ℕ} (get_or (replicate n 0) i 0) 0
+zero_replicate n i =
+  let none : ℕ = 0 in
+  let cases : (i < n) ⊎ (n ≤ i) = omega in
+  elim cases [
+    inl inside ↦ get_or-replicate none none n inside
+  | inr outside ↦
+      let le : length (replicate n none) ≤ i = omega (length-replicate n none) in
+      get_or-eq_default (replicate n none) none le
+  ]
+
+pub number_replicate : (n : ℕ) → number (replicate n 0) ≡ 0
+number_replicate n = number_zeros (replicate n 0) (zero_replicate n)
+
+-- ---- The product
+
+-- What one limb of a row adds, with the numbers as atoms.
+mul_algebra : (nq np wk old low high x y carry before row : ℕ)
+  → nq + wk * old ≡ np + wk * low
+  → low + high * 2 ^ 64 ≡ x * y + old + carry
+  → np + wk * carry ≡ before + row
+  → nq + wk * W * high ≡ before + row + wk * (x * y)
+mul_algebra nq np wk old low high x y carry before row changed product kept =
+  let scaled : wk * (low + high * 2 ^ 64) ≡ wk * (x * y + old + carry) = ap (λ t. wk * t) product in
+  grind (changed, scaled, kept)
+
+-- One limb of a row of `mul`: `x` times limb `j` of the other factor goes to limb `i + j`, over
+-- what is there and the carry.
+pub mul_step : (p q : List ℕ) (i j k x y old low high carry before row : ℕ)
+  → k ≡ i + j → k < length p → q ≡ set p k low → old ≡ get_or p k 0
+  → low + high * 2 ^ 64 ≡ x * y + old + carry
+  → number p + W ^ (i + j) * carry ≡ before + W ^ i * x * row
+  → number q + W ^ (i + j + 1) * high ≡ before + W ^ i * x * (row + W ^ j * y)
+mul_step p q i j k x y old low high carry before row is_k inside is_q is_old product kept =
+  let changed = number_set p k low inside in
+  let same : i + j + 1 ≡ suc (i + j) = omega in
+  let up : W ^ suc (i + j) ≡ W ^ (i + j) * W = pow-suc W (i + j) in
+  let apart : W ^ (i + j) ≡ W ^ i * W ^ j = pow-add W i j in
+  let moved : number q + W ^ (i + j) * old ≡ number p + W ^ (i + j) * low = grind (changed, is_k, is_q, is_old) in
+  let all = mul_algebra (number q) (number p) (W ^ (i + j)) old low high x y carry before (W ^ i * x * row)
+    moved product kept in
+  grind (all, same, up, apart)
+
+-- The end of a row of `mul`: the carry goes above the row, where there was zero.
+pub mul_row : (a b p q : List ℕ) (i x carry top : ℕ)
+  → top ≡ i + length b → top < length p → q ≡ set p top carry → get_or p top 0 ≡ 0
+  → x ≡ get_or a i 0
+  → number p + W ^ (i + length b) * carry ≡ number (take i a) * number b + W ^ i * x * number (take (length b) b)
+  → number q ≡ number (take (i + 1) a) * number b
+mul_row a b p q i x carry top is_top inside is_q empty is_x kept =
+  let changed = number_set p top carry inside in
+  let whole : take (length b) b ≡ b = take-length b in
+  let next = number_take_next a i in
+  let moved : number q ≡ number p + W ^ (i + length b) * carry = grind (changed, is_top, is_q, empty) in
+  grind (moved, whole, next, is_x, kept)
+
+-- ---- Sums and differences
+
+-- A carry or a borrow, as a number.
+bit_times : (w : ℕ) (t : Bool) → w * cond t (2 ^ 64) 0 ≡ w * W * cond t 1 0
+bit_times w true = grind
+bit_times w false = grind
+
+-- One limb of `add`.
+pub add_step : (a b sum more : List ℕ) (i limb before : ℕ) (c next : Bool)
+  → length sum ≡ i → more ≡ sum ++ [ limb ]
+  → limb + cond next (2 ^ 64) 0 ≡ get_or a i 0 + get_or b i 0 + cond c 1 0
+  → number sum + W ^ i * cond c 1 0 ≡ number (take i a) + number (take i b) + before
+  → (length more ≡ i + 1)
+    × (number more + W ^ (i + 1) * cond next 1 0 ≡ number (take (i + 1) a) + number (take (i + 1) b) + before)
+add_step a b sum more i limb before c next len pushed added kept =
+  let grown = number_append sum [ limb ] in
+  let na = number_take_next a i in
+  let nb = number_take_next b i in
+  let same : i + 1 ≡ suc i = omega in
+  let up : W ^ suc i ≡ W ^ i * W = pow-suc W i in
+  let scaled : W ^ i * (limb + cond next (2 ^ 64) 0) ≡ W ^ i * (get_or a i 0 + get_or b i 0 + cond c 1 0) =
+    ap (λ t. W ^ i * t) added in
+  let carried = bit_times (W ^ i) next in
+  (grind (length-append sum [ limb ], pushed, len),
+   grind (grown, na, nb, same, up, scaled, carried, len, pushed, kept))
+
+-- One limb of `sub`.
+pub sub_step : (a b out more : List ℕ) (i limb : ℕ) (borrow next : Bool)
+  → length out ≡ i → more ≡ out ++ [ limb ] → limb < 2 ^ 64
+  → limb + get_or b i 0 + cond borrow 1 0 ≡ get_or a i 0 + cond next (2 ^ 64) 0
+  → number out + number (take i b) ≡ number (take i a) + W ^ i * cond borrow 1 0
+  → number out < W ^ i
+  → (length more ≡ i + 1)
+    × (number more + number (take (i + 1) b) ≡ number (take (i + 1) a) + W ^ (i + 1) * cond next 1 0)
+    × (number more < W ^ (i + 1))
+sub_step a b out more i limb borrow next len pushed small taken kept below =
+  let grown = number_append out [ limb ] in
+  let na = number_take_next a i in
+  let nb = number_take_next b i in
+  let same : i + 1 ≡ suc i = omega in
+  let up : W ^ suc i ≡ W ^ i * W = pow-suc W i in
+  let scaled : W ^ i * (limb + get_or b i 0 + cond borrow 1 0) ≡ W ^ i * (get_or a i 0 + cond next (2 ^ 64) 0) =
+    ap (λ t. W ^ i * t) taken in
+  let carried = bit_times (W ^ i) next in
+  let le : limb ≤ 18446744073709551615 = omega in
+  let most : W ^ i * limb ≤ W ^ i * 18446744073709551615 = mul-le-mul_left (W ^ i) le in
+  let is : number more ≡ number out + W ^ i * limb = grind (grown, len, pushed) in
+  (grind (length-append out [ limb ], pushed, len),
+   grind (is, na, nb, same, up, scaled, carried, kept),
+   grind (is, same, up, most, below))
+
+-- The end of `sub`: with a borrow the first number is the smaller, and without one the limbs are
+-- the difference.
+pub sub_end : (na nb nd w : ℕ) (borrow : Bool) → nd + nb ≡ na + w * cond borrow 1 0 → nd < w
+  → (borrow ≡ true → na < nb) × (borrow ≡ false → nd + nb ≡ na)
+sub_end na nb nd w true whole below = (λ _. grind (whole, below), λ no. absurd (grind (no)))
+sub_end na nb nd w false whole below = (λ yes. absurd (grind (yes)), λ _. grind (whole))
+
+-- A number is its lowest limb and the rest.
+pub number_rest : (xs : List ℕ) → number xs ≡ get_or xs 0 0 + W * number (drop 1 xs)
+number_rest [] = refl
+number_rest (x ∷ xs) = refl
+
+-- ---- Long division
+
+-- One bit of long division. `hi` is the limbs above `x` that have been read, and `t` the bits of
+-- `x`: `r` is the remainder of those. The round reads the bit `top` and takes `d` off if it fits.
+pub long_bit : (x hi d r left t t1 now doubled : ℕ) (top fits : Bool)
+  → t1 ≡ t + 1 → 0 < d
+  → now ≡ rest W t x → r ≡ (hi * 2 ^ t + read W t x) % d
+  → now < 2 ^ 64 → doubled < 2 ^ 64 → doubled ≡ (now + now) % 2 ^ 64 → top ≡ leb (2 ^ 64) (now + now)
+  → cond fits d 0 + left ≡ 2 * r + cond top 1 0 → left < d
+  → (doubled ≡ rest W t1 x) × (left ≡ (hi * 2 ^ t1 + read W t1 x) % d)
+long_bit x hi d r left t t1 now doubled top fits next pos is_rest is_rem small_now small is_doubled is_top stepped below =
+  let same : t1 ≡ suc t = omega in
+  let small_w : doubled < W = omega in
+  let cases : (now + now < 2 ^ 64) ⊎ (2 ^ 64 ≤ now + now) = omega in
+  let sum : doubled + cond top W 0 ≡ now + now =
+    elim cases [ inl lo ↦ grind (is_doubled, is_top, lo) | inr hi ↦ grind (is_doubled, is_top, hi) ] in
+  let bit = read_bit W t x now doubled top is_rest small_w sum in
+  let h = hi * 2 ^ t + read W t x in
+  let split : h ≡ (h / d) * d + h % d = grind in
+  let whole : (2 * (h / d) + cond fits 1 0) * d + left ≡ 2 * h + cond top 1 0 = grind in
+  let both = div_unique (2 * h + cond top 1 0) d (2 * (h / d) + cond fits 1 0) left whole below in
+  let up : 2 ^ suc t ≡ 2 ^ t * 2 = pow-suc 2 t in
+  let moved : hi * 2 ^ t1 + read W t1 x ≡ 2 * h + cond top 1 0 = grind (same, bit.1, up) in
+  (grind (same, bit.0), grind (moved, both.1))
+
+-- A limb that has been read in full joins the limbs above it.
+pub limb_read : (u : List ℕ) (k x r d : ℕ) → k < length u → x ≡ get_or u (length u - 1 - k) 0
+  → r ≡ (number (drop (length u - k) u) * 2 ^ 64 + read W 64 x) % d
+  → r ≡ number (drop (length u - (k + 1)) u) % d
+limb_read u k x r d inside is_x is_r =
+  let j = length u - (k + 1) in
+  let lt : j < length u = omega in
+  let here : drop j u ≡ get_or u j 0 ∷ drop (suc j) u = drop-eq-get_or-cons u j 0 lt in
+  let same : suc j ≡ length u - k = omega in
+  let place : length u - 1 - k ≡ j = omega in
+  let all : read W 64 x ≡ x = read_end 64 x (two-pow-pos 64) in
+  let whole : 2 ^ 64 ≡ W = refl in
+  grind (here, same, place, all, whole, is_x, is_r)
+
+-- ---- Division by guessed digits
+
+-- A carry or a borrow out of a limb, as a number of limbs.
+bit_weight : (t : Bool) → cond t (2 ^ 64) 0 ≡ cond t 1 0 * 2 ^ 64
+bit_weight true = grind
+bit_weight false = grind
+
+take_algebra : (nq np w x diff low high dy carry before rest b b2 : ℕ)
+  → nq + w * x ≡ np + w * diff
+  → low + high * 2 ^ 64 ≡ dy + carry
+  → diff + low + b ≡ x + b2 * 2 ^ 64
+  → np + rest ≡ before + (carry + b) * w
+  → nq + (rest + w * dy) ≡ before + (high + b2) * (w * W)
+take_algebra nq np w x diff low high dy carry before rest b b2 changed product taken kept =
+  let one : w * (low + high * 2 ^ 64) ≡ w * (dy + carry) = ap (λ t. w * t) product in
+  let two : w * (diff + low + b) ≡ w * (x + b2 * 2 ^ 64) = ap (λ t. w * t) taken in
+  grind (changed, one, two, kept)
+
+-- One limb of `take_multiple`: the limb at `j + i` gives up `digit` times limb `i` of the
+-- divisor, with the carry of the product and the borrow.
+pub take_step : (p q vn : List ℕ) (j i k digit y x low high carry diff before : ℕ) (borrow next : Bool)
+  → k ≡ j + i → k < length p → q ≡ set p k diff → x ≡ get_or p k 0 → y ≡ get_or vn i 0
+  → low + high * 2 ^ 64 ≡ digit * y + carry
+  → diff + low + cond borrow 1 0 ≡ x + cond next (2 ^ 64) 0
+  → number p + digit * number (take i vn) * W ^ j ≡ before + (carry + cond borrow 1 0) * W ^ (j + i)
+  → number q + digit * number (take (i + 1) vn) * W ^ j ≡ before + (high + cond next 1 0) * W ^ (j + i + 1)
+take_step p q vn j i k digit y x low high carry diff before borrow next is_k inside is_q is_x is_y product taken kept =
+  let changed = number_set p k diff inside in
+  let more = number_take_next vn i in
+  let same : j + i + 1 ≡ suc (j + i) = omega in
+  let up : W ^ suc (j + i) ≡ W ^ (j + i) * W = pow-suc W (j + i) in
+  let apart : W ^ (j + i) ≡ W ^ j * W ^ i = pow-add W j i in
+  let moved : number q + W ^ (j + i) * x ≡ number p + W ^ (j + i) * diff = grind (changed, is_k, is_q, is_x) in
+  let taken2 : diff + low + cond borrow 1 0 ≡ x + cond next 1 0 * 2 ^ 64 = grind (taken, bit_weight next) in
+  let all = take_algebra (number q) (number p) (W ^ (j + i)) x diff low high (digit * y) carry before
+    (digit * number (take i vn) * W ^ j) (cond borrow 1 0) (cond next 1 0) moved product taken2 kept in
+  grind (all, more, same, up, apart, is_y)
+
+back_algebra : (nq np w x sum y b b2 before rest : ℕ)
+  → nq + w * x ≡ np + w * sum
+  → sum + b2 * 2 ^ 64 ≡ x + y + b
+  → np + b * w ≡ before + rest
+  → nq + b2 * (w * W) ≡ before + rest + w * y
+back_algebra nq np w x sum y b b2 before rest changed added kept =
+  let one : w * (sum + b2 * 2 ^ 64) ≡ w * (x + y + b) = ap (λ t. w * t) added in
+  grind (changed, one, kept)
+
+-- One limb of `add_back`: the limb at `j + i` takes limb `i` of the divisor, with the carry.
+pub back_step : (p q vn : List ℕ) (j i k y x sum before : ℕ) (c next : Bool)
+  → k ≡ j + i → k < length p → q ≡ set p k sum → x ≡ get_or p k 0 → y ≡ get_or vn i 0
+  → sum + cond next (2 ^ 64) 0 ≡ x + y + cond c 1 0
+  → number p + cond c 1 0 * W ^ (j + i) ≡ before + number (take i vn) * W ^ j
+  → number q + cond next 1 0 * W ^ (j + i + 1) ≡ before + number (take (i + 1) vn) * W ^ j
+back_step p q vn j i k y x sum before c next is_k inside is_q is_x is_y added kept =
+  let changed = number_set p k sum inside in
+  let more = number_take_next vn i in
+  let same : j + i + 1 ≡ suc (j + i) = omega in
+  let up : W ^ suc (j + i) ≡ W ^ (j + i) * W = pow-suc W (j + i) in
+  let apart : W ^ (j + i) ≡ W ^ j * W ^ i = pow-add W j i in
+  let moved : number q + W ^ (j + i) * x ≡ number p + W ^ (j + i) * sum = grind (changed, is_k, is_q, is_x) in
+  let added2 : sum + cond next 1 0 * 2 ^ 64 ≡ x + y + cond c 1 0 = grind (added, bit_weight next) in
+  let all = back_algebra (number q) (number p) (W ^ (j + i)) x sum y (cond c 1 0) (cond next 1 0) before
+    (number (take i vn) * W ^ j) moved added2 kept in
+  grind (all, more, same, up, apart, is_y)
+
+-- Two numbers that differ by multiples of `m` have the same remainder by it.
+pub same_remainder : (a b m s t : ℕ) → a + m * s ≡ b + m * t → a % m ≡ b % m
+same_remainder a b m s t same = grind (add-mul-mod_self_left a m s, add-mul-mod_self_left b m t, same)
+
+-- What is below `m` and has the remainder of `b` by `m` is that remainder.
+pub remainder_is : (a b m : ℕ) → a % m ≡ b % m → a < m → a ≡ b % m
+remainder_is a b m same below = grind (mod-eq_of_lt below, same)
+
+-- A carry out of the top, as a number.
+pub bit_scale : (t : Bool) (w : ℕ) → cond t w 0 ≡ cond t 1 0 * w
+bit_scale true w = grind
+bit_scale false w = grind
+
+-- ---- Division by one limb
+
+-- One limb of the division by one limb: the two limbs `rest` and `x` are `q * d + r` with `r`
+-- below `d`, so `r` is what is left of the limbs read so far and `x`.
+pub short_step : (u : List ℕ) (k x q r d rest low high : ℕ) → k < length u → x ≡ get_or u (length u - 1 - k) 0
+  → low + high * 2 ^ 64 ≡ q * d + r → low ≡ x → high ≡ rest → r < d
+  → rest ≡ number (drop (length u - k) u) % d
+  → r ≡ number (drop (length u - (k + 1)) u) % d
+short_step u k x q r d rest low high inside is_x product is_low is_high below is_rest =
+  let j = length u - (k + 1) in
+  let lt : j < length u = omega in
+  let here : drop j u ≡ get_or u j 0 ∷ drop (suc j) u = drop-eq-get_or-cons u j 0 lt in
+  let same : suc j ≡ length u - k = omega in
+  let place : length u - 1 - k ≡ j = omega in
+  let t = number (drop (length u - k) u) in
+  let w : 2 ^ 64 ≡ W = refl in
+  let whole : number (drop j u) ≡ x + W * t = grind (here, same, place, is_x) in
+  let split : x + W * (t % d) ≡ d * q + r = grind (product, is_low, is_high, is_rest, w) in
+  let one : (d * q + r) % d ≡ r % d = mul-add-mod_self_left d q r in
+  let small : r % d ≡ r = mod-eq_of_lt below in
+  let two : (x + (W * t) % d) % d ≡ (x + W * t) % d = add-mod-mod x (W * t) d in
+  let three : W * (t % d) % d ≡ W * t % d = mul-mod-mod W t d in
+  let four : (x + (W * (t % d)) % d) % d ≡ (x + W * (t % d)) % d = add-mod-mod x (W * (t % d)) d in
+  grind (whole, split, one, small, two, three, four)
+
+-- A number of one limb is that limb.
+pub number_one : (xs : List ℕ) → length xs ≡ 1 → number xs ≡ get_or xs 0 0
+number_one [] one = grind (one)
+number_one (x ∷ []) one = grind
+number_one (x ∷ y ∷ zs) one = grind (one)

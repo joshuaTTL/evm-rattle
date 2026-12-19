@@ -1,0 +1,8 @@
+-- Natural numbers of any size as lists of 64-bit limbs, the least significant first.
+from RattleGenerated.Prelude use List, [], ℕ, ◌*◌, ◌+◌, ◌∷◌
+from Rattle.u256.specs.Words use W
+
+-- The number that the limbs stand for: limb `i` counts `2 ^ (64 * i)`.
+abbrev pub number : List ℕ → ℕ
+number [] = 0
+number (limb ∷ rest) = limb + W * number rest
