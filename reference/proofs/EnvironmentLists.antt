@@ -1,0 +1,45 @@
+-- Facts about numbers and lists that the instructions of the environment need. They cite no goal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.engine.types use frame-Exit, frame-Frame
+from Rattle.engine.specs.Machine use and_then, memory_cost, popped, size_with, words
+from Rattle.engine.specs.Environment use copied, copied_for, copy_cost, with_three
+from Rattle.engine.crate.proofs.Lists use small_square
+from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use word
+from native.List use lengths, replicate
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What a memory costs to grow for a range that starts and ends below 2^32 + 2^32 is below 2^56:
+-- far from where a sum of gas stops.
+pub growth_bound : (current start size : ℕ) → start ≤ 4294967296 → size ≤ 4294967296
+  → memory_cost (size_with current start size) - memory_cost current < 72057594037927936
+growth_bound current start size low short =
+  let square = small_square (((start + size + 31) / 32 * 32 + 31) / 32) omega in
+  grind (square)
+
+-- With 3 on top, what `copy_to_memory` charges is the cost of the copy: no sum saturates.
+pub copied_exactly : (source : List ℕ) (start offset size : U256) (f : frame-Frame)
+  → copied source 3 start offset size f ≡ copied_for copy_cost source start offset size f
+copied_exactly source start offset size f =
+  let grows = growth_bound (length f.memory) (word start) (word size) in
+  let nothing = growth_bound (length f.memory) 0 0 omega omega in
+  grind (grows, nothing)
+
+-- A part that gave a value: the instruction goes on with it.
+pub then_is : {A B : Type 0} (first : A ⊎ frame-Exit) (value : A) (rest : A → B ⊎ frame-Exit)
+  → first ≡ inl value → and_then first rest ≡ rest value
+then_is first value rest gave = ap (λ part. and_then part rest) gave
+
+-- Three operands that the stack had: the instruction goes on with them and the frame without them.
+pub with_three_is : (rest : U256 → U256 → U256 → frame-Frame → frame-Frame ⊎ frame-Exit)
+  (f f1 f2 f3 : frame-Frame) (a b c : U256)
+  → popped f ≡ inl (a, f1) → popped f1 ≡ inl (b, f2) → popped f2 ≡ inl (c, f3)
+  → with_three rest f ≡ rest a b c f3
+with_three_is rest f f1 f2 f3 a b c p1 p2 p3 =
+  then_is (popped f) (a, f1) (λ x. and_then (popped x.1) (λ y. and_then (popped y.1) (λ z. rest x.0 y.0 z.0 z.1))) p1
+  ∙ then_is (popped f1) (b, f2) (λ y. and_then (popped y.1) (λ z. rest a y.0 z.0 z.1)) p2
+  ∙ then_is (popped f2) (c, f3) (λ z. rest a b z.0 z.1) p3

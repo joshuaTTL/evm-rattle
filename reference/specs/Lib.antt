@@ -1,4 +1,6 @@
 -- What one frame and its instructions mean, over lists and natural numbers.
 pub mod Machine
+pub mod Environment
 
 pub from Rattle.engine.specs.Machine use *
+pub from Rattle.engine.specs.Environment use *
