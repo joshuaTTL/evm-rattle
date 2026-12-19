@@ -17,12 +17,17 @@ from Rattle.engine.specs.World use topics_from
 from std.List use []
 from Rattle.engine.specs.Rules use minimal_bytes, without_leading_zeros
 from RattleGenerated.Prelude use cond, eqb, ◌≤◌
-from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten, with_gas, with_pc
+from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten
 from Rattle.engine.specs.Run use Outcome, run
-from RattleGenerated.Prelude use Some, true
+from Rattle.engine.specs.World use Act
+from Rattle.engine.specs.Messages use delegated, process_message, turns
+from Rattle.engine.crate.given use set_delegation-given
+from RattleGenerated.Prelude use Some
 from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
+from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten, with_gas, with_pc
+from RattleGenerated.Prelude use Some, true
 
 abbrev pub process_message-size {𝓁} : given.process_message-size-type {𝓁}
 process_message-size host env message = 8 * (1025 - message.now.depth) + 6
@@ -60,8 +65,16 @@ system-generic_call-size frame host env message call = 8 * (1025 - message.now.d
 abbrev pub system-generic_create-size {𝓁} : given.system-generic_create-size-type {𝓁}
 system-generic_create-size frame host env message endowment contract_address init_code = 8 * (1025 - message.now.depth)
 
+-- The loop of a frame. Whatever the specification says of the frame and the host at the start,
+-- with whatever fuel, it says of the frame and the host now with the same fuel: each turn uses
+-- one of the fuel, and more fuel never changes an answer.
 abbrev pub run-run {𝓁} : run-run-given {𝓁, _}
-run-run = record { turns = λ _. Unit {0}; turns-measure = λ now. now.frame.gas_left }
+run-run = record {
+  turns = λ now.
+    (fuel depth : ℕ) (act : Act)
+      → turns fuel (process_message depth now.env.now) now.env.now now.message.now now.args.frame.old now.args.host.old ≡ Some act
+      → turns fuel (process_message depth now.env.now) now.env.now now.message.now now.frame.old now.host.old ≡ Some act;
+  turns-measure = λ now. now.frame.gas_left }
 
 -- The fast loop inside the frame. The frame that the loop stands for is the frame with the
 -- program counter and the gas of the local variables written back. Whatever the specification
@@ -117,4 +130,13 @@ ops-log_n = record {
   loop-frame = λ now.
     topics_from (now.topic_count - now.for-counter) now.topics now.frame.old
       ≡ topics_from now.topic_count [] now.frame-initial.old;
+}
+
+-- The authorizations that are left, applied to the host now, come to what all of them come to
+-- from the host at the start: none so far was out of scope.
+abbrev pub set_delegation {𝓁} : set_delegation-given {𝓁, _}
+set_delegation = record {
+  loop-auth = λ now.
+    delegated now.env.now.chain_id now.auth-iterator now.host.old
+      ≡ delegated now.env.now.chain_id now.env.now.authorizations now.args.host.old;
 }
