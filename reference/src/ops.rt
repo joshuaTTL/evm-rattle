@@ -483,7 +483,9 @@ fn block(frame: &mut Frame, host: &mut Host, env: &Env, op: u8) -> Result<(), Ex
 
 // ---- 0x50 to 0x5f: the stack, memory, storage and jumps
 
-fn pop(frame: &mut Frame) -> Result<(), Exit> {
+fn pop(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.pop frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.pop()?;
     frame.charge(BASE)?;
     frame.advance(1);
@@ -568,7 +570,9 @@ fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), E
     Ok(())
 }
 
-fn jump(frame: &mut Frame) -> Result<(), Exit> {
+fn jump(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jump frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let destination = one(frame, MID)?;
     let target = position(destination);
     if !frame.is_jump_destination(target) {
@@ -578,7 +582,9 @@ fn jump(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn jumpi(frame: &mut Frame) -> Result<(), Exit> {
+fn jumpi(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jumpi frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (destination, condition) = two(frame, HIGH)?;
     if condition.is_zero() {
         frame.advance(1);
@@ -592,23 +598,31 @@ fn jumpi(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn pc(frame: &mut Frame) -> Result<(), Exit> {
+fn pc(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.pc frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let counter = frame.pc;
     constant(frame, BASE, length(counter))
 }
 
-fn msize(frame: &mut Frame) -> Result<(), Exit> {
+fn msize(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.msize frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let size = frame.memory.len();
     constant(frame, BASE, length(size))
 }
 
-fn gas(frame: &mut Frame) -> Result<(), Exit> {
+fn gas(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.gas frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(BASE)?;
     let left = frame.gas_left;
     done(frame, U256::from_u64(left))
 }
 
-fn jumpdest(frame: &mut Frame) -> Result<(), Exit> {
+fn jumpdest(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jumpdest frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(1)?;
     frame.advance(1);
     Ok(())
@@ -648,7 +662,9 @@ fn mcopy(frame: &mut Frame) -> Result<(), Exit> {
 }
 
 /// PUSH0 to PUSH32: `count` bytes of the code after the instruction, padded with zeros.
-fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit> {
+fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit>
+    ensures step { elim (specs.push_n code.now count frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(if count == 0 { BASE } else { VERY_LOW })?;
     let bytes = buffer_read(code, frame.pc.saturating_add(1), count);
     frame.push(U256::from_be_slice(&bytes))?;
@@ -681,14 +697,18 @@ fn storage(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Res
 // ---- 0x80 to 0xa4: DUP, SWAP and LOG
 
 /// DUP1 to DUP16: pushes a copy of the item that is `depth` below the top.
-fn dup_n(frame: &mut Frame, depth: usize) -> Result<(), Exit> {
+fn dup_n(frame: &mut Frame, depth: usize) -> Result<(), Exit>
+    ensures step { elim (specs.dup_n depth frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(VERY_LOW)?;
     let value = frame.peek(depth)?;
     done(frame, value)
 }
 
 /// SWAP1 to SWAP16: exchanges the top with the item that is `depth` below it.
-fn swap_n(frame: &mut Frame, depth: usize) -> Result<(), Exit> {
+fn swap_n(frame: &mut Frame, depth: usize) -> Result<(), Exit>
+    ensures step { elim (specs.swap_n depth frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(VERY_LOW)?;
     let below = frame.peek(depth)?;
     let top = frame.peek(0)?;

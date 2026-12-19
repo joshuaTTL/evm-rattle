@@ -2,3 +2,6 @@
 pub mod Machine
 
 pub from Rattle.engine.specs.Machine use *
+pub mod Flow
+
+pub from Rattle.engine.specs.Flow use *
