@@ -14,6 +14,7 @@ use common::{Env, Message};
 /// running charges gas, and the loop checks that it did.
 pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit>
     ensures meaning { (fuel : ℕ) (outcome : specs.Outcome) → specs.run fuel env.now message.now frame.old ≡ Some outcome → specs.Ends outcome result frame.new }
+    ensures whole { specs.Ends (specs.run_frame env.now message.now frame.old) result frame.new }
 {
     while frame.pc < message.code.len() {
         let op = match message.code.get(frame.pc) {

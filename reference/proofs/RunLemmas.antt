@@ -192,6 +192,15 @@ whole env message f =
   let same : run_frame env message f ≡ it.0 = grind (it.1) in
   it.1 ∙ ap (λ x. Some x) (sym same)
 
+-- So the statement for every fuel gives the statement with no fuel: what the code did is what
+-- `run_frame` says.
+pub whole_run : (env : Env) (message : Message) (f : frame-Frame) (stop : Result ops-Stop frame-Exit)
+  (left : frame-Frame)
+  → ((fuel : ℕ) (o : Outcome) → run fuel env message f ≡ Some o → Ends o stop left)
+  → Ends (run_frame env message f) stop left
+whole_run env message f stop left meaning =
+  meaning (suc f.gas_left) (run_frame env message f) (whole env message f)
+
 -- ---- What a loop over the instructions has to show at each of its exits
 --
 -- A loop that keeps "the run of the frame at the start is the run of the frame now" cites one of
