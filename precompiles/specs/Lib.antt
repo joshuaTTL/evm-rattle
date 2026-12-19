@@ -1,0 +1,7 @@
+-- SHA-256 as the standard gives it, and that specification computed on known messages.
+pub mod Sha256
+pub mod Sha256Tests
+pub mod Lemmas
+
+pub from Rattle.precompiles.specs.Sha256 use
+    be_words, block_word, compress, hashed, marks, next_word, schedule, sha256, step

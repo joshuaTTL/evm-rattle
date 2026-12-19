@@ -1,0 +1,39 @@
+-- What the loops of SHA-256 keep.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌≤◌
+from Rattle.precompiles.crate.given use
+    sha256-compress-given, sha256-digest_of-given, sha256-hash_blocks-given, sha256-schedule-given
+from Rattle.precompiles.specs.Sha256 use be_words, block_word, extended, hashed, rounds, table
+from native.List use drop, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+-- The first t words of the array are the schedule as far as it has been extended.
+abbrev pub sha256-schedule {𝓁} : sha256-schedule-given {𝓁, _}
+sha256-schedule = record {
+  loop-t = λ now.
+    (16 ≤ now.t)
+    × (take now.t now.w ≡ extended (now.t - 16) (table 16 (block_word now.block.now)));
+}
+
+-- The working variables have gone through t rounds.
+abbrev pub sha256-compress {𝓁} : sha256-compress-given {𝓁, _}
+sha256-compress = record {
+  loop-t = λ now. now.v ≡ rounds now.t now.w now.args.state.old;
+}
+
+-- After `done` blocks the state is their hash value, and `rest` is what follows them.
+abbrev pub sha256-hash_blocks {𝓁} : sha256-hash_blocks-given {𝓁, _}
+sha256-hash_blocks = record {
+  loop-done = λ now.
+    (now.rest.now ≡ drop (64 * now.done) now.bytes.now)
+    × (now.state.old ≡ hashed now.done now.args.state.old now.bytes.now);
+}
+
+-- The digest and the bytes of the words that are left make up the bytes of the state.
+abbrev pub sha256-digest_of {𝓁} : sha256-digest_of-given {𝓁, _}
+sha256-digest_of = record {
+  loop-word = λ now. now.digest ++ be_words now.word-iterator ≡ be_words now.state.now;
+}

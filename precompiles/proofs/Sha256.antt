@@ -1,0 +1,209 @@
+-- SHA-256: the goals that need a lemma.
+from RattleGenerated.Prelude use ThisTarget
+mod Sha256 {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleLanguage.Target use address_space
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.precompiles.crate.needs {𝓁} as goal
+from Rattle.precompiles.specs.Lemmas.Sha256Blocks use
+    compress_is, list8, next_word_at, rounds_step, schedule_done, schedule_step
+from Rattle.precompiles.specs.Lemmas.Sha256Message use bits_same, blocks_step, padded_front, sha_last
+from Rattle.precompiles.specs.Sha256 use be_bytes, be_words, hashed, marks, step
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones, equal_copies
+from Rattle.core.specs.Numbers.Bits use big_endian
+from native.List use drop, length, length-drop, replicate, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The four words that the code reads are those that the schedule names, and the sums are in its order.
+pub sha256-next_word-returns : goal.sha256-next_word-returns-goal
+sha256-next_word-returns known =
+  let w = known.args.w.now in
+  let t = known.args.t in
+  let far : 16 ≤ t = known.requires.0 in
+  let near : t < 64 = known.requires.1 in
+  let size : length w ≡ 64 = known.ranges.w-length in
+  let fits : t ≤ length w = omega in
+  rw (known.wrapping_add-3.ensures.value, known.wrapping_add-2.ensures.value, known.wrapping_add.ensures.value,
+      known.s1.is, known.s0.is, known.rotate_right-4.ensures.value, known.rotate_right-3.ensures.value,
+      known.rotate_right-2.ensures.value, known.rotate_right.ensures.value)
+    (sym (next_word_at w t known.element-w.value known.element-w-2.value known.element-w-3.value
+      known.element-w-4.value far fits known.element-w.is known.element-w-2.is known.element-w-3.is
+      known.element-w-4.is))
+
+-- The working variables are the eight that the code reads. Each local is replaced by what it stands
+-- for, and both sides compute to the same list.
+pub sha256-step-returns : goal.sha256-step-returns-goal
+sha256-step-returns known =
+  let v = known.args.v in
+  let old = list8 v known.element-v.value known.element-v-2.value known.element-v-3.value known.element-v-4.value
+    known.element-v-5.value known.element-v-6.value known.element-v-7.value known.element-v-8.value
+    known.ranges.v-length known.element-v.is known.element-v-2.is known.element-v-3.is known.element-v-4.is
+    known.element-v-5.is known.element-v-6.is known.element-v-7.is known.element-v-8.is in
+  rw (known.wrapping_add-4.ensures.value, known.wrapping_add-5.ensures.value, known.wrapping_add-t2.ensures.value,
+      known.wrapping_add-t1.ensures.value, known.wrapping_add-3.ensures.value, known.wrapping_add-2.ensures.value,
+      known.wrapping_add.ensures.value, known.maj.is, known.s0.is, known.ch.is, known.s1.is,
+      known.rotate_right-6.ensures.value, known.rotate_right-5.ensures.value, known.rotate_right-4.ensures.value,
+      known.rotate_right-3.ensures.value, known.rotate_right-2.ensures.value, known.rotate_right.ensures.value)
+    (ap (step known.args.k known.args.w) (sym old))
+
+-- A turn of the loop writes the next word of the schedule after the words that are there.
+pub sha256-schedule-loop-t-preserved : goal.sha256-schedule-loop-t-preserved-goal
+sha256-schedule-loop-t-preserved known =
+  let t = known.loop-t.t in
+  let w = known.loop-t.w in
+  let far : 16 ≤ t = known.loop-t.invariant.0 in
+  let near : t < 64 = known.loop-t-test.is in
+  let size : length w ≡ 64 = known.ranges-loop-t.w-length in
+  let inside : t < length w = omega in
+  let wide = known.wide_words.address_space in
+  let index : (t + 1) % address_space known.target ≡ suc t = rw (wide) omega in
+  let more : 16 ≤ (t + 1) % address_space known.target = omega in
+  ( more
+  , schedule_step w _ t ((t + 1) % address_space known.target) known.next_word-w.result far inside index
+      known.loop-t.invariant.1 known.next_word-w.ensures.value )
+
+-- After 48 turns the array is the schedule.
+pub sha256-schedule-returns : goal.sha256-schedule-returns-goal
+sha256-schedule-returns known =
+  let t = known.loop-t.t in
+  let far : 64 ≤ t = known.loop-t-test.is in
+  let past : 16 < t = omega in
+  let most : t ≤ 64 = known.loop-t.is-between.1 past in
+  let all : t ≡ 64 = omega in
+  schedule_done known.loop-t.w _ t all known.ranges-loop-t.w-length known.loop-t.invariant.1
+
+-- A turn of the loop is one round, with the constant and the word of that round.
+pub sha256-compress-loop-t-preserved : goal.sha256-compress-loop-t-preserved-goal
+sha256-compress-loop-t-preserved known =
+  let t = known.loop-t.t in
+  let near : t < 64 = known.loop-t-test.is in
+  let wide = known.wide_words.address_space in
+  let index : (t + 1) % address_space known.target ≡ suc t = rw (wide) omega in
+  rounds_step known.schedule-w.result known.args.state.old known.loop-t.v known.step-v.result t
+    ((t + 1) % address_space known.target) known.element-value.value known.element-w.value index
+    known.element-value.is known.element-w.is known.loop-t.invariant known.step-v.ensures.value
+
+-- After 64 rounds the working variables are added to the old hash value, word by word.
+pub sha256-compress-returns : goal.sha256-compress-returns-goal
+sha256-compress-returns known =
+  let t = known.loop-t.t in
+  let far : 64 ≤ t = known.loop-t-test.is in
+  let most : t ≤ 64 = known.loop-t.is-between in
+  let all : t ≡ 64 = omega in
+  let variables = list8 known.loop-t.v known.element-v.value known.element-v-2.value known.element-v-3.value
+    known.element-v-4.value known.element-v-5.value known.element-v-6.value known.element-v-7.value
+    known.element-v-8.value known.ranges-loop-t.v-length known.element-v.is known.element-v-2.is
+    known.element-v-3.is known.element-v-4.is known.element-v-5.is known.element-v-6.is known.element-v-7.is
+    known.element-v-8.is in
+  let old = list8 known.args.state.old known.element-state.value known.element-state-2.value
+    known.element-state-3.value known.element-state-4.value known.element-state-5.value
+    known.element-state-6.value known.element-state-7.value known.element-state-8.value
+    known.ranges.state-length known.element-state.is known.element-state-2.is known.element-state-3.is
+    known.element-state-4.is known.element-state-5.is known.element-state-6.is known.element-state-7.is
+    known.element-state-8.is in
+  rw (known.end-state, known.wrapping_add.ensures.value, known.wrapping_add-2.ensures.value,
+      known.wrapping_add-3.ensures.value, known.wrapping_add-4.ensures.value, known.wrapping_add-5.ensures.value,
+      known.wrapping_add-6.ensures.value, known.wrapping_add-7.ensures.value, known.wrapping_add-8.ensures.value)
+    (sym (compress_is known.args.state.old known.args.block.now known.loop-t.v known.schedule-w.result t
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ all known.schedule-w.ensures.value known.loop-t.invariant variables old))
+
+-- The vector is the rest of the message, 0x80, the zeros of the resize, and the eight bytes.
+pub sha256-padded-returns : goal.sha256-padded-returns-goal
+sha256-padded-returns known = λ short.
+  let rest = known.args.rest.now in
+  let bits = known.args.bits in
+  let size = known.if-len-lt56.size in
+  let e1 = known.extend_from_slice.ensures.value in
+  let e3 = known.resize.ensures.value in
+  let e4 = known.extend_from_slice-2.ensures.value in
+  let l1 : known.borrow-extend_from_slice.new ≡ rest =
+    e1.2 ∙ ap (λ o. o ++ e1.0) known.new-last.ensures.value ∙ equal_clones rest e1.0 e1.1 in
+  let l2 : known.borrow-push.new ≡ rest ++ (128 ∷ []) =
+    known.push.ensures.value ∙ ap (λ l. l ++ (128 ∷ [])) l1 in
+  let l3 : known.borrow-resize.new
+      ≡ take size (rest ++ (128 ∷ [])) ++ replicate (size - length (rest ++ (128 ∷ []))) 0 =
+    e3.2 ∙ ap (λ c. take size known.borrow-push.new ++ c) (equal_copies _ e3.0 e3.1)
+    ∙ ap (λ l. take size l ++ replicate (size - length l) 0) l2 in
+  let l4 : known.borrow-extend_from_slice-2.new ≡ known.borrow-resize.new ++ bits =
+    e4.2 ∙ ap (λ c. known.borrow-resize.new ++ c) (equal_clones bits e4.0 e4.1) in
+  let count : known.len.result ≡ length rest = known.len.ensures.value in
+  let sized : (length rest < 56 → size ≡ 56) × (56 ≤ length rest → size ≡ 120) =
+    elim known.if-len-lt56.branch [
+      | inl way ↦ let below = way.if-len-lt56.is in (λ _. way.size-is, λ above. absurd omega)
+      | inr way ↦ let above = way.if-len-lt56.is in (λ below. absurd omega, λ _. way.size-is)
+    ] in
+  l4 ∙ ap (λ front. front ++ bits) (l3 ∙ padded_front rest size short sized.0 sized.1)
+
+-- A turn of the loop compresses the next block. There is one, since `done` blocks are not all of them.
+pub sha256-hash_blocks-loop-done-preserved : goal.sha256-hash_blocks-loop-done-preserved-goal
+sha256-hash_blocks-loop-done-preserved known =
+  let bytes = known.args.bytes.now in
+  let done = known.loop-done.done in
+  let size : known.len.result ≡ length bytes = known.len.ensures.value in
+  let more = known.loop-done-test.is in
+  let wide = known.wide_words.address_space in
+  let bound = known.len.range in
+  let index : (done + 1) % address_space known.target ≡ suc done = rw (wide) omega in
+  elim known.match-split_first_chunk.branch [
+    | inl way ↦
+        let got = rw (way.in-Some.is) at (known.split_first_chunk.ensures.value) in
+        let step = blocks_step bytes known.loop-done.rest.now way.in-Some.field-0.0.now way.in-Some.field-0.1.now
+          known.args.state.old known.loop-done.state way.borrow-compress.new done
+          ((done + 1) % address_space known.target)
+          known.loop-done.invariant.0 known.loop-done.invariant.1 got.1.0 got.1.1
+          way.compress.ensures.value index in
+        (ap (λ r. r.now) way.rest-is ∙ step.0, way.state-is ∙ step.1)
+    | inr way ↦
+        let none = rw (way.in-None.is) at (known.split_first_chunk.ensures.value) in
+        let left : length known.loop-done.rest.now ≡ length bytes - 64 * done =
+          ap length known.loop-done.invariant.0 ∙ length-drop (64 * done) bytes in
+        let fits : 64 ≤ length known.loop-done.rest.now = omega in
+        absurd (none fits)
+  ]
+
+-- A turn of the loop appends the four bytes of the next word.
+pub sha256-digest_of-loop-word-preserved : goal.sha256-digest_of-loop-word-preserved-goal
+sha256-digest_of-loop-word-preserved known =
+  let got = rw (known.in-Some.is) at (known.next.ensures.value) in
+  let e = known.extend_from_slice.ensures.value in
+  let digest = known.loop-word.digest in
+  let word = known.in-Some.field-0.now in
+  let four : e.0 ≡ big_endian 4 word =
+    equal_clones known.to_be_bytes.result e.0 e.1 ∙ known.to_be_bytes.ensures.value in
+  ap (λ d. d ++ be_words known.borrow-next.new) (e.2 ∙ ap (λ x. digest ++ x) four)
+  ∙ append_assoc digest (big_endian 4 word) (be_words known.borrow-next.new)
+  ∙ ap (λ it. digest ++ be_words it) (sym got.lower)
+  ∙ known.loop-word.invariant
+
+-- When no word is left, the digest is the bytes of the state.
+pub sha256-digest_of-returns : goal.sha256-digest_of-returns-goal
+sha256-digest_of-returns known =
+  let none = rw (known.in-None.is) at (known.next.ensures.value) in
+  let digest = known.loop-word.digest in
+  sym (append-nil digest) ∙ ap (λ it. digest ++ be_words it) (sym none.lower.0) ∙ known.loop-word.invariant
+
+-- The whole blocks are hashed, then the one or two blocks of the rest with the padding, and the
+-- digest is the bytes of the last hash value.
+pub sha256-sha256-returns-clause-digest : goal.sha256-sha256-returns-clause-digest-goal
+sha256-sha256-returns-clause-digest known =
+  let message = known.args.data.now in
+  let rest = known.hash_blocks-rest.result.now in
+  let left = known.hash_blocks-rest.ensures.left in
+  let size : length rest ≡ length message - 64 * (length message / 64) =
+    ap length left ∙ length-drop (64 * (length message / 64)) message in
+  let short : length rest < 64 = omega in
+  let last = (rest ++ marks (length rest)) ++ be_bytes 8 (8 * length message) in
+  let bits : known.to_be_bytes.result ≡ be_bytes 8 (8 * length message) =
+    known.to_be_bytes.ensures.value
+    ∙ ap (λ n. big_endian 8 ((n * 2 ^ 3) % 2 ^ 64)) known.len.ensures.value
+    ∙ bits_same (length message) in
+  let built : known.padded-last.result ≡ last =
+    known.padded-last.ensures.value short ∙ ap (λ b. (rest ++ marks (length rest)) ++ b) bits in
+  let viewed : known.deref.result.now ≡ known.padded-last.result = known.deref.ensures.value in
+  let first = known.borrow-hash_blocks.new in
+  known.digest_of.ensures.value
+  ∙ ap be_words known.hash_blocks.ensures.hashed
+  ∙ ap (λ t. be_words (hashed (length t / 64) first t)) (viewed ∙ built)
+  ∙ ap (λ s. be_words (hashed (length last / 64) s last)) known.hash_blocks-rest.ensures.hashed
+  ∙ sym (sha_last message rest last left refl)
