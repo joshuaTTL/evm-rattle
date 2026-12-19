@@ -1,6 +1,6 @@
 # evm-rattle results
 
-Commit: dec8f17 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Commit: 21d83f4 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
 Wall-clock used: 4.4 hours of 24 (in progress) · Level reached: reference L5, fast L5
 
 ## Headline
@@ -106,10 +106,6 @@ file at the same path has.
   the Python specification, and checked against it only by the conformance tests.
 - What L3 and L4 compare is the two variants with each other, through specification functions
   that both are proved equal to. That those functions are Ethereum's rules is tested, not proved.
-- The outer loop checks at run time that an instruction which asks the host and leaves the
-  frame running lowered the gas, and the message specification has that check in it (the answer
-  would be UNSUPPORTED `internal-fault`, in both variants alike). That it never fires is not
-  proved yet.
 - `u256` functions without an L2 contract: `saturating_u64`, `new`, and the guess of a quotient
   digit in the division (`knuth::digit` and its three helpers). Each guessed digit is used by a
   step that is proved (it takes the digit's multiple of the divisor from the running remainder
@@ -123,10 +119,12 @@ file at the same path has.
   (an index this program made itself being out of range) gives the result UNSUPPORTED with the
   reason `internal-fault`, which the harness counts as a failure. No such result occurs in any
   run reported here. That such branches are unreachable is not proved, except where noted.
-- At L1 the interpreter loop ends because the gas that is left goes down, and the loop checks
+- At L1 the interpreter loops end because the gas that is left goes down, and the code checks
   this at run time after each instruction (an instruction that charged nothing would end the run
-  with `internal-fault`). For the instructions inside a frame it is proved that the check never
-  fires; for the instructions that ask the host see above.
+  with `internal-fault`). These checks are proved never to fire, for the instructions inside a
+  frame and for those that ask the host (a call gives back no more gas than it was sent), and
+  the specification has no such outcome. Other `internal-fault` branches (next point) are not
+  all proved unreachable.
 - `host::revert` is proved to be the function the code computes (`specs.reverted`); that this
   function gives back the accounts as they were at the checkpoint is not proved.
 - `cli` (reading the job, loading the state, writing the result) is at L0: what it passes to

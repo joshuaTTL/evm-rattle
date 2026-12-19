@@ -478,6 +478,20 @@ Times are UTC, read with `date` on the server.
   since speed is one of the three things the report is about, and nothing after 22:30.
   A dry run of the twenty planted bugs runs meanwhile (the real run is repeated on the final
   tree).
+- 21:27 Dry run of the planted bugs on the tree at 90a1a99: 20 of 20 refused in every variant
+  built (30 builds, all exit 1). Not the final run.
+- 21:33 Gas check merged (commit 21d83f4; both proved builds exit 0, binaries unchanged
+  c9e56f26…, 01dcec82…; suite 11,990 pass on each; 0 of 14,664 jobs differ). The outer loop's
+  run-time check "an instruction that asked the host and left the frame running lowered the
+  gas" is now proved never to fire (`host_step_spends`, `message_thrifty`: a message gives back
+  no more gas than it was sent, given gas ≤ 2^64 − 1, which the code has from the `u64`), its
+  branch in `run::run` is answered by `absurd`, and the mirror of the check is out of the
+  specification: I read `after_host` in `reference/specs/Messages.antt`, it has no fault case
+  of its own any more. The code keeps the check (the loop's measure needs it). No contract
+  clause changed; three lemmas gained the hypothesis `m.gas ≤ LIMIT`. The helper planted six
+  bugs (check removed, check weakened, host step run twice, child's gas given back twice,
+  two in the lemmas): all refused. The caveat is removed from RESULTS.md.
+
 
 
 
