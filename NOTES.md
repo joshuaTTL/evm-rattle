@@ -102,6 +102,28 @@ Times are UTC, read with `date` on the server.
 - The self-test injects faults (gas, output, status, balance, log, a wrong fork) and each is
   caught; counts are in the agent's notes.
 
+### The benchmarks (`bench/`)
+- Built by the helper agent; every decision and limit is in `bench/NOTES-bench.md`. Commit `cb57ae2`.
+- **Snailtracer cannot run as in `revme bench` under Osaka's rules.** revme's `Benchmark()` call
+  needs 161,088,532 gas, which is above the transaction gas cap of 2^24 (EIP-7825); revme lifts
+  the cap and turns the nonce check off to run it. `evm-rattle` rejects such a transaction, as
+  the specification does. Decision: the suite times `snailtracer_pixel`, the same bytecode with
+  the calldata `TracePixel(600,600,8)` (one of the four pixels that `Benchmark()` traces, at the
+  same 8 samples; 16,624,385 gas, with the scene in the pre-state storage). RESULTS.md names the
+  workload `snailtracer_pixel` and says why. `snailtracer_oog` (revme's exact call at the cap,
+  which halts out of gas) is generated and left out of the suite.
+- **Which revm.** The comparison uses revm with revme's default features, as `revme bench` is
+  built. That leaves `asm-keccak` off, and revm is then about 2.3 times slower on the Keccak
+  loops than with it on (dev measurement by the agent). RESULTS.md says so beside the Keccak
+  rows; if time allows the Keccak rows get a second, labelled revm figure with `asm-keccak`.
+- **evmone** is its release build, which compiles for x86-64-v2 whatever `-march` is passed. It
+  analyses the code inside the timed region on every call and revm does so once outside it; that
+  is how each engine's interface works.
+- **Timing method** for `evm-rattle`: t(repeat N1 + N) - t(repeat N1), one process per run,
+  interleaved with the baselines. A ratio to revm within 4% of 1 is inside the method's noise
+  (the agent timed the revm stub both ways).
+- Final timings need a quiet machine: nothing else runs during step 10's measurements.
+
 ### How the code is shaped for the proofs
 Written while the compiler was still building, so before any goal had been seen.
 - **Nothing can fail at run time.** In `u256`, `keccak`, `host`, `reference`, `tx` and the
