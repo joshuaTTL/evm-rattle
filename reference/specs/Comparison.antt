@@ -1,0 +1,32 @@
+-- The instructions 0x10 to 0x1e, the comparisons and the bit operations, by the number of the
+-- opcode. In each, `x` is the top of the stack and `y` the item below it. Any other number is not
+-- one of these: the invalid opcode halt (reason 4).
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ
+from Rattle.engine.types use Halt, frame-Exit, frame-Frame
+from Rattle.engine.specs.Machine use binary, unary
+from Rattle.u256.specs.BitValues use byte_value, clz_value, not_value, sar_value, shl_value, shr_value, slt_value
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use word
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.Logic use inr, ◌⊎◌
+
+-- `comparison`: what the instruction with opcode `op` makes of the frame.
+abbrev pub comparison : ℕ → frame-Frame → frame-Frame ⊎ frame-Exit
+comparison op f =
+  cond (eqb op 16) (binary 3 (λ x y. of_word (cond (ltb (word x) (word y)) 1 0)) f) (  -- 0x10 LT
+  cond (eqb op 17) (binary 3 (λ x y. of_word (cond (ltb (word y) (word x)) 1 0)) f) (  -- 0x11 GT
+  cond (eqb op 18) (binary 3 (λ x y. of_word (slt_value (word x) (word y))) f) (  -- 0x12 SLT
+  cond (eqb op 19) (binary 3 (λ x y. of_word (slt_value (word y) (word x))) f) (  -- 0x13 SGT
+  cond (eqb op 20) (binary 3 (λ x y. of_word (cond (eqb (word x) (word y)) 1 0)) f) (  -- 0x14 EQ
+  cond (eqb op 21) (unary 3 (λ x. of_word (cond (eqb (word x) 0) 1 0)) f) (  -- 0x15 ISZERO
+  cond (eqb op 22) (binary 3 (λ x y. of_word (bit_and (word x) (word y))) f) (  -- 0x16 AND
+  cond (eqb op 23) (binary 3 (λ x y. of_word (bit_or (word x) (word y))) f) (  -- 0x17 OR
+  cond (eqb op 24) (binary 3 (λ x y. of_word (bit_xor (word x) (word y))) f) (  -- 0x18 XOR
+  cond (eqb op 25) (unary 3 (λ x. of_word (not_value (word x))) f) (  -- 0x19 NOT
+  cond (eqb op 26) (binary 3 (λ x y. of_word (byte_value (word x) (word y))) f) (  -- 0x1a BYTE
+  cond (eqb op 27) (binary 3 (λ x y. of_word (shl_value (word x) (word y))) f) (  -- 0x1b SHL
+  cond (eqb op 28) (binary 3 (λ x y. of_word (shr_value (word x) (word y))) f) (  -- 0x1c SHR
+  cond (eqb op 29) (binary 3 (λ x y. of_word (sar_value (word x) (word y))) f) (  -- 0x1d SAR
+  cond (eqb op 30) (unary 5 (λ x. of_word (clz_value (word x))) f) (  -- 0x1e CLZ
+  inr (Halt 4))))))))))))))))

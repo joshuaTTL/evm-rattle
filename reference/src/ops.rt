@@ -205,22 +205,30 @@ fn lt(frame: &mut Frame) -> Result<(), Exit>
     done(frame, U256::from_bool(x.lt(y)))
 }
 
-fn gt(frame: &mut Frame) -> Result<(), Exit> {
+fn gt(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (cond (ltb (u256specs.word y) (u256specs.word x)) 1 0)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.gt(y)))
 }
 
-fn slt(frame: &mut Frame) -> Result<(), Exit> {
+fn slt(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.slt_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.slt(y)))
 }
 
-fn sgt(frame: &mut Frame) -> Result<(), Exit> {
+fn sgt(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.slt_value (u256specs.word y) (u256specs.word x))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.sgt(y)))
 }
 
-fn eq(frame: &mut Frame) -> Result<(), Exit> {
+fn eq(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (cond (eqb (u256specs.word x) (u256specs.word y)) 1 0)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.eq(y)))
 }
@@ -232,52 +240,72 @@ fn iszero(frame: &mut Frame) -> Result<(), Exit>
     done(frame, U256::from_bool(x.is_zero()))
 }
 
-fn and(frame: &mut Frame) -> Result<(), Exit> {
+fn and(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (bit_and (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.and(y))
 }
 
-fn or(frame: &mut Frame) -> Result<(), Exit> {
+fn or(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (bit_or (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.or(y))
 }
 
-fn xor(frame: &mut Frame) -> Result<(), Exit> {
+fn xor(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (bit_xor (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.xor(y))
 }
 
-fn not(frame: &mut Frame) -> Result<(), Exit> {
+fn not(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.unary 3 (λ x. u256specs.of_word (u256specs.not_value (u256specs.word x))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let x = one(frame, VERY_LOW)?;
     done(frame, x.not())
 }
 
-fn byte(frame: &mut Frame) -> Result<(), Exit> {
+fn byte(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.byte_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (index, word) = two(frame, VERY_LOW)?;
     done(frame, U256::byte(index, word))
 }
 
-fn shl(frame: &mut Frame) -> Result<(), Exit> {
+fn shl(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.shl_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (shift, value) = two(frame, VERY_LOW)?;
     done(frame, U256::shl(shift, value))
 }
 
-fn shr(frame: &mut Frame) -> Result<(), Exit> {
+fn shr(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.shr_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (shift, value) = two(frame, VERY_LOW)?;
     done(frame, U256::shr(shift, value))
 }
 
-fn sar(frame: &mut Frame) -> Result<(), Exit> {
+fn sar(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (u256specs.sar_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (shift, value) = two(frame, VERY_LOW)?;
     done(frame, U256::sar(shift, value))
 }
 
-fn clz(frame: &mut Frame) -> Result<(), Exit> {
+fn clz(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.unary 5 (λ x. u256specs.of_word (u256specs.clz_value (u256specs.word x))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let x = one(frame, LOW)?;
     done(frame, x.clz())
 }
 
-fn comparison(frame: &mut Frame, op: u8) -> Result<(), Exit> {
+fn comparison(frame: &mut Frame, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.comparison op frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     match op {
         0x10 => lt(frame),
         0x11 => gt(frame),

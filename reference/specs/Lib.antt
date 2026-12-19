@@ -2,3 +2,6 @@
 pub mod Machine
 
 pub from Rattle.engine.specs.Machine use *
+-- The comparison and bit instructions by opcode.
+pub mod Comparison
+pub from Rattle.engine.specs.Comparison use *
