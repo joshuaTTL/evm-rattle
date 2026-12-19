@@ -1,10 +1,11 @@
 # L4, part 1: calls, creates and one whole message
 
 State: `bazel build //reference:engine` proves that every function on the path from
-`process_message` down (the loop of a frame, the dispatch of the host instructions, the four calls,
-the two creates, SELFDESTRUCT, `process_create_message`) returns exactly what a specification
-function of the old frame and the old host returns, and leaves exactly the host that it names, for
-every input for which the specification has an answer. The specification is in
+`process_message_call` down (`set_delegation`, `process_message`, `process_create_message`, the
+loop of a frame, the dispatch of the host instructions, the four calls, the two creates,
+SELFDESTRUCT) returns exactly what a specification function of the old frame and the old host
+returns, and leaves exactly the host that it names, for every input for which the specification
+has an answer. Where it has none is listed under "What is not said". The specification is in
 `specs/Messages.antt`; the lemmas are in `proofs/Messages.antt` (they cite no goal); the answers
 are in `proofs/System.antt` (`system.rt`) and `proofs/Turns.antt` (`run.rt`, `process_message`).
 
@@ -67,9 +68,14 @@ Read `L3-RECIPE.md` and `L3-LOOP.md` first: this page uses their vocabulary (`Ac
 | `create_operands salted f`, `create child message salted f h` | `system::create_operands`, `system::create` | pops, `saturated_create_gas`, memory, init code; the address; `generic_create`; counter + 1 |
 | `host_step child message op f h : Option Act` | `ops::host_step` | the 21 opcodes that ask the host; any other is `Aborts (Unsupported 10) h` |
 | `after_host rest start before it`, `turns fuel child env message f h` | `run::run` | `run_frame`, then the host instruction, and again; the check on the gas is mirrored: a frame that goes on with no less gas than before the instruction, or than at the start of the turn, is `Aborts (Unsupported 10)` |
-| `is_precompile address`, `execute fuel child env message f h` | `lib.rt` | a precompile whose message has precompiles disabled does nothing; **a precompile that runs is `None` (waiting, see below)**; else `turns` |
+| `is_precompile address`, `precompiled address input f h`, `precompile_ended`, `execute fuel child env message f h` | `lib.rt` | a precompile whose message has precompiles disabled does nothing; SHA-256 (2) and the identity (4) leave their gas and output, or halt (10); **the other precompiles are `None` (waiting, see below)**; else `turns` |
 | `entered h m`, `ended mark act : Option Answer` | the start and the end of `process_message` | target found, value moved; success, revert (host rolled back), halt (rolled back, gas 0), out of scope (host as left). `Aborts Revert` is `None`: it never happens |
 | `process_message fuel env h m`, `process_create_message fuel env h m` | the same | above; `process_create_message fuel env h m = created (process_message fuel env) h m` |
+| `delegation_code address` | `lib::delegation_code` | 0xef0100 and the 20 bytes, or nothing for the zero address |
+| `authorized chain_id auth h : Bool × Host`, `authority_set` | `lib::apply_authorization` | one authorization: the five checks that leave the host alone; no signer is out of scope (`true`); the authority found and made warm; code that is no delegation or another nonce ends it; else refund 12500 if the account exists, the code set, the nonce + 1 |
+| `delegated chain_id auths h : Bool × Host` | the loop of `set_delegation` | the authorizations in order, stopping at one that is out of scope |
+| `set_delegation env m h : Bool × Host × Message` | `lib::set_delegation` | `delegated`, then the code of the message read again from the account of its code address |
+| `message_called fuel env h m`, `process_message_call fuel env h m` | `lib::process_message_call` | a create whose address is taken halts (9), another is `process_create_message`; a call applies the authorizations if there are any (out of scope: `Err` 8), then a target whose code is a delegation runs the code of its delegate (found, made warm, precompiles disabled), then `process_message` |
 
 Where the code saturates a sum, the specification has the same `min … LIMIT`
 (`min (call_extra_gas …) LIMIT`, `saturated_message_call_gas`, `min (g.0 + r.cost) LIMIT`,
@@ -130,6 +136,17 @@ pub fn process_message(host: &mut Host, env: &Env, message: &Message) -> Result<
     ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_message fuel env.now host.old message.now ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
 pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported>
     ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_create_message fuel env.now host.old message.now ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
+fn delegation_code(address: U256) -> Vec<u8>
+    ensures rule { result ≡ specs.delegation_code address }
+fn apply_authorization(host: &mut Host, chain_id: U256, auth: &Authorization) -> Result<(), Unsupported>
+    ensures refused { elim result [ Ok unit ↦ (specs.authorized chain_id auth.now host.old).0 ≡ false | Err refusal ↦ ((specs.authorized chain_id auth.now host.old).0 ≡ true) × (refusal.reason ≡ 8) ] }
+    ensures left { host.new ≡ (specs.authorized chain_id auth.now host.old).1 }
+fn set_delegation(host: &mut Host, env: &Env, message: &mut Message) -> Result<(), Unsupported>
+    ensures refused { elim result [ Ok unit ↦ (specs.set_delegation env.now message.old host.old).0 ≡ false | Err refusal ↦ ((specs.set_delegation env.now message.old host.old).0 ≡ true) × (refusal.reason ≡ 8) ] }
+    ensures left { host.new ≡ (specs.set_delegation env.now message.old host.old).1 }
+    ensures reloaded { elim result [ Ok unit ↦ message.new ≡ (specs.set_delegation env.now message.old host.old).2 | Err refusal ↦ ⊤ ] }
+pub fn process_message_call(host: &mut Host, env: &Env, message: Message) -> Result<FrameResult, Unsupported>
+    ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_message_call fuel env.now host.old message ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
 ```
 
 The hypotheses of `generic_call` on the memory are those of `Frame::read` and `Frame::write`
@@ -145,6 +162,15 @@ turns = λ now.
     → turns fuel (process_message depth now.env.now) now.env.now now.message.now now.frame.old now.host.old ≡ Some act
 ```
 
+The invariant of the loop of `set_delegation` (`proofs/Invariants.antt`): the authorizations that
+are left, applied to the host now, come to what all of them come to from the host at the start.
+
+```antt
+loop-auth = λ now.
+  delegated now.env.now.chain_id now.auth-iterator now.host.old
+    ≡ delegated now.env.now.chain_id now.env.now.authorizations now.args.host.old
+```
+
 ## Changes to the code (same behaviour)
 
 - `system::address_of`, `plain_address`, `salted_address`, `succeeded`, `lib::is_precompile`: small
@@ -152,6 +178,8 @@ turns = λ now.
   that has none (`Status::is_success` in `common`, `precompiles::is_precompile`).
 - `generic_call` pushes `flag` after one `if` (it pushed in both branches).
 - `create` is `create_operands` (the part that touches only the frame, `#[inline]`) and the rest.
+- The body of the loop of `set_delegation` is `apply_authorization` (`continue` became
+  `return Ok(())`), and the code that it sets is made by `delegation_code`; both `#[inline]`.
 
 ## The lemmas (`proofs/Messages.antt`)
 
@@ -165,3 +193,77 @@ turns = λ now.
 | `after_some`, `after_err`, `after_done`, `after_stuck`, `after_next` | the exits after the host instruction: it failed, it stopped the frame, it left no less gas (the fault), the loop goes round |
 | `bound_some`, `message_some` | a message that has an answer had fuel `suc k`, its code ran to an `act`, and `ended (checkpoint h) act` is the answer |
 | `ended_ok`, `ended_halt`, `ended_revert`, `ended_unsupported` | the answer for each way that `execute` returned |
+| `Below child more` | `more` answers wherever `child` does, with the same answer |
+| `generic_call_more`, `call_more`, `callcode_more`, `delegatecall_more`, `staticcall_more`, `generic_create_more`, `create_more`, `created_more`, `host_step_more`, `turns_more` | `Below child more → F child … ≡ Some act → F more … ≡ Some act` |
+| `execute_more` | `Below child more → execute fuel child … ≡ Some act → execute (suc fuel) more … ≡ Some act` |
+| **`more_fuel`** | `Below (process_message fuel env) (process_message (suc fuel) env)`: more fuel never changes the answer of a message |
+| `later_fuel`, **`fuel_agrees`** | `process_message fuel … ≡ Some answer → process_message (extra + fuel) … ≡ Some answer`; two fuels that both answer give the same answer |
+| `more_create_fuel`, `more_called_fuel`, `more_call_fuel`, `later_call_fuel`, **`call_fuel_agrees`** | the same for `process_create_message`, `message_called` and `process_message_call` |
+
+No contract needs these: a contract is used at the fuel of the hypothesis. They say that the
+fuel is no part of the meaning: `process_message_call fuel env h m`, where it is `Some`, is one
+answer for all fuels.
+
+## What a caller can conclude (the `tx` crate)
+
+From `process_message_call(host, env, message)`:
+
+```
+(fuel : ℕ) (answer : specs.Answer)
+  → specs.process_message_call fuel env.now host.old message ≡ Some answer
+  → (result ≡ answer.0) × (host.new ≡ answer.1)
+```
+
+- The result (`Ok` of status, gas left and output, or `Err` of the reason out of scope) and the
+  whole host that is left (accounts, storage, transient storage, logs, refund counter, access
+  sets, journal) are functions of `env`, the old host and the message alone, wherever the
+  specification answers at some fuel; by `call_fuel_agrees` the fuel does not matter.
+- A second implementation with the same contract (the fast interpreter, once `interp/` has it)
+  returns the same result and leaves the same host on every such input: both are equal to
+  `answer`.
+- A contract of `tx` can be written the same way: "for every fuel and answer, if
+  `specs.transaction fuel … ≡ Some answer` then …", with `process_message_call fuel` inside its
+  specification.
+
+## What is not said (the specification is `None`, the contract is silent)
+
+1. **A precompiled contract other than SHA-256 and the identity that runs** (`precompiled`): the
+   contract of `precompiles::run` gives the whole result for the addresses 2 and 4 only. When it
+   has more, add an arm to `specs.precompiled`; `execute` is proved by the default tactic.
+2. **`Aborts Revert` in `ended`**: a revert leaves its frame (`Unwinds`), and no specification
+   function gives a failure with the reason `Revert` and no frame; this is not proved, so `ended`
+   says nothing there.
+3. **Fuel that runs out.** No statement without fuel is proved: "for every input there are a fuel
+   and an answer" needs 1 and 2, and that the gas of a frame goes down at every turn (the check of
+   the loop, which the specification mirrors as `Aborts (Unsupported 10)`, never fires) and that
+   the depth is bounded by 1024.
+
+## Planted bugs (each refused by `bazel build //reference:engine`, then restored)
+
+| Bug | Refused at |
+|---|---|
+| the 63/64 rule not applied in CREATE (`kept = 0`) | `system-generic_create` |
+| the 63/64 rule not applied in the calls (`most = available`) | `system-message_call_gas` (its contract was there before) |
+| the gas of the call, stipend included, not given back when the balance is too low (`frame.give_back(sub_call)` removed in `call`) | `system-call` |
+| the gas that the child left not given back; the gas not given back at depth 1024 | `system-generic_call` |
+| a failed call pushes 1 | `system-generic_call` |
+| the return data not cleared at depth 1024 | `system-generic_call` |
+| the depth limit at 1025 | `system-generic_call` |
+| the output copied one byte short | `system-generic_call` |
+| value transferred on DELEGATECALL | `system-delegatecall` |
+| STATICCALL not static | `system-staticcall` |
+| CALLCODE with the callee as the target | `system-callcode` |
+| CREATE not incrementing the nonce of the sender | `system-generic_create` |
+| CREATE allowed in a static frame | `system-generic_create` |
+| the deposit that can not be paid not reverting the host | `process_create_message` |
+| a halted frame not rolled back | `process_message` |
+| a reverted frame not rolled back | `process_message` |
+| the loop running a host instruction twice | `run-run` |
+| SELFDESTRUCT not dooming the account | `system-selfdestruct` |
+| the delegated address read from bytes 2 to 21 | `delegated_address` |
+| `pop_ranges` growing by the input twice | `system-pop_ranges` |
+| an authorization not incrementing the nonce; `s` equal to half the order allowed; the refund for an account that does not exist; another chain allowed | `apply_authorization` |
+| the delegation code with a wrong byte | `delegation_code` |
+| the loop of authorizations stopping after the first; the code not read again | `set_delegation` |
+| the precompiles not disabled for a delegate; a create over a taken address | `process_message_call` |
+| a precompile: gas not set, halt returned as `Ok`, the code as its input, run though disabled | `execute` |

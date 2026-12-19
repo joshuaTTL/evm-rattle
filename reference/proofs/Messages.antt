@@ -487,3 +487,16 @@ pub more_call_fuel : (fuel : ℕ) (env : Env) (h : Host) (m : Message) (answer :
   → process_message_call fuel env h m ≡ Some answer → process_message_call (suc fuel) env h m ≡ Some answer
 more_call_fuel fuel env h m answer is =
   grind (is, more_create_fuel fuel env, more_called_fuel fuel env)
+
+pub later_call_fuel : (extra fuel : ℕ) (env : Env) (h : Host) (m : Message) (answer : Answer)
+  → process_message_call fuel env h m ≡ Some answer → process_message_call (extra + fuel) env h m ≡ Some answer
+later_call_fuel zero fuel env h m answer is = grind (is)
+later_call_fuel (suc e) fuel env h m answer is =
+  let step = more_call_fuel (e + fuel) env h m answer (later_call_fuel e fuel env h m answer is) in
+  grind (step)
+
+-- The answer of the message of a transaction does not depend on the fuel.
+pub call_fuel_agrees : (one other : ℕ) (env : Env) (h : Host) (m : Message) (x y : Answer)
+  → process_message_call one env h m ≡ Some x → process_message_call other env h m ≡ Some y → x ≡ y
+call_fuel_agrees one other env h m x y first second =
+  grind (later_call_fuel other one env h m x first, later_call_fuel one other env h m y second)
