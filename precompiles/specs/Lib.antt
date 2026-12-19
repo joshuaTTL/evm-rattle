@@ -13,3 +13,21 @@ pub from Rattle.precompiles.specs.Gas use
     LIMIT, bit_length, blake2f_charged, buffer_read, modexp_charged, modexp_field, modexp_head, blake2f_flag_ok, blake2f_gas, charged, blake2f_length_ok, blake2f_rounds, held_words,
     identity_gas, identity_run, modexp_complexity, modexp_count, modexp_gas, modexp_head_size, modexp_iterations,
     modexp_length, modexp_words, ripemd160_gas, sha256_gas, sha256_run, words
+
+-- RIPEMD-160 as its paper gives it (`specs.rmd.NAME`), and that specification computed on known messages.
+pub mod Ripemd160
+pub mod Ripemd160Tests
+pub use Rattle.precompiles.specs.Ripemd160 as rmd
+pub from Rattle.precompiles.specs.Ripemd160 use ripemd160
+
+-- The BLAKE2 compression function F as RFC 7693 gives it, and the contract of EIP-152 (`specs.b2.NAME`),
+-- and that specification computed on the test vectors of EIP-152.
+pub mod Blake2
+pub mod Blake2Tests
+pub use Rattle.precompiles.specs.Blake2 as b2
+
+-- The whole runs of RIPEMD-160 and BLAKE2 F, the runs that are out of scope, and the addresses.
+pub mod Runs
+pub mod RunsTests
+pub from Rattle.precompiles.specs.Runs use
+    blake2f_run, finished, is_precompile_address, ripemd160_run, unsupported_floor, unsupported_reason, unsupported_run

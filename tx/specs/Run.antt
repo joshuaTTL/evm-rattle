@@ -1,0 +1,323 @@
+-- `run` as a function of the host before it, the prepared transaction and the transaction: the
+-- rest of `check_transaction` and `process_transaction` (`fork.py`, fork osaka).
+--
+-- Every function here is a composition of the functions of `Rattle.host.specs` (written
+-- `hostspecs.NAME`), in the order in which the code calls the host. A reader of the host
+-- (`nonce`, `balance`, `code`) leaves `hostspecs.checked host index`, which is the host itself
+-- when the index is in range (`checked_in_range` of the host), and `index_of` leaves
+-- `hostspecs.with_account host address`, the host with an absent account added for an address
+-- that it did not hold. What the engine does with the message is a parameter of `run`.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, ltb, max, min, not, true,
+    ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.common.types use Env, FrameResult, Message
+from Rattle.common.types use Unsupported as Fault
+from Rattle.engine.specs use create_address
+from Rattle.host.types use Checkpoint, Host
+from Rattle.tx.types use
+    Access, Failure, INSUFFICIENT_FUNDS, NONCE_TOO_HIGH, NONCE_TOO_LOW, Prepared, Receipt, Rejected, SENDER_NOT_EOA,
+    Transaction, Unsupported
+from Rattle.tx.specs.Fees use gas_fee
+from Rattle.tx.specs use gas_used
+from Rattle.u256.types use U256
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, word
+from native.List use get_or
+use Rattle.host.specs as hostspecs
+
+-- ---- Phase 1, `admit`: the tests of `check_transaction` on the account of the sender
+
+-- `is_valid_delegation`: the code is the three bytes ef 01 00 and an address, 23 bytes.
+abbrev pub is_delegation : List ℕ → Bool
+is_delegation code =
+  eqb (length code) 23 && eqb (get_or code 0 0) 239 && eqb (get_or code 1 0) 1 && eqb (get_or code 2 0) 0
+
+-- Whether a balance covers the maximum gas fee, held as a word or nothing (see `holds`), and
+-- the value: nothing is never covered, and neither is a sum that is not below 2^256.
+abbrev pub pays : ℕ → Option U256 → ℕ → Bool
+pays balance fee value =
+  elim fee [ Some it ↦ ltb (word it + value) M && leb (word it + value) balance | None ↦ false ]
+
+-- The index of the sender, which `index_of` returns, and the host that it leaves.
+abbrev pub sender_of : Host → Transaction → ℕ
+sender_of h tx = hostspecs.index_of h tx.sender
+
+abbrev pub found : Host → Transaction → Host
+found h tx = hostspecs.with_account h tx.sender
+
+-- The host after `nonce`, then `balance`, then `code` read the sender.
+abbrev pub read_once : Host → Transaction → Host
+read_once h tx = hostspecs.checked (found h tx) (sender_of h tx)
+
+abbrev pub read_twice : Host → Transaction → Host
+read_twice h tx = hostspecs.checked (read_once h tx) (sender_of h tx)
+
+abbrev pub read_thrice : Host → Transaction → Host
+read_thrice h tx = hostspecs.checked (read_twice h tx) (sender_of h tx)
+
+-- What `admit` does: the reason for which it refuses the transaction, or the index of the
+-- sender; and the host that it leaves.
+pub data Admission : Type 0 where
+  Refused : ℕ → Host → Admission
+  Admitted : ℕ → Host → Admission
+
+-- `admit`, in the order of the code: `index_of` the sender; its `nonce` must be the one of the
+-- transaction (too low: the account is ahead; too high: the account is behind); its `balance`
+-- must cover the maximum gas fee and the value; its `code` must be empty or a delegation.
+abbrev pub admit : Host → Prepared → Transaction → Admission
+admit h prepared tx =
+  cond (ltb tx.nonce.w0 (hostspecs.nonce (found h tx) (sender_of h tx))) (Refused NONCE_TOO_LOW (read_once h tx))
+    (cond (ltb (hostspecs.nonce (found h tx) (sender_of h tx)) tx.nonce.w0) (Refused NONCE_TOO_HIGH (read_once h tx))
+      (cond (pays (word (hostspecs.balance (read_once h tx) (sender_of h tx))) prepared.max_gas_fee (word tx.value))
+        (cond (not (eqb (length (hostspecs.code (read_twice h tx) (sender_of h tx))) 0)
+               && not (is_delegation (hostspecs.code (read_twice h tx) (sender_of h tx))))
+          (Refused SENDER_NOT_EOA (read_thrice h tx))
+          (Admitted (sender_of h tx) (read_thrice h tx)))
+        (Refused INSUFFICIENT_FUNDS (read_twice h tx))))
+
+-- That the code did what an `Admission` says.
+abbrev pub Admits : Admission → Result ℕ ℕ → Host → Type 0
+Admits it result left =
+  elim it [
+    Refused reason host ↦ (result ≡ Err reason) × (left ≡ host)
+  | Admitted sender host ↦ (result ≡ Ok sender) × (left ≡ host)
+  ]
+
+-- ---- Phase 2, `charge`: the nonce, the fees and the accessed sets
+
+-- The balance of the sender less the gas at the effective gas price and the blob gas fee, as
+-- the code computes it: modulo 2^256 at each step. (`balance_after_fees` of `Fees.antt` when the
+-- balance covers both.)
+abbrev pub balance_charged : U256 → ℕ → U256 → U256 → U256
+balance_charged balance gas price blob_fee =
+  of_word (((word balance + M - gas_fee gas (word price) % M) % M + M - word blob_fee) % M)
+
+-- `increment_nonce` of the sender, `balance` of the sender, `set_balance` of the sender to what
+-- is left when the gas limit at the effective gas price and the blob gas fee are taken.
+abbrev pub fees_taken : Host → Prepared → ℕ → Host
+fees_taken h prepared sender =
+  hostspecs.set_balance (hostspecs.checked (hostspecs.increment_nonce h sender) sender) sender
+    (balance_charged (hostspecs.balance (hostspecs.increment_nonce h sender) sender) prepared.gas
+      prepared.env.gas_price prepared.blob_gas_fee)
+
+-- `index_of` an address, then `warm_account` of that index: the address joins the accessed set.
+abbrev pub warm_address : Host → U256 → Host
+warm_address h address = hostspecs.warm_account (hostspecs.with_account h address) (hostspecs.index_of h address)
+
+-- `warm_slot` for each key of one entry of the access list, in order.
+abbrev pub warm_keys : Host → ℕ → List U256 → Host
+warm_keys h index [] = h
+warm_keys h index (key ∷ rest) = warm_keys (hostspecs.warm_slot h index key) index rest
+
+-- Each entry of the access list, in order: its address joins the accessed set, then its keys.
+abbrev pub warm_access_list : Host → List Access → Host
+warm_access_list h [] = h
+warm_access_list h (access ∷ rest) =
+  warm_access_list (warm_keys (warm_address h access.address) (hostspecs.index_of h access.address) access.keys) rest
+
+-- The addresses `from`, `from + 1`, ... (`count` of them) join the accessed set, in order.
+abbrev pub warm_range : Host → ℕ → ℕ → Host
+warm_range h from zero = h
+warm_range h from (suc count) = warm_range (warm_address h (of_word from)) (from + 1) count
+
+-- The precompiled contracts at the addresses 1 to 17.
+abbrev pub warm_precompiles : Host → Host
+warm_precompiles h = warm_range h 1 17
+
+-- The index of the coinbase, which `charge` returns.
+abbrev pub coinbase_index : Host → Prepared → ℕ → ℕ
+coinbase_index h prepared sender = hostspecs.index_of (fees_taken h prepared sender) prepared.env.coinbase
+
+-- `charge`, in the order of the code: the nonce and the fees; then the accessed set gets the
+-- coinbase, the access list, the sender (`warm_account` of its index), the precompiled contracts
+-- 1 to 17, and the one at 0x100 (P256VERIFY).
+abbrev pub charge : Host → Prepared → Transaction → ℕ → Host
+charge h prepared tx sender =
+  warm_address
+    (warm_precompiles
+      (hostspecs.warm_account
+        (warm_access_list (warm_address (fees_taken h prepared sender) prepared.env.coinbase) tx.access_list)
+        sender))
+    (of_word 256)
+
+-- ---- Phase 3, `message_of`: `prepare_message`
+
+-- The address of the contract that a creation makes: `compute_contract_address` of the sender
+-- and the nonce of the transaction, which is the nonce of the sender before `charge`.
+abbrev pub created : Transaction → U256
+created tx = of_word (create_address (word tx.sender) tx.nonce.w0)
+
+-- The message of a creation: the data of the transaction is the code, and there is no data.
+abbrev pub create_message : Transaction → ℕ → Message
+create_message tx gas = record {
+  caller = tx.sender; is_create = true; current_target = created tx; gas = gas; value = tx.value; «data» = [];
+  code_address = None; code = tx.«data»; depth = 0; should_transfer_value = true; is_static = false;
+  disable_precompiles = false }
+
+-- The message of a call to `to`: the code is the code of `to` (`index_of`, then `code`).
+abbrev pub call_message : Host → Transaction → U256 → ℕ → Message
+call_message h tx to gas = record {
+  caller = tx.sender; is_create = false; current_target = to; gas = gas; value = tx.value; «data» = tx.«data»;
+  code_address = Some to; code = hostspecs.code (hostspecs.with_account h to) (hostspecs.index_of h to); depth = 0;
+  should_transfer_value = true; is_static = false; disable_precompiles = false }
+
+-- The message of the transaction, with `gas` to run on.
+abbrev pub message_of : Host → Transaction → ℕ → Message
+message_of h tx gas = elim tx.to [ Some to ↦ call_message h tx to gas | None ↦ create_message tx gas ]
+
+-- The host that `message_of` leaves: for a call, `index_of` and `code` of the target; then, for
+-- both, the target of the message joins the accessed set.
+abbrev pub message_host : Host → Transaction → Host
+message_host h tx =
+  elim tx.to [
+    Some to ↦ warm_address (hostspecs.checked (hostspecs.with_account h to) (hostspecs.index_of h to)) to
+  | None ↦ warm_address h (created tx)
+  ]
+
+-- ---- `begin`: phases 1 to 3
+
+-- What `begin` does: it refuses the transaction for a reason and leaves a host; or it gives the
+-- index of the sender, the index of the coinbase, the checkpoint, and the message, and leaves a
+-- host.
+pub data Start : Type 0 where
+  Turned : ℕ → Host → Start
+  Started : ℕ → ℕ → Checkpoint → Message → Host → Start
+
+-- `begin`: `admit`; the `checkpoint` of the host that it leaves; `charge`; then the message, with
+-- the gas limit less the intrinsic cost to run on.
+abbrev pub begin : Host → Prepared → Transaction → Start
+begin h prepared tx =
+  elim (admit h prepared tx) [
+    Refused reason left ↦ Turned reason left
+  | Admitted sender ready ↦
+      Started sender (coinbase_index ready prepared sender) (hostspecs.checkpoint ready)
+        (message_of (charge ready prepared tx sender) tx (prepared.gas - prepared.intrinsic_regular))
+        (message_host (charge ready prepared tx sender) tx)
+  ]
+
+-- That the code did what a `Start` says.
+abbrev pub Begins : Start → Result (ℕ × ℕ × Checkpoint × Message) ℕ → Host → Type 0
+Begins it result left =
+  elim it [
+    Turned reason host ↦ (result ≡ Err reason) × (left ≡ host)
+  | Started sender coinbase start message host ↦ (result ≡ Ok (sender, coinbase, start, message)) × (left ≡ host)
+  ]
+
+-- ---- Phase 5, `finish`: refunds, fees, the doomed accounts and the receipt
+
+-- `destroy_account` for each index, in order.
+abbrev pub destroy_each : Host → List ℕ → Host
+destroy_each h [] = h
+destroy_each h (index ∷ rest) = destroy_each (hostspecs.destroy_account h index) rest
+
+-- The accounts that SELFDESTRUCT marked are destroyed, in the order in which they were marked.
+abbrev pub destroy_doomed : Host → Host
+destroy_doomed h = destroy_each h h.doomed
+
+-- The gas that the transaction pays for: `gas_used` of the gas limit, the gas that the engine
+-- left, the refund counter of the host (`refund`) and the calldata floor.
+abbrev pub gas_paid : Host → Prepared → FrameResult → ℕ
+gas_paid h prepared output = gas_used prepared.gas output.gas_left (hostspecs.refund h) prepared.calldata_floor
+
+-- `gas_refund_amount`: what the sender gets back, the gas that is not paid for at the effective
+-- gas price, modulo 2^256.
+abbrev pub sender_refund : Prepared → ℕ → U256
+sender_refund prepared paid = of_word (gas_fee (prepared.gas - paid) (word prepared.env.gas_price) % M)
+
+-- `transaction_fee`: what the coinbase gets, the gas that is paid for at the effective gas price
+-- less the base fee, modulo 2^256 at each step.
+abbrev pub coinbase_fee : Prepared → ℕ → U256
+coinbase_fee prepared paid =
+  of_word (gas_fee paid ((word prepared.env.gas_price + M - word prepared.env.base_fee) % M) % M)
+
+-- The host after a message that the engine ran: `add_balance` of the sender, `add_balance` of
+-- the coinbase, then the doomed accounts.
+abbrev pub settled_host : Host → Prepared → ℕ → ℕ → FrameResult → Host
+settled_host h prepared sender coinbase output =
+  destroy_doomed
+    (hostspecs.add_balance
+      (hostspecs.add_balance h sender (sender_refund prepared (gas_paid h prepared output)))
+      coinbase (coinbase_fee prepared (gas_paid h prepared output)))
+
+-- The receipt: the status and the output of the engine, and the gas that is paid for.
+abbrev pub receipt : Host → Prepared → FrameResult → Receipt
+receipt h prepared output = record {
+  status = output.status; gas_used = gas_paid h prepared output; output = output.output }
+
+-- How `run` ends, with the host that it leaves.
+pub data Ran : Type 0 where
+  -- `Err (Rejected reason)`: the transaction is invalid.
+  Rejection : ℕ → Host → Ran
+  -- `Err (Unsupported reason)`: the engine reached something out of scope.
+  Unsupport : ℕ → Host → Ran
+  -- `Ok receipt`: the transaction is included.
+  Inclusion : Receipt → Host → Ran
+
+-- `finish`, from the host that the engine left and what it returned. An answer gives the
+-- receipt and the settled host. No answer: the host goes back to the checkpoint (`revert`), so
+-- it keeps no log and no change of the transaction.
+abbrev pub finish : Host → Prepared → ℕ → ℕ → Checkpoint → Result FrameResult Fault → Ran
+finish h prepared sender coinbase start outcome =
+  elim outcome [
+    Ok output ↦ Inclusion (receipt h prepared output) (settled_host h prepared sender coinbase output)
+  | Err fault ↦ Unsupport fault.reason (hostspecs.reverted h start)
+  ]
+
+-- That the code did what a `Ran` says.
+abbrev pub Runs : Ran → Result Receipt Failure → Host → Type 0
+Runs ran result left =
+  elim ran [
+    Rejection reason host ↦ (result ≡ Err (Rejected reason)) × (left ≡ host)
+  | Unsupport reason host ↦ (result ≡ Err (Unsupported reason)) × (left ≡ host)
+  | Inclusion receipt host ↦ (result ≡ Ok receipt) × (left ≡ host)
+  ]
+
+-- ---- `run`: `begin`, the engine, `finish`
+
+-- What the engine makes of a message (`process_message_call`), as `run` takes it: from the
+-- environment, the host and the message, what it returns and the host that it leaves; or
+-- nothing, when its fuel runs out. (The specification of the engine has this type for each
+-- fuel: `process_message_call fuel : Env → Host → Message → Option Answer`.)
+abbrev pub Engine : Type 0
+Engine = Env → Host → Message → Option (Result FrameResult Fault × Host)
+
+-- Phase 4 and `finish`, after a `Start`: a transaction that `begin` refused is rejected, with
+-- the host that `begin` left. Else the engine runs the message on the host that `begin` left,
+-- with the environment of the prepared transaction, and `finish` takes what it returns and the
+-- host that it leaves.
+abbrev pub after : Engine → Start → Prepared → Option Ran
+after call start prepared =
+  elim start [
+    Turned reason left ↦ Some (Rejection reason left)
+  | Started sender coinbase checkpoint message ready ↦
+      elim (call prepared.env ready message) [
+        None ↦ None
+      | Some answer ↦ Some (finish answer.1 prepared sender coinbase checkpoint answer.0)
+      ]
+  ]
+
+-- `run`, where `call` is what the engine makes of a message: `begin`, the engine, `finish`.
+abbrev pub run : Engine → Host → Prepared → Transaction → Option Ran
+run call h prepared tx = after call (begin h prepared tx) prepared
+
+-- That the engine did what an answer of `call` says: it returned `outcome` and left `world`.
+-- Nothing is said when there is no answer.
+abbrev pub Calls : Option (Result FrameResult Fault × Host) → Result FrameResult Fault → Host → Type 0
+Calls answer outcome world = elim answer [ Some it ↦ (outcome ≡ it.0) × (world ≡ it.1) | None ↦ ⊤ ]
+
+-- That `run` did what `run` above says, when the engine has an answer.
+abbrev pub Whole : Option Ran → Result Receipt Failure → Host → Type 0
+Whole ran result left = elim ran [ Some it ↦ Runs it result left | None ↦ ⊤ ]
+
+-- What `run` does whatever the engine does: a transaction that `begin` refuses is rejected with
+-- that reason and that host; for any other, there is an answer of the engine and a host that it
+-- left such that `run` ends as `finish` says for them.
+abbrev pub Wraps : Start → Prepared → Result Receipt Failure → Host → Type 0
+Wraps start prepared result left =
+  elim start [
+    Turned reason host ↦ (result ≡ Err (Rejected reason)) × (left ≡ host)
+  | Started sender coinbase checkpoint message host ↦
+      (outcome : Result FrameResult Fault) × (world : Host)
+      × Runs (finish world prepared sender coinbase checkpoint outcome) result left
+  ]

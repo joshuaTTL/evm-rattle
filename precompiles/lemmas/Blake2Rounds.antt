@@ -1,0 +1,44 @@
+-- BLAKE2 F: lists that are named element by element, and the new state from the local vector.
+from Prim.Native.Nat use bit_xor, ℕ, ◌+◌, ◌≤◌
+from Rattle.precompiles.specs.Blake2 use F, mixed, start, table, word
+from Rattle.precompiles.specs.Lemmas.Sha256Blocks use tail_is
+from native.List use drop_of_length-le, get_elem?, length
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- A list of sixteen, from its elements.
+pub list16 : (a : List ℕ) (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 : ℕ) → length a ≡ 16
+  → get_elem? a 0 ≡ some x0 → get_elem? a 1 ≡ some x1 → get_elem? a 2 ≡ some x2 → get_elem? a 3 ≡ some x3
+  → get_elem? a 4 ≡ some x4 → get_elem? a 5 ≡ some x5 → get_elem? a 6 ≡ some x6 → get_elem? a 7 ≡ some x7
+  → get_elem? a 8 ≡ some x8 → get_elem? a 9 ≡ some x9 → get_elem? a 10 ≡ some x10 → get_elem? a 11 ≡ some x11
+  → get_elem? a 12 ≡ some x12 → get_elem? a 13 ≡ some x13 → get_elem? a 14 ≡ some x14 → get_elem? a 15 ≡ some x15
+  → a ≡ x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ x10 ∷ x11 ∷ x12 ∷ x13 ∷ x14 ∷ x15 ∷ []
+list16 a x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 sixteen h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 =
+  let short : length a ≤ 16 = omega in
+  tail_is 0 a _ x0 h0 (tail_is 1 a _ x1 h1 (tail_is 2 a _ x2 h2 (tail_is 3 a _ x3 h3 (tail_is 4 a _ x4 h4 (tail_is 5 a _ x5 h5 (tail_is 6 a _ x6 h6 (tail_is 7 a _ x7 h7 (tail_is 8 a _ x8 h8 (tail_is 9 a _ x9 h9 (tail_is 10 a _ x10 h10 (tail_is 11 a _ x11 h11 (tail_is 12 a _ x12 h12 (tail_is 13 a _ x13 h13 (tail_is 14 a _ x14 h14 (tail_is 15 a [] x15 h15 (drop_of_length-le a short))))))))))))))))
+
+-- The new state from the old one and the local vector: h[i] ^ v[i] ^ v[i + 8].
+abbrev pub folded : List ℕ → List ℕ → List ℕ
+folded h v = table 8 (λ i. bit_xor (bit_xor (word h i) (word v i)) (word v (i + 8)))
+
+-- F, from the local vector after the loop and the old state.
+pub F_is : (h m v : List ℕ) (r i t0 t1 : ℕ) (f : Bool) (h0 h1 h2 h3 h4 h5 h6 h7 v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 : ℕ)
+  → i ≡ r → v ≡ mixed i m (start h t0 t1 f)
+  → v ≡ v0 ∷ v1 ∷ v2 ∷ v3 ∷ v4 ∷ v5 ∷ v6 ∷ v7 ∷ v8 ∷ v9 ∷ v10 ∷ v11 ∷ v12 ∷ v13 ∷ v14 ∷ v15 ∷ []
+  → h ≡ h0 ∷ h1 ∷ h2 ∷ h3 ∷ h4 ∷ h5 ∷ h6 ∷ h7 ∷ []
+  → F r h m t0 t1 f
+    ≡ bit_xor (bit_xor h0 v0) v8
+      ∷ bit_xor (bit_xor h1 v1) v9
+      ∷ bit_xor (bit_xor h2 v2) v10
+      ∷ bit_xor (bit_xor h3 v3) v11
+      ∷ bit_xor (bit_xor h4 v4) v12
+      ∷ bit_xor (bit_xor h5 v5) v13
+      ∷ bit_xor (bit_xor h6 v6) v14
+      ∷ bit_xor (bit_xor h7 v7) v15 ∷ []
+F_is h m v r i t0 t1 f h0 h1 h2 h3 h4 h5 h6 h7 v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 all so_far vector old =
+  let last : mixed r m (start h t0 t1 f) ≡ v0 ∷ v1 ∷ v2 ∷ v3 ∷ v4 ∷ v5 ∷ v6 ∷ v7 ∷ v8 ∷ v9 ∷ v10 ∷ v11 ∷ v12 ∷ v13 ∷ v14 ∷ v15 ∷ [] =
+    ap (λ n. mixed n m (start h t0 t1 f)) (sym all) ∙ sym so_far ∙ vector in
+  ap (λ s. folded h s) last
+  ∙ ap (λ s. folded s (v0 ∷ v1 ∷ v2 ∷ v3 ∷ v4 ∷ v5 ∷ v6 ∷ v7 ∷ v8 ∷ v9 ∷ v10 ∷ v11 ∷ v12 ∷ v13 ∷ v14 ∷ v15 ∷ [])) old

@@ -1,0 +1,149 @@
+-- RIPEMD-160: lists that are named element by element, the amounts of the rotations, the function of a
+-- round, and the two lines step by step.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.precompiles.specs.Ripemd160 use
+    K_LEFT, K_RIGHT, add32, block_words, compress, f, k_left, k_right, left, r_left, r_right, right, rol32, s_left,
+    s_right, step, word
+from Rattle.precompiles.specs.Lemmas.Sha256Blocks use tail_is
+from native.Bool use ltb, ltb-eq-true_iff, of_all_below
+from native.List use drop_of_length-le, get_elem?, length
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A list of five, from its elements.
+pub list5 : (a : List ℕ) (x0 x1 x2 x3 x4 : ℕ) → length a ≡ 5
+  → get_elem? a 0 ≡ some x0 → get_elem? a 1 ≡ some x1 → get_elem? a 2 ≡ some x2 → get_elem? a 3 ≡ some x3
+  → get_elem? a 4 ≡ some x4
+  → a ≡ x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ []
+list5 a x0 x1 x2 x3 x4 five h0 h1 h2 h3 h4 =
+  let short : length a ≤ 5 = omega in
+  tail_is 0 a _ x0 h0 (tail_is 1 a _ x1 h1 (tail_is 2 a _ x2 h2 (tail_is 3 a _ x3 h3
+    (tail_is 4 a [] x4 h4 (drop_of_length-le a short)))))
+
+-- ---- The amounts of the rotations
+
+-- The amounts of the left line are from 1 to 31.
+pub s_left_small : (j : ℕ) → j < 80 → (0 < word s_left j) × (word s_left j < 32)
+s_left_small j near =
+  ( (ltb-eq-true_iff 0 (word s_left j)).0 (of_all_below 80 (λ k. ltb 0 (word s_left k)) refl j near)
+  , (ltb-eq-true_iff (word s_left j) 32).0 (of_all_below 80 (λ k. ltb (word s_left k) 32) refl j near) )
+
+-- The amounts of the right line are from 1 to 31.
+pub s_right_small : (j : ℕ) → j < 80 → (0 < word s_right j) × (word s_right j < 32)
+s_right_small j near =
+  ( (ltb-eq-true_iff 0 (word s_right j)).0 (of_all_below 80 (λ k. ltb 0 (word s_right k)) refl j near)
+  , (ltb-eq-true_iff (word s_right j) 32).0 (of_all_below 80 (λ k. ltb (word s_right k) 32) refl j near) )
+
+-- ---- The two lines
+
+-- One turn of the loop, on the left line: the code reads the word, the constant and the amount of
+-- step j from its tables.
+pub left_step : (x hash v next : List ℕ) (j index w k s round : ℕ) → j < 80 → index ≡ suc j
+  → w ≡ word x (word r_left j) → round ≡ j / 16 → k ≡ word K_LEFT round → s ≡ word s_left j
+  → v ≡ left j x hash → (0 < s → s < 32 → next ≡ step j w k s v) → next ≡ left index x hash
+left_step x hash v next j index w k s round near one_more selected rounded constant amount so_far stepped =
+  let small = s_left_small j near in
+  let low : 0 < s = subst (λ n. 0 < n) (sym amount) small.0 in
+  let high : s < 32 = subst (λ n. n < 32) (sym amount) small.1 in
+  stepped low high
+  ∙ ap (λ y. step j y k s v) selected
+  ∙ ap (λ c. step j (word x (word r_left j)) c s v) (constant ∙ ap (λ n. word K_LEFT n) rounded)
+  ∙ ap (λ a. step j (word x (word r_left j)) (k_left j) a v) amount
+  ∙ ap (λ st. step j (word x (word r_left j)) (k_left j) (word s_left j) st) so_far
+  ∙ ap (λ n. left n x hash) (sym one_more)
+
+-- The same on the right line, whose function is that of step 79 - j.
+pub right_step : (x hash v next : List ℕ) (j index w k s round : ℕ) → j < 80 → index ≡ suc j
+  → w ≡ word x (word r_right j) → round ≡ j / 16 → k ≡ word K_RIGHT round → s ≡ word s_right j
+  → v ≡ right j x hash → (0 < s → s < 32 → next ≡ step (79 - j) w k s v) → next ≡ right index x hash
+right_step x hash v next j index w k s round near one_more selected rounded constant amount so_far stepped =
+  let small = s_right_small j near in
+  let low : 0 < s = subst (λ n. 0 < n) (sym amount) small.0 in
+  let high : s < 32 = subst (λ n. n < 32) (sym amount) small.1 in
+  stepped low high
+  ∙ ap (λ y. step (79 - j) y k s v) selected
+  ∙ ap (λ c. step (79 - j) (word x (word r_right j)) c s v) (constant ∙ ap (λ n. word K_RIGHT n) rounded)
+  ∙ ap (λ a. step (79 - j) (word x (word r_right j)) (k_right j) a v) amount
+  ∙ ap (λ st. step (79 - j) (word x (word r_right j)) (k_right j) (word s_right j) st) so_far
+  ∙ ap (λ n. right n x hash) (sym one_more)
+
+-- ---- The compression function
+
+-- The new hash value from the old one and the variables of the two lines.
+abbrev pub combined : List ℕ → List ℕ → List ℕ → List ℕ
+combined h l r =
+  add32 (add32 (word h 1) (word l 2)) (word r 3)
+  ∷ add32 (add32 (word h 2) (word l 3)) (word r 4)
+  ∷ add32 (add32 (word h 3) (word l 4)) (word r 0)
+  ∷ add32 (add32 (word h 4) (word l 0)) (word r 1)
+  ∷ add32 (add32 (word h 0) (word l 1)) (word r 2) ∷ []
+
+-- The compression function, from the variables of the two lines after the loop and the old hash value.
+pub compress_is : (hash block l r x : List ℕ) (j al bl cl dl el ar br cr dr er h0 h1 h2 h3 h4 : ℕ)
+  → j ≡ 80 → x ≡ block_words block → l ≡ left j x hash → r ≡ right j x hash
+  → l ≡ al ∷ bl ∷ cl ∷ dl ∷ el ∷ [] → r ≡ ar ∷ br ∷ cr ∷ dr ∷ er ∷ [] → hash ≡ h0 ∷ h1 ∷ h2 ∷ h3 ∷ h4 ∷ []
+  → compress hash block
+    ≡ add32 (add32 h1 cl) dr ∷ add32 (add32 h2 dl) er ∷ add32 (add32 h3 el) ar ∷ add32 (add32 h4 al) br
+      ∷ add32 (add32 h0 bl) cr ∷ []
+compress_is hash block l r x j al bl cl dl el ar br cr dr er h0 h1 h2 h3 h4 all words lefts rights lv rv old =
+  let last_left : left 80 (block_words block) hash ≡ al ∷ bl ∷ cl ∷ dl ∷ el ∷ [] =
+    ap (λ s. left 80 s hash) (sym words) ∙ ap (λ n. left n x hash) (sym all) ∙ sym lefts ∙ lv in
+  let last_right : right 80 (block_words block) hash ≡ ar ∷ br ∷ cr ∷ dr ∷ er ∷ [] =
+    ap (λ s. right 80 s hash) (sym words) ∙ ap (λ n. right n x hash) (sym all) ∙ sym rights ∙ rv in
+  ap (λ s. combined hash s (right 80 (block_words block) hash)) last_left
+  ∙ ap (λ s. combined hash (al ∷ bl ∷ cl ∷ dl ∷ el ∷ []) s) last_right
+  ∙ ap (λ s. combined s (al ∷ bl ∷ cl ∷ dl ∷ el ∷ []) (ar ∷ br ∷ cr ∷ dr ∷ er ∷ [])) old
+
+-- ---- The function of a step, by its round
+
+-- The function of a step is that of the first step of its round of 16.
+pub f_round : (j x y z : ℕ) → f (16 * (j / 16)) x y z ≡ f j x y z
+f_round j x y z = grind
+
+-- On the right line the rounds go backwards: step j, of round j / 16, takes the function of step
+-- 79 - j, which is in round 4 - j / 16.
+pub f_mirror : (j x y z : ℕ) → j < 80 → f (16 * (4 - j / 16)) x y z ≡ f (79 - j) x y z
+f_mirror j x y z near =
+  let round : 4 - j / 16 ≡ (79 - j) / 16 = omega in
+  ap (λ r. f (16 * r) x y z) round ∙ f_round (79 - j) x y z
+
+-- ---- The two lines, with the five variables of each apart
+
+-- One turn of the loop on the left line: T is computed from the function of the round, and the
+-- variables move on.
+pub left_turn : (x hash : List ℕ) (j index w k s round a b c d e mixed t ten : ℕ) → j < 80 → index ≡ suc j
+  → w ≡ word x (word r_left j) → round ≡ j / 16 → k ≡ word K_LEFT round → s ≡ word s_left j
+  → a ∷ b ∷ c ∷ d ∷ e ∷ [] ≡ left j x hash
+  → mixed ≡ f (16 * round) b c d
+  → (0 < s → s < 32 → t ≡ add32 (rol32 (add32 (add32 (add32 a mixed) w) k) s) e)
+  → ten ≡ rol32 c 10
+  → e ∷ t ∷ b ∷ ten ∷ d ∷ [] ≡ left index x hash
+left_turn x hash j index w k s round a b c d e mixed t ten near one_more selected rounded constant amount so_far
+    function turned rotated =
+  let value : mixed ≡ f j b c d = function ∙ ap (λ r. f (16 * r) b c d) rounded ∙ f_round j b c d in
+  left_step x hash (a ∷ b ∷ c ∷ d ∷ e ∷ []) (e ∷ t ∷ b ∷ ten ∷ d ∷ []) j index w k s round near one_more selected
+    rounded constant amount so_far
+    (λ low high.
+      ap (λ y. e ∷ y ∷ b ∷ ten ∷ d ∷ [])
+        (turned low high ∙ ap (λ g. add32 (rol32 (add32 (add32 (add32 a g) w) k) s) e) value)
+      ∙ ap (λ y. e ∷ add32 (rol32 (add32 (add32 (add32 a (f j b c d)) w) k) s) e ∷ b ∷ y ∷ d ∷ []) rotated)
+
+-- The same on the right line, where the code takes the function of round 4 - j / 16.
+pub right_turn : (x hash : List ℕ) (j index w k s round a b c d e mixed t ten : ℕ) → j < 80 → index ≡ suc j
+  → w ≡ word x (word r_right j) → round ≡ j / 16 → k ≡ word K_RIGHT round → s ≡ word s_right j
+  → a ∷ b ∷ c ∷ d ∷ e ∷ [] ≡ right j x hash
+  → mixed ≡ f (16 * (4 - round)) b c d
+  → (0 < s → s < 32 → t ≡ add32 (rol32 (add32 (add32 (add32 a mixed) w) k) s) e)
+  → ten ≡ rol32 c 10
+  → e ∷ t ∷ b ∷ ten ∷ d ∷ [] ≡ right index x hash
+right_turn x hash j index w k s round a b c d e mixed t ten near one_more selected rounded constant amount so_far
+    function turned rotated =
+  let value : mixed ≡ f (79 - j) b c d =
+    function ∙ ap (λ r. f (16 * (4 - r)) b c d) rounded ∙ f_mirror j b c d near in
+  right_step x hash (a ∷ b ∷ c ∷ d ∷ e ∷ []) (e ∷ t ∷ b ∷ ten ∷ d ∷ []) j index w k s round near one_more selected
+    rounded constant amount so_far
+    (λ low high.
+      ap (λ y. e ∷ y ∷ b ∷ ten ∷ d ∷ [])
+        (turned low high ∙ ap (λ g. add32 (rol32 (add32 (add32 (add32 a g) w) k) s) e) value)
+      ∙ ap (λ y. e ∷ add32 (rol32 (add32 (add32 (add32 a (f (79 - j) b c d)) w) k) s) e ∷ b ∷ y ∷ d ∷ []) rotated)

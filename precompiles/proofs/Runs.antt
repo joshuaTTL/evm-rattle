@@ -1,0 +1,83 @@
+-- The whole runs of RIPEMD-160 and BLAKE2 F: the clauses that `run` had for the addresses 3 and 9
+-- (the gas left, and whether the outcome is an exceptional halt) follow from the whole-result
+-- clauses that replace them; and the run of RIPEMD-160 with the plain cost.
+from RattleGenerated.Prelude use ThisTarget
+mod Runs {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, cond, false, inl, inr, leb, length, min, refl, true, ℕ, ◌++◌, ◌-◌, ◌<◌, ◌^◌,
+    ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.precompiles.specs.Blake2 use output
+from Rattle.precompiles.specs.Gas use LIMIT, blake2f_charged, charged, ripemd160_gas
+from Rattle.precompiles.specs.Ripemd160 use ripemd160
+from Rattle.precompiles.specs.Runs use blake2f_run, finished, ripemd160_run
+from Rattle.precompiles.types use Halt, Outcome, Success
+from Rattle.precompiles.specs.Lemmas.Ripemd160Message use digest_length
+from native.List use lengths, replicate
+from std.Path use ap, sym, ◌∙◌
+
+-- A run that leaves gas is not an exceptional halt, and one that leaves none is the halt.
+pub finished_gas_left : (left : Option ℕ) (output : List ℕ) (result : ℕ × Outcome)
+  → result ≡ finished left output
+  → elim left [ Some gas ↦ (result.0 ≡ gas) × (result.1 ≢ Halt) | None ↦ result ≡ (0, Halt) ]
+finished_gas_left (Some gas) output result is = grind (is)
+finished_gas_left None output result is = is
+
+-- The same for a run that is written with `cond`.
+pub cond_gas_left : (enough : Bool) (gas : ℕ) (output : List ℕ) (result : ℕ × Outcome)
+  → result ≡ cond enough (gas, Success output) (0, Halt)
+  → elim (cond enough (Some gas) None) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ Halt) | None ↦ result ≡ (0, Halt) ]
+cond_gas_left true gas output result is = grind (is)
+cond_gas_left false gas output result is = is
+
+-- The clause `ripemd160` that `run` had before: it follows from `result ≡ ripemd160_run input gas`.
+pub ripemd160_gas_left : (input : List ℕ) (gas : ℕ) (result : ℕ × Outcome)
+  → result ≡ ripemd160_run input gas
+  → elim (charged gas (min (ripemd160_gas (length input)) LIMIT))
+      [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ Halt) | None ↦ result ≡ (0, Halt) ]
+ripemd160_gas_left input gas result is =
+  cond_gas_left (leb (min (ripemd160_gas (length input)) LIMIT) gas) (gas - min (ripemd160_gas (length input)) LIMIT)
+    (replicate 12 0 ++ ripemd160 input) result is
+
+-- The clause `blake2f` that `run` had before: it follows from `result ≡ blake2f_run input gas`.
+pub blake2f_gas_left : (input : List ℕ) (gas : ℕ) (result : ℕ × Outcome)
+  → result ≡ blake2f_run input gas
+  → elim (blake2f_charged input gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ Halt) | None ↦ result ≡ (0, Halt) ]
+blake2f_gas_left input gas result is = finished_gas_left (blake2f_charged input gas) (output input) result is
+
+-- For an input of fewer than 2^62 bytes the cost of RIPEMD-160 is below the largest `u64`, so the
+-- run is the one with the plain cost: out of gas below it, else the padded digest.
+pub ripemd160_run_plain : (input : List ℕ) (gas : ℕ) → length input < 2 ^ 62
+  → ripemd160_run input gas
+    ≡ cond (leb (ripemd160_gas (length input)) gas)
+        (gas - ripemd160_gas (length input), Success (replicate 12 0 ++ ripemd160 input))
+        (0, Halt)
+ripemd160_run_plain input gas short =
+  let fits : min (ripemd160_gas (length input)) LIMIT ≡ ripemd160_gas (length input) = grind (auto) in
+  ap (λ cost. cond (leb cost gas) (gas - cost, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) fits
+
+-- The same whenever the gas is below the largest `u64`: a cost that is held there is not covered,
+-- and neither is the plain cost. So the two differ only for an input of 2^62 bytes or more that is
+-- run with exactly 2^64 - 1 gas.
+pub ripemd160_run_below_limit : (input : List ℕ) (gas : ℕ) → gas < LIMIT
+  → ripemd160_run input gas
+    ≡ cond (leb (ripemd160_gas (length input)) gas)
+        (gas - ripemd160_gas (length input), Success (replicate 12 0 ++ ripemd160 input))
+        (0, Halt)
+ripemd160_run_below_limit input gas below =
+  let cost = ripemd160_gas (length input) in
+  let cases : (cost ≤ LIMIT) ⊎ (LIMIT < cost) = omega in
+  elim cases [
+    | inl fits ↦
+        let same : min cost LIMIT ≡ cost = grind (auto) in
+        ap (λ c. cond (leb c gas) (gas - c, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) same
+    | inr over ↦
+        let held : leb (min cost LIMIT) gas ≡ false = grind (auto) in
+        let plain : leb cost gas ≡ false = grind (auto) in
+        ap (λ b. cond b (gas - min cost LIMIT, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) held
+        ∙ sym (ap (λ b. cond b (gas - cost, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) plain)
+  ]
+
+-- The output of a run of RIPEMD-160 is 32 bytes: twelve zeros and the 20 bytes of the digest.
+pub ripemd160_output_length : (input : List ℕ) → length (replicate 12 0 ++ ripemd160 input) ≡ 32
+ripemd160_output_length input = grind (lengths, digest_length input)

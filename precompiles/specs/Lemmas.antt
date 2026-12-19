@@ -1,2 +1,5 @@
 pub mod Sha256Blocks
 pub mod Sha256Message
+pub mod Ripemd160Message
+pub mod Ripemd160Blocks
+pub mod Blake2Rounds

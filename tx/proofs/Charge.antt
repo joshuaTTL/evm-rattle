@@ -1,0 +1,213 @@
+-- What a reader wants of `run`: the host that `admit` leaves, what `charge` does to the nonce
+-- and the balance of the sender, and the gas of the receipt. These cite no goal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.common.types use FrameResult
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, has_some
+from Rattle.host.types use Account, Host, Slot
+from Rattle.host.specs.State use
+    balance, changed_slot, checked, increment_nonce, nonce, set_balance, warm_account, warm_slot, with_slot_warm,
+    with_storage, with_warm
+from Rattle.host.specs.Accounts use absent, index_of, with_account
+from Rattle.host.specs.Lemmas.Accounts use checked_in_range, index_in_range
+from Rattle.host.specs.Lemmas.Balances use
+    balance_after_increment, balance_after_set, nonce_after_increment, nonce_after_set_balance
+from Rattle.tx.types use Access, Prepared, Transaction
+from Rattle.tx.specs.Fees use balance_after_fees, gas_fee
+from Rattle.tx.specs use gas_used
+from Rattle.tx.specs.Run use
+    balance_charged, charge, fees_taken, found, gas_paid, read_once, read_thrice, read_twice, receipt, sender_of,
+    warm_access_list, warm_address, warm_keys, warm_precompiles, warm_range
+from Rattle.u256.types use U256
+from Rattle.u256.specs.Lemmas.Limbs use word_of_word
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, W, word
+from native.List use elements, get_elem?, get_elem?-eq-none, lengths, set
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.host.specs as hostspecs
+
+-- ---- `admit` leaves the host with the account of the sender found, and nothing else
+
+-- The index that `index_of` gives is in range afterwards, so each reader leaves the host alone.
+pub read_once_is : (h : Host) (tx : Transaction) → read_once h tx ≡ found h tx
+read_once_is h tx = checked_in_range (with_account h tx.sender) (index_of h tx.sender) (index_in_range h tx.sender)
+
+pub read_twice_is : (h : Host) (tx : Transaction) → read_twice h tx ≡ found h tx
+read_twice_is h tx = ap (λ x. checked x (sender_of h tx)) (read_once_is h tx) ∙ read_once_is h tx
+
+pub read_thrice_is : (h : Host) (tx : Transaction) → read_thrice h tx ≡ found h tx
+read_thrice_is h tx = ap (λ x. checked x (sender_of h tx)) (read_twice_is h tx) ∙ read_once_is h tx
+
+-- ---- The nonce and the balance after the fees are taken
+
+-- `increment_nonce` keeps the number of accounts.
+pub accounts_after_increment : (h : Host) (index : ℕ) → index < length h.accounts →
+  index < length (increment_nonce h index).accounts
+accounts_after_increment h index fits =
+  let it = has_some h.accounts index fits in
+  grind (lengths, it.1)
+
+-- After `fees_taken`, the nonce of the sender is one more (0 after the largest `u64`) and its
+-- balance is `balance_charged` of the balance before.
+pub ledger_after_fees : (h : Host) (prepared : Prepared) (sender : ℕ) → sender < length h.accounts →
+  (nonce (fees_taken h prepared sender) sender ≡ (nonce h sender + 1) % 18446744073709551616)
+  × (balance (fees_taken h prepared sender) sender
+     ≡ balance_charged (balance h sender) prepared.gas prepared.env.gas_price prepared.blob_gas_fee)
+ledger_after_fees h prepared sender fits =
+  let raised = increment_nonce h sender in
+  let fits_raised = accounts_after_increment h sender fits in
+  let amount = balance_charged (balance raised sender) prepared.gas prepared.env.gas_price prepared.blob_gas_fee in
+  let same_host : checked raised sender ≡ raised = checked_in_range raised sender fits_raised in
+  let balance_set : balance (set_balance raised sender amount) sender ≡ amount = balance_after_set raised sender amount fits_raised in
+  let nonce_kept : nonce (set_balance raised sender amount) sender ≡ nonce raised sender = nonce_after_set_balance raised sender sender amount in
+  let nonce_raised : nonce raised sender ≡ (nonce h sender + 1) % 18446744073709551616 = nonce_after_increment h sender fits in
+  let balance_kept : balance raised sender ≡ balance h sender = balance_after_increment h sender sender in
+  grind only (same_host, balance_set, nonce_kept, nonce_raised, balance_kept)
+
+-- The number that `balance_charged` holds, when the balance covers the gas fee and the blob fee:
+-- nothing wraps.
+pub charged_number : (b g f : ℕ) → b < M → g + f ≤ b → ((b + M - g % M) % M + M - f) % M ≡ b - g - f
+charged_number b g f small covered = omega
+
+pub charged_is : (b : U256) (gas : ℕ) (price blob_fee : U256) → word b < M →
+  gas_fee gas (word price) + word blob_fee ≤ word b →
+  word (balance_charged b gas price blob_fee) ≡ balance_after_fees (word b) gas (word price) (word blob_fee)
+charged_is b gas price blob_fee small covered =
+  let is = charged_number (word b) (gas_fee gas (word price)) (word blob_fee) small covered in
+  let fits : ((word b + M - gas_fee gas (word price) % M) % M + M - word blob_fee) % M < W * W * W * W = omega in
+  word_of_word (((word b + M - gas_fee gas (word price) % M) % M + M - word blob_fee) % M) fits ∙ is
+
+-- ---- Warming changes no nonce and no balance
+
+pub ledger_after_warm_account : (h : Host) (index other : ℕ) →
+  (nonce (warm_account h index) other ≡ nonce h other) × (balance (warm_account h index) other ≡ balance h other)
+ledger_after_warm_account h index other =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let which : (other ≡ index) ⊎ (other ≢ index) = grind in
+      elim which [
+        inl here ↦ grind (it.1, at_set_same h.accounts index (with_warm it.0 true) fits)
+      | inr there ↦ grind (it.1, at_set_other h.accounts index other (with_warm it.0 true) there)
+      ]
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+pub ledger_after_warm_slot : (h : Host) (index other : ℕ) (key : U256) →
+  (nonce (warm_slot h index key) other ≡ nonce h other) × (balance (warm_slot h index key) other ≡ balance h other)
+ledger_after_warm_slot h index other key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let slots = changed_slot (λ slot. with_slot_warm slot true) it.0.storage key in
+      let which : (other ≡ index) ⊎ (other ≢ index) = grind in
+      elim which [
+        inl here ↦ grind (it.1, at_set_same h.accounts index (with_storage it.0 slots) fits)
+      | inr there ↦ grind (it.1, at_set_other h.accounts index other (with_storage it.0 slots) there)
+      ]
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- An absent account that `index_of` adds reads as no account does: nonce 0 and balance zero.
+pub ledger_after_with_account : (h : Host) (address : U256) (other : ℕ) →
+  (nonce (with_account h address) other ≡ nonce h other) × (balance (with_account h address) other ≡ balance h other)
+ledger_after_with_account h address other =
+  let cases : (other < length h.accounts) ⊎ (length h.accounts ≤ other) = grind in
+  elim cases [
+    inl fits ↦ grind (at_front h.accounts (absent address ∷ []) other fits)
+  | inr out ↦
+      let none = get_elem?-eq-none h.accounts {n = other} out in
+      let which : (other ≡ length h.accounts) ⊎ (length h.accounts < other) = grind in
+      elim which [
+        inl here ↦
+          let last : other ≡ length h.accounts + 0 = grind in
+          grind (none, at_back h.accounts (absent address ∷ []) other 0 last)
+      | inr beyond ↦
+          let longer : length (h.accounts ++ absent address ∷ []) ≤ other = grind (lengths) in
+          grind (none, get_elem?-eq-none (h.accounts ++ absent address ∷ []) {n = other} longer)
+      ]
+  ]
+
+pub ledger_after_warm_address : (h : Host) (address : U256) (other : ℕ) →
+  (nonce (warm_address h address) other ≡ nonce h other) × (balance (warm_address h address) other ≡ balance h other)
+ledger_after_warm_address h address other =
+  let a = ledger_after_with_account h address other in
+  let b = ledger_after_warm_account (with_account h address) (index_of h address) other in
+  (b.0 ∙ a.0, b.1 ∙ a.1)
+
+pub ledger_after_warm_keys : (keys : List U256) (h : Host) (index other : ℕ) →
+  (nonce (warm_keys h index keys) other ≡ nonce h other) × (balance (warm_keys h index keys) other ≡ balance h other)
+ledger_after_warm_keys [] h index other = (refl, refl)
+ledger_after_warm_keys (key ∷ rest) h index other =
+  let a = ledger_after_warm_slot h index other key in
+  let b = ledger_after_warm_keys rest (warm_slot h index key) index other in
+  (b.0 ∙ a.0, b.1 ∙ a.1)
+
+pub ledger_after_warm_access_list : (list : List Access) (h : Host) (other : ℕ) →
+  (nonce (warm_access_list h list) other ≡ nonce h other) × (balance (warm_access_list h list) other ≡ balance h other)
+ledger_after_warm_access_list [] h other = (refl, refl)
+ledger_after_warm_access_list (access ∷ rest) h other =
+  let a = ledger_after_warm_address h access.address other in
+  let b = ledger_after_warm_keys access.keys (warm_address h access.address) (index_of h access.address) other in
+  let c = ledger_after_warm_access_list rest
+    (warm_keys (warm_address h access.address) (index_of h access.address) access.keys) other in
+  (c.0 ∙ (b.0 ∙ a.0), c.1 ∙ (b.1 ∙ a.1))
+
+pub ledger_after_warm_range : (count : ℕ) (h : Host) (from other : ℕ) →
+  (nonce (warm_range h from count) other ≡ nonce h other) × (balance (warm_range h from count) other ≡ balance h other)
+ledger_after_warm_range zero h from other = (refl, refl)
+ledger_after_warm_range (suc count) h from other =
+  let a = ledger_after_warm_address h (of_word from) other in
+  let b = ledger_after_warm_range count (warm_address h (of_word from)) (from + 1) other in
+  (b.0 ∙ a.0, b.1 ∙ a.1)
+
+-- `charge` after the fees: the accessed sets grow, and no nonce and no balance changes.
+pub ledger_after_warming : (h : Host) (prepared : Prepared) (tx : Transaction) (sender other : ℕ) →
+  (nonce (charge h prepared tx sender) other ≡ nonce (fees_taken h prepared sender) other)
+  × (balance (charge h prepared tx sender) other ≡ balance (fees_taken h prepared sender) other)
+ledger_after_warming h prepared tx sender other =
+  let paid = fees_taken h prepared sender in
+  let h1 = warm_address paid prepared.env.coinbase in
+  let h2 = warm_access_list h1 tx.access_list in
+  let h3 = warm_account h2 sender in
+  let h4 = warm_precompiles h3 in
+  let a = ledger_after_warm_address paid prepared.env.coinbase other in
+  let b = ledger_after_warm_access_list tx.access_list h1 other in
+  let c = ledger_after_warm_account h2 sender other in
+  let d = ledger_after_warm_range 17 h3 1 other in
+  let e = ledger_after_warm_address h4 (of_word 256) other in
+  (e.0 ∙ (d.0 ∙ (c.0 ∙ (b.0 ∙ a.0))), e.1 ∙ (d.1 ∙ (c.1 ∙ (b.1 ∙ a.1))))
+
+-- ---- The sender after `charge`
+
+-- The nonce of the sender is one more, and its balance is the balance before less the gas limit
+-- at the effective gas price and the blob gas fee (`balance_after_fees`), when the balance
+-- covers them and the nonce is below the largest `u64`. (`word (balance h sender) < M` holds of
+-- every balance that the program holds: its limbs are `u64`.)
+pub sender_after_charge : (h : Host) (prepared : Prepared) (tx : Transaction) (sender : ℕ) →
+  sender < length h.accounts → nonce h sender < 18446744073709551615 → word (balance h sender) < M →
+  gas_fee prepared.gas (word prepared.env.gas_price) + word prepared.blob_gas_fee ≤ word (balance h sender) →
+  (nonce (charge h prepared tx sender) sender ≡ nonce h sender + 1)
+  × (word (balance (charge h prepared tx sender) sender)
+     ≡ balance_after_fees (word (balance h sender)) prepared.gas (word prepared.env.gas_price) (word prepared.blob_gas_fee))
+sender_after_charge h prepared tx sender fits below small covered =
+  let warmed = ledger_after_warming h prepared tx sender sender in
+  let taken = ledger_after_fees h prepared sender fits in
+  let number = charged_is (balance h sender) prepared.gas prepared.env.gas_price prepared.blob_gas_fee small covered in
+  let one_more : (nonce h sender + 1) % 18446744073709551616 ≡ nonce h sender + 1 = omega in
+  (warmed.0 ∙ (taken.0 ∙ one_more), ap word (warmed.1 ∙ taken.1) ∙ number)
+
+-- ---- The receipt
+
+-- The gas of the receipt is the first result of `settle`: `gas_used` of the gas limit, the gas
+-- that the engine left, the refund counter and the calldata floor.
+pub receipt_gas : (h : Host) (prepared : Prepared) (output : FrameResult) →
+  (receipt h prepared output).gas_used
+  ≡ gas_used prepared.gas output.gas_left (hostspecs.refund h) prepared.calldata_floor
+receipt_gas h prepared output = refl

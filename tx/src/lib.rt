@@ -9,13 +9,17 @@
 #![total]
 
 use common::{
-    Authorization, Env, MAX_INIT_CODE_SIZE, Message, SECP256K1N, SECP256K1N_HALF, Status, UNSUPPORTED_INTERNAL_FAULT,
-    UNSUPPORTED_SENDER_RECOVERY,
+    Authorization, Env, FrameResult, MAX_INIT_CODE_SIZE, Message, SECP256K1N, SECP256K1N_HALF, Status,
+    UNSUPPORTED_INTERNAL_FAULT, UNSUPPORTED_SENDER_RECOVERY, Unsupported,
 };
-use host::Host;
+use host::{Checkpoint, Host};
 use u256::U256;
 
 ghost { use Rattle.u256.specs as u256specs };
+ghost { use Rattle.host.specs as hostspecs };
+ghost { use Rattle.engine.specs as enginespecs };
+ghost { use Rattle.tx.specs.Check as checks };
+ghost { use Rattle.tx.specs.Run as phases };
 
 const TX_BASE: u64 = 21000;
 const TX_CREATE: u64 = 32000;
@@ -315,6 +319,7 @@ fn data_fee(blob_gas: u64, price: U256) -> U256
 /// holds the number `total`, and the value. A fee that is not below 2^256 is never covered.
 fn can_pay(balance: U256, max_gas_fee: Option<U256>, value: U256) -> bool
     ensures pays { (total : ℕ) → specs.holds max_gas_fee total → result ≡ specs.can_pay (u256specs.word balance) total (u256specs.word value) }
+    ensures exact { result ≡ phases.pays (u256specs.word balance) max_gas_fee (u256specs.word value) }
 {
     let fee = match max_gas_fee {
         Some(fee) => fee,
@@ -329,6 +334,7 @@ fn can_pay(balance: U256, max_gas_fee: Option<U256>, value: U256) -> bool
 /// An amount of gas at a price, modulo 2^256.
 fn gas_fee(gas: u64, price: U256) -> U256
     ensures fee { u256specs.word result ≡ specs.gas_fee gas (u256specs.word price) % u256specs.M }
+    ensures exact { result ≡ u256specs.of_word (specs.gas_fee gas (u256specs.word price) % u256specs.M) }
 {
     U256::from_u64(gas).mul(price)
 }
@@ -347,6 +353,7 @@ fn coinbase_fee_per_gas(price: U256, base_fee: U256) -> U256
 fn balance_after_fees(balance: U256, gas: u64, price: U256, blob_gas_fee: U256) -> U256
     ensures value { specs.gas_fee gas (u256specs.word price) + u256specs.word blob_gas_fee ≤ u256specs.word balance → u256specs.word result ≡ specs.balance_after_fees (u256specs.word balance) gas (u256specs.word price) (u256specs.word blob_gas_fee) }
     ensures wrapped { u256specs.word result ≡ ((u256specs.word balance + u256specs.M - specs.gas_fee gas (u256specs.word price) % u256specs.M) % u256specs.M + u256specs.M - u256specs.word blob_gas_fee) % u256specs.M }
+    ensures exact { result ≡ phases.balance_charged balance gas price blob_gas_fee }
 {
     let effective_gas_fee = gas_fee(gas, price);
     balance.sub(effective_gas_fee).sub(blob_gas_fee)
@@ -359,6 +366,8 @@ fn final_fees(gas_left: u64, used: u64, price: U256, base_fee: U256) -> (U256, U
     ensures refund { u256specs.word result.0 ≡ specs.gas_fee gas_left (u256specs.word price) % u256specs.M }
     ensures fee { u256specs.word base_fee ≤ u256specs.word price → u256specs.word result.1 ≡ specs.gas_fee used (specs.priority_fee_per_gas (u256specs.word price) (u256specs.word base_fee)) % u256specs.M }
     ensures wrapped { u256specs.word result.1 ≡ specs.gas_fee used ((u256specs.word price + u256specs.M - u256specs.word base_fee) % u256specs.M) % u256specs.M }
+    ensures exact_refund { result.0 ≡ u256specs.of_word (specs.gas_fee gas_left (u256specs.word price) % u256specs.M) }
+    ensures exact_fee { result.1 ≡ u256specs.of_word (specs.gas_fee used ((u256specs.word price + u256specs.M - u256specs.word base_fee) % u256specs.M) % u256specs.M) }
 {
     let refund_amount = gas_fee(gas_left, price);
     let priority_fee_per_gas = coinbase_fee_per_gas(price, base_fee);
@@ -366,26 +375,39 @@ fn final_fees(gas_left: u64, used: u64, price: U256, base_fee: U256) -> (U256, U
     (refund_amount, transaction_fee)
 }
 
-/// The checks of `chain_id` and `recover_sender` that come before the recovery itself.
-fn check_signature(block: &Block, tx: &Transaction) -> Result<(), u32> {
-    if tx.tx_type == 0 {
-        let v = tx.sig_v;
-        let pre_155 = v.eq(U256::from_u64(27)) || v.eq(U256::from_u64(28));
-        if !pre_155 {
-            if v.lt(U256::from_u64(35)) {
-                return Err(INVALID_SIGNATURE);
-            }
-            let chain_id = U256::shr(U256::ONE, v.sub(U256::from_u64(35)));
-            if !chain_id.fits_u64() {
-                return Err(INVALID_SIGNATURE);
-            }
-            if !chain_id.eq(block.chain_id) {
-                return Err(WRONG_CHAIN_ID);
-            }
+/// The checks of `v` in `recover_sender`: the parity of a typed transaction, and 27, 28 or the
+/// chain id of the block for a legacy one.
+fn check_v(block: &Block, tx: &Transaction) -> Result<(), u32>
+    ensures rule { result ≡ checks.v_checked block.now tx.now }
+{
+    if tx.tx_type != 0 {
+        if tx.sig_v.is_zero() || tx.sig_v.eq(U256::ONE) {
+            return Ok(());
         }
-    } else if !(tx.sig_v.is_zero() || tx.sig_v.eq(U256::ONE)) {
         return Err(INVALID_SIGNATURE);
     }
+    let v = tx.sig_v;
+    if v.eq(U256::from_u64(27)) || v.eq(U256::from_u64(28)) {
+        return Ok(());
+    }
+    if v.lt(U256::from_u64(35)) {
+        return Err(INVALID_SIGNATURE);
+    }
+    let chain_id = U256::shr(U256::ONE, v.sub(U256::from_u64(35)));
+    if !chain_id.fits_u64() {
+        return Err(INVALID_SIGNATURE);
+    }
+    if !chain_id.eq(block.chain_id) {
+        return Err(WRONG_CHAIN_ID);
+    }
+    Ok(())
+}
+
+/// The checks of `chain_id` and `recover_sender` that come before the recovery itself.
+fn check_signature(block: &Block, tx: &Transaction) -> Result<(), u32>
+    ensures rule { result ≡ checks.signature_checked block.now tx.now }
+{
+    check_v(block, tx)?;
     if tx.sig_r.is_zero() || tx.sig_r.ge(SECP256K1N) {
         return Err(INVALID_SIGNATURE);
     }
@@ -395,7 +417,45 @@ fn check_signature(block: &Block, tx: &Transaction) -> Result<(), u32> {
     Ok(())
 }
 
-fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
+/// Whether some tuple cannot be decoded: its nonce or its y_parity is out of the range of its type.
+fn undecodable(list: &[Authorization]) -> bool
+    ensures rule { result ≡ checks.undecodable list.now }
+{
+    for a in list {
+        if !a.nonce.fits_u64() || !(a.y_parity.fits_u64() && a.y_parity.w0 < 256) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether every blob hash has the version: its first byte, which has to be 0x01.
+fn versioned(hashes: &[U256]) -> bool
+    ensures rule { result ≡ checks.versioned hashes.now }
+{
+    for hash in hashes {
+        if hash.w3 >> 56 != 1 {
+            return false;
+        }
+    }
+    true
+}
+
+/// A copy of the words.
+fn copy_words(list: &[U256]) -> Vec<U256>
+    ensures same { result ≡ list.now }
+{
+    let mut copy = Vec::new();
+    for word in list {
+        copy.push(*word);
+    }
+    copy
+}
+
+/// A copy of the authorizations.
+fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization>
+    ensures same { result ≡ list.now }
+{
     let mut copy = Vec::new();
     for a in list {
         copy.push(Authorization {
@@ -414,9 +474,12 @@ fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
 /// `validate_transaction`, and the part of `check_transaction` that reads no account.
 ///
 /// A transaction that fails one of these checks is rejected whoever sent it. One that passes them
-/// all and has no known sender is out of scope: the checks that are left read the sender's account.
+/// all and has no known sender is out of scope: the checks that are left read the account of the
+/// sender.
 pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure>
     ensures fees { elim result [ Ok it ↦ specs.prepared_fees block.now tx.now it | Err failure ↦ ⊤ ] }
+    ensures rule { checks.Prepares (checks.prepare block.now tx.now) block.now tx.now result }
+    ensures exact { result ≡ checks.prepared_of block.now tx.now }
 {
     let prepared = match check(block, tx) {
         Ok(Some(prepared)) => prepared,
@@ -433,15 +496,15 @@ pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure>
 /// `taylor_exponential`.
 fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32>
     ensures fees { elim result [ Ok found ↦ elim found [ Some it ↦ specs.prepared_fees block.now tx.now it | None ↦ ⊤ ] | Err reason ↦ ⊤ ] }
+    ensures rule { checks.Checks (checks.check block.now tx.now) block.now tx.now result }
+    ensures exact { result ≡ checks.checked block.now tx.now }
 {
     if tx.tx_type > 4 {
         return Err(UNKNOWN_TYPE);
     }
-    // A tuple whose nonce or y_parity is out of its type's range can't be decoded.
-    for a in &tx.authorizations {
-        if !a.nonce.fits_u64() || !(a.y_parity.fits_u64() && a.y_parity.w0 < 256) {
-            return Err(AUTHORIZATION_UNDECODABLE);
-        }
+    // A tuple whose nonce or y_parity is out of the range of its type cannot be decoded.
+    if undecodable(&tx.authorizations) {
+        return Err(AUTHORIZATION_UNDECODABLE);
     }
 
     // validate_transaction
@@ -504,11 +567,8 @@ fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32>
         if tx.blob_hashes.len() > BLOB_COUNT_LIMIT {
             return Err(BLOB_COUNT_EXCEEDED);
         }
-        for hash in &tx.blob_hashes {
-            // The version is the first byte, which has to be 0x01.
-            if hash.w3 >> 56 != 1 {
-                return Err(BLOB_HASH_VERSION);
-            }
+        if !versioned(&tx.blob_hashes) {
+            return Err(BLOB_HASH_VERSION);
         }
         if tx.max_fee_per_blob_gas.lt(price_of_blob_gas) {
             return Err(MAX_FEE_PER_BLOB_GAS_TOO_LOW);
@@ -529,14 +589,6 @@ fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32>
         return Err(EMPTY_AUTHORIZATION_LIST);
     }
 
-    let mut blob_hashes = Vec::new();
-    for hash in &tx.blob_hashes {
-        blob_hashes.push(*hash);
-    }
-    let mut block_hashes = Vec::new();
-    for hash in &block.block_hashes {
-        block_hashes.push(*hash);
-    }
     let env = Env {
         chain_id: block.chain_id,
         coinbase: block.coinbase,
@@ -547,18 +599,19 @@ fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32>
         prev_randao: block.prev_randao,
         excess_blob_gas: block.excess_blob_gas,
         blob_gas_price: price_of_blob_gas,
-        block_hashes,
+        block_hashes: copy_words(&block.block_hashes),
         origin: tx.sender,
         gas_price: effective_gas_price,
-        blob_hashes,
+        blob_hashes: copy_words(&tx.blob_hashes),
         authorizations: copy_authorizations(&tx.authorizations),
     };
     Ok(Some(Prepared { env, gas, intrinsic_regular: regular, calldata_floor: floor, max_gas_fee, blob_gas_fee }))
 }
 
 /// The gas arithmetic at the end of `process_transaction`: the gas used, after the refund and the
-/// calldata floor, and the gas that the sender gets back. `gas` is the transaction's gas limit,
-/// `gas_left` what the execution left, `counter` the refund counter and `floor` the calldata floor.
+/// calldata floor, and the gas that the sender gets back. `gas` is the gas limit of the
+/// transaction, `gas_left` what the execution left, `counter` the refund counter and `floor` the
+/// calldata floor.
 fn settle(gas: u64, gas_left: u64, counter: u64, floor: u64) -> (u64, u64)
     ensures used { result.0 ≡ specs.gas_used gas gas_left counter floor }
     ensures left { result.1 ≡ gas - specs.gas_used gas gas_left counter floor }
@@ -572,96 +625,210 @@ fn settle(gas: u64, gas_left: u64, counter: u64, floor: u64) -> (u64, u64)
     (used, gas_left)
 }
 
-/// The rest of `check_transaction`, and `process_transaction`.
-/// On a failure the host is as it was.
-pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Receipt, Failure> {
-    let env = &prepared.env;
-    let sender = host.index_of(tx.sender);
+/// `is_valid_delegation`: the code is `0xef0100` and an address. The same test as the one of the
+/// engine, here with what it means.
+fn is_delegation(code: &[u8]) -> bool
+    ensures rule { result ≡ phases.is_delegation code.now }
+{
+    if code.len() != 23 {
+        return false;
+    }
+    code[0] == 0xef && code[1] == 0x01 && code[2] == 0x00
+}
 
-    // check_transaction: the sender's account
+/// The address that is the number `x`.
+fn address_of(x: u64) -> U256
+    ensures exact { result ≡ u256specs.of_word x }
+{
+    U256::from_u64(x)
+}
+
+/// `compute_contract_address` of a sender and a nonce.
+fn created_address(sender: U256, nonce: u64) -> U256
+    ensures exact { result ≡ u256specs.of_word (enginespecs.create_address (u256specs.word sender) nonce) }
+{
+    engine::create_address(sender, nonce)
+}
+
+/// Phase 1. The rest of `check_transaction`: the account of the sender. Gives the index of the
+/// sender, or the reason for which the transaction is rejected.
+fn admit(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<usize, u32>
+    ensures rule { phases.Admits (phases.admit host.old prepared.now tx.now) result host.new }
+{
+    let sender = host.index_of(tx.sender);
     let nonce = host.nonce(sender);
     if nonce > tx.nonce.w0 {
-        return Err(Failure::Rejected(NONCE_TOO_LOW));
+        return Err(NONCE_TOO_LOW);
     }
     if nonce < tx.nonce.w0 {
-        return Err(Failure::Rejected(NONCE_TOO_HIGH));
+        return Err(NONCE_TOO_HIGH);
     }
     if !can_pay(host.balance(sender), prepared.max_gas_fee, tx.value) {
-        return Err(Failure::Rejected(INSUFFICIENT_FUNDS));
+        return Err(INSUFFICIENT_FUNDS);
     }
     let sender_code = host.code(sender);
-    if sender_code.len() != 0 && !engine::is_valid_delegation(&sender_code) {
-        return Err(Failure::Rejected(SENDER_NOT_EOA));
+    if sender_code.len() != 0 && !is_delegation(&sender_code) {
+        return Err(SENDER_NOT_EOA);
     }
+    Ok(sender)
+}
 
-    // process_transaction
-    let start = host.checkpoint();
-    let gas = prepared.gas.saturating_sub(prepared.intrinsic_regular);
-    host.increment_nonce(sender);
-    let balance_after = balance_after_fees(host.balance(sender), prepared.gas, env.gas_price, prepared.blob_gas_fee);
-    host.set_balance(sender, balance_after);
+/// The storage keys of one entry of the access list join the accessed set.
+fn warm_keys(host: &mut Host, index: usize, keys: &[U256])
+    ensures host { host.new ≡ phases.warm_keys host.old index keys.now }
+{
+    for key in keys {
+        host.warm_slot(index, *key);
+    }
+}
 
-    // The accessed sets: the coinbase, the access list, the origin, the precompiled contracts and
-    // the target.
-    let coinbase = host.index_of(env.coinbase);
-    host.warm_account(coinbase);
-    for access in &tx.access_list {
+/// The addresses and the storage keys of the access list join the accessed sets.
+fn warm_access_list(host: &mut Host, list: &[Access])
+    ensures host { host.new ≡ phases.warm_access_list host.old list.now }
+{
+    for access in list {
         let index = host.index_of(access.address);
         host.warm_account(index);
-        for key in &access.keys {
-            host.warm_slot(index, *key);
-        }
+        warm_keys(host, index, &access.keys);
     }
-    host.warm_account(sender);
+}
+
+/// The precompiled contracts at the addresses 1 to 17 join the accessed set.
+fn warm_precompiles(host: &mut Host)
+    ensures host { host.new ≡ phases.warm_precompiles host.old }
+{
     for precompile in 1..0x12u64 {
-        let index = host.index_of(U256::from_u64(precompile));
+        let index = host.index_of(address_of(precompile));
         host.warm_account(index);
     }
-    let p256 = host.index_of(U256::from_u64(0x100));
-    host.warm_account(p256);
+}
 
-    // prepare_message
-    let message = match tx.to {
-        None => {
-            // The nonce before it went up, which the check above found equal to the transaction's.
-            let current_target = engine::create_address(tx.sender, tx.nonce.w0);
-            Message {
-                caller: tx.sender,
-                is_create: true,
-                current_target,
-                gas,
-                value: tx.value,
-                data: Vec::new(),
-                code_address: None,
-                code: tx.data.clone(),
-                depth: 0,
-                should_transfer_value: true,
-                is_static: false,
-                disable_precompiles: false,
-            }
-        }
-        Some(to) => {
-            let index = host.index_of(to);
-            Message {
-                caller: tx.sender,
-                is_create: false,
-                current_target: to,
-                gas,
-                value: tx.value,
-                data: tx.data.clone(),
-                code_address: Some(to),
-                code: host.code(index),
-                depth: 0,
-                should_transfer_value: true,
-                is_static: false,
-                disable_precompiles: false,
-            }
-        }
+/// Phase 2. The start of `process_transaction`: the nonce of the sender goes up, the sender pays
+/// for the gas limit and the blobs, and the accessed sets get the coinbase, the access list, the
+/// sender and the precompiled contracts. Gives the index of the coinbase.
+fn charge(host: &mut Host, prepared: &Prepared, tx: &Transaction, sender: usize) -> usize
+    ensures index { result ≡ phases.coinbase_index host.old prepared.now sender }
+    ensures host { host.new ≡ phases.charge host.old prepared.now tx.now sender }
+{
+    host.increment_nonce(sender);
+    let balance_after =
+        balance_after_fees(host.balance(sender), prepared.gas, prepared.env.gas_price, prepared.blob_gas_fee);
+    host.set_balance(sender, balance_after);
+
+    let coinbase = host.index_of(prepared.env.coinbase);
+    host.warm_account(coinbase);
+    warm_access_list(host, &tx.access_list);
+    host.warm_account(sender);
+    warm_precompiles(host);
+    let p256 = host.index_of(address_of(0x100));
+    host.warm_account(p256);
+    coinbase
+}
+
+/// `prepare_message` for a creation. The address is made from the nonce before it went up, which
+/// `admit` found equal to the one of the transaction.
+fn create_message(host: &mut Host, tx: &Transaction, gas: u64) -> Message
+    ensures message { result ≡ phases.create_message tx.now gas }
+    ensures host { host.new ≡ phases.warm_address host.old (phases.created tx.now) }
+{
+    let current_target = created_address(tx.sender, tx.nonce.w0);
+    let message = Message {
+        caller: tx.sender,
+        is_create: true,
+        current_target,
+        gas,
+        value: tx.value,
+        data: Vec::new(),
+        code_address: None,
+        code: tx.data.clone(),
+        depth: 0,
+        should_transfer_value: true,
+        is_static: false,
+        disable_precompiles: false,
     };
     let target = host.index_of(message.current_target);
     host.warm_account(target);
+    message
+}
 
-    let output = match engine::process_message_call(host, env, message) {
+/// `prepare_message` for a call to `to`.
+fn call_message(host: &mut Host, tx: &Transaction, to: U256, gas: u64) -> Message
+    ensures message { result ≡ phases.call_message host.old tx.now to gas }
+    ensures host { host.new ≡ phases.warm_address (hostspecs.checked (hostspecs.with_account host.old to) (hostspecs.index_of host.old to)) to }
+{
+    let index = host.index_of(to);
+    let message = Message {
+        caller: tx.sender,
+        is_create: false,
+        current_target: to,
+        gas,
+        value: tx.value,
+        data: tx.data.clone(),
+        code_address: Some(to),
+        code: host.code(index),
+        depth: 0,
+        should_transfer_value: true,
+        is_static: false,
+        disable_precompiles: false,
+    };
+    let target = host.index_of(message.current_target);
+    host.warm_account(target);
+    message
+}
+
+/// Phase 3. `prepare_message`: the message of the transaction, with `gas` to run on. Its target
+/// joins the accessed set.
+fn message_of(host: &mut Host, tx: &Transaction, gas: u64) -> Message
+    ensures message { result ≡ phases.message_of host.old tx.now gas }
+    ensures host { host.new ≡ phases.message_host host.old tx.now }
+{
+    if let Some(to) = tx.to {
+        return call_message(host, tx, to, gas);
+    }
+    create_message(host, tx, gas)
+}
+
+/// Phases 1 to 3: all that comes before the engine. Gives the index of the sender, the index of
+/// the coinbase, the checkpoint to go back to and the message; or the reason for which the
+/// transaction is rejected.
+fn begin(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<(usize, usize, Checkpoint, Message), u32>
+    ensures rule { phases.Begins (phases.begin host.old prepared.now tx.now) result host.new }
+{
+    let sender = admit(host, prepared, tx)?;
+    let start = host.checkpoint();
+    let coinbase = charge(host, prepared, tx, sender);
+    let gas = prepared.gas.saturating_sub(prepared.intrinsic_regular);
+    let message = message_of(host, tx, gas);
+    Ok((sender, coinbase, start, message))
+}
+
+/// The accounts that SELFDESTRUCT marked are destroyed.
+fn destroy_doomed(host: &mut Host)
+    ensures host { host.new ≡ phases.destroy_doomed host.old }
+{
+    for i in 0..host.doomed.len() {
+        let index = match host.doomed.get(i) {
+            Some(index) => *index,
+            None => continue,
+        };
+        host.destroy_account(index);
+    }
+}
+
+/// Phase 5. The end of `process_transaction`, from what the engine returned: refunds and fees,
+/// the doomed accounts and the receipt. When the engine has no answer, the host goes back to the
+/// checkpoint.
+fn finish(
+    host: &mut Host,
+    prepared: &Prepared,
+    sender: usize,
+    coinbase: usize,
+    start: Checkpoint,
+    outcome: Result<FrameResult, Unsupported>,
+) -> Result<Receipt, Failure>
+    ensures rule { phases.Runs (phases.finish host.old prepared.now sender coinbase start outcome) result host.new }
+{
+    let output = match outcome {
         Ok(output) => output,
         Err(unsupported) => {
             host.revert(start);
@@ -672,18 +839,26 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     // Refunds and fees
     let counter = host.refund();
     let (used, gas_left) = settle(prepared.gas, output.gas_left, counter, prepared.calldata_floor);
-    let (refund_amount, transaction_fee) = final_fees(gas_left, used, env.gas_price, env.base_fee);
+    let (refund_amount, transaction_fee) =
+        final_fees(gas_left, used, prepared.env.gas_price, prepared.env.base_fee);
     host.add_balance(sender, refund_amount);
     host.add_balance(coinbase, transaction_fee);
 
     // The accounts that SELFDESTRUCT marked
-    for i in 0..host.doomed.len() {
-        let index = match host.doomed.get(i) {
-            Some(index) => *index,
-            None => continue,
-        };
-        host.destroy_account(index);
-    }
+    destroy_doomed(host);
 
     Ok(Receipt { status: output.status, gas_used: used, output: output.output })
+}
+
+/// The rest of `check_transaction`, and `process_transaction`: `begin`, the engine on the message
+/// (phase 4), `finish`.
+pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Receipt, Failure>
+    ensures wraps { phases.Wraps (phases.begin host.old prepared.now tx.now) prepared.now result host.new }
+{
+    let (sender, coinbase, start, message) = match begin(host, prepared, tx) {
+        Ok(started) => started,
+        Err(reason) => return Err(Failure::Rejected(reason)),
+    };
+    let outcome = engine::process_message_call(host, &prepared.env, message);
+    finish(host, prepared, sender, coinbase, start, outcome)
 }

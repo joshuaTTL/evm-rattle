@@ -1,0 +1,114 @@
+-- The answers for the goals of `check` and `run` that the default tactic leaves: the two copying
+-- loops, the loop over the doomed accounts, and `run` around the engine.
+from RattleGenerated.Prelude use ThisTarget
+mod Run {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.common.types use FrameResult, Message
+from Rattle.common.types use Unsupported as Fault
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.host.types use Checkpoint, Host
+from Rattle.tx.types use Failure, Prepared, Receipt
+from Rattle.common.types use Env
+from Rattle.tx.types use Rejected
+from Rattle.tx.specs.Run use
+    Begins, Calls, Engine, Runs, Start, Started, Turned, Whole, Wraps, after, begin, destroy_each, finish
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+use Rattle.host.specs as hostspecs
+use Rattle.tx.crate.needs {𝓁} as goal
+
+-- ---- The copies
+
+-- One more item is copied: the copy so far with it, and the rest, still make the list.
+pub copy_words-loop-word-preserved : goal.copy_words-loop-word-preserved-goal
+copy_words-loop-word-preserved known = grind (auto, append_assoc)
+
+-- Nothing is left, so the copy is the list.
+pub copy_words-returns-clause-same : goal.copy_words-returns-clause-same-goal
+copy_words-returns-clause-same known = grind (auto, append-nil)
+
+pub copy_authorizations-loop-a-preserved : goal.copy_authorizations-loop-a-preserved-goal
+copy_authorizations-loop-a-preserved known = grind (auto, append_assoc)
+
+pub copy_authorizations-returns-clause-same : goal.copy_authorizations-returns-clause-same-goal
+copy_authorizations-returns-clause-same known = grind (auto, append-nil)
+
+-- ---- The doomed accounts
+
+-- Destroying an account leaves the list of the doomed accounts as it is.
+pub doomed_kept : (h : Host) (index : ℕ) → (hostspecs.destroy_account h index).doomed ≡ h.doomed
+doomed_kept h index = grind
+
+-- Destroying those from the place `i` on is destroying the one at `i`, then those after it.
+pub destroy_step : (h : Host) (doomed : List ℕ) (i index : ℕ) → get_elem? doomed i ≡ Some index →
+  destroy_each h (drop i doomed) ≡ destroy_each (hostspecs.destroy_account h index) (drop (i + 1) doomed)
+destroy_step h doomed i index has = grind (drop_next doomed i has)
+
+-- One more account is destroyed: the list is the same, and those that are left are one fewer.
+pub destroy_doomed-loop-i-preserved-2 : goal.destroy_doomed-loop-i-preserved-2-goal
+destroy_doomed-loop-i-preserved-2 known =
+  let got = rw known.in-Some.is at known.get.ensures.value in
+  let has : get_elem? known.loop-i.host.doomed known.loop-i.i ≡ Some known.in-Some.field-0.now =
+    grind (with_elements, got.0, got.1, known.deref.ensures.value) in
+  let step = destroy_step known.loop-i.host known.loop-i.host.doomed known.loop-i.i known.in-Some.field-0.now has in
+  let kept = doomed_kept known.loop-i.host known.in-Some.field-0.now in
+  grind (step, kept)
+
+-- ---- `run` around the engine
+
+-- `begin` started, and `finish` ran on what the engine returned and the host that it left: these
+-- two are the answer and the host that `Wraps` asks for.
+pub wraps_of : (start : Start) (prepared : Prepared) (began : Result (ℕ × ℕ × Checkpoint × Message) ℕ) (mid : Host)
+  (it : ℕ × ℕ × Checkpoint × Message) (outcome : Result FrameResult Fault) (world : Host)
+  (result : Result Receipt Failure) (left : Host)
+  → Begins start began mid → began ≡ Ok it
+  → Runs (finish world prepared it.0 it.1 it.2 outcome) result left
+  → Wraps start prepared result left
+wraps_of (Turned reason host) prepared began mid it outcome world result left begins is runs = grind (begins, is)
+wraps_of (Started sender coinbase start message host) prepared began mid it outcome world result left begins is runs =
+  (outcome, world, grind (begins, is, runs))
+
+pub run-returns-clause-wraps : goal.run-returns-clause-wraps-goal
+run-returns-clause-wraps known =
+  wraps_of (begin known.args.host.old known.args.prepared.now known.args.tx.now) known.args.prepared.now
+    known.begin.result known.borrow-begin.new known.in-Ok.field-0 known.process_message_call-outcome.result
+    known.borrow-process_message_call.new known.finish.result known.args.host.new
+    known.begin.ensures.rule known.in-Ok.is known.finish.ensures.rule
+
+-- ---- `run` with the meaning of the engine (what the contract of `process_message_call` will give)
+
+-- `begin` refused the transaction: `run` rejects it and leaves the host of `begin`, whatever
+-- the engine means.
+pub whole_refused : (call : Engine) (start : Start) (prepared : Prepared)
+  (began : Result (ℕ × ℕ × Checkpoint × Message) ℕ) (mid : Host) (reason : ℕ)
+  → Begins start began mid → began ≡ Err reason
+  → Whole (after call start prepared) (Err (Rejected reason)) mid
+whole_refused call (Turned why host) prepared began mid reason begins is = grind (begins, is)
+whole_refused call (Started sender coinbase start message host) prepared began mid reason begins is = grind (begins, is)
+
+-- The contract of the engine, for one fuel, says what `Calls` asks for: when the specification
+-- has an answer, the engine returned it and left its host.
+pub called : (answer : Option (Result FrameResult Fault × Host)) (outcome : Result FrameResult Fault) (world : Host)
+  → ((it : Result FrameResult Fault × Host) → answer ≡ Some it → (outcome ≡ it.0) × (world ≡ it.1))
+  → Calls answer outcome world
+called (Some it) outcome world gives = gives it refl
+called None outcome world gives = tt
+
+-- `begin` started, the engine did on its message what `call` says, and `finish` ran on that:
+-- `run` did what `run` of the specification says for `call`.
+pub whole_from : (call : Engine) (start : Start) (prepared : Prepared)
+  (began : Result (ℕ × ℕ × Checkpoint × Message) ℕ) (mid : Host)
+  (it : ℕ × ℕ × Checkpoint × Message) (outcome : Result FrameResult Fault) (world : Host)
+  (result : Result Receipt Failure) (left : Host)
+  → Begins start began mid → began ≡ Ok it
+  → Calls (call prepared.env mid it.3) outcome world
+  → Runs (finish world prepared it.0 it.1 it.2 outcome) result left
+  → Whole (after call start prepared) result left
+whole_from call (Turned reason host) prepared began mid it outcome world result left begins is calls runs =
+  grind (begins, is)
+whole_from call (Started sender coinbase start message host) prepared began mid it outcome world result left begins is calls runs =
+  grind (begins, is, calls, runs)

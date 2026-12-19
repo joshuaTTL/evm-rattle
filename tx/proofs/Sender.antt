@@ -1,0 +1,98 @@
+-- The sender of a transaction that `check` accepts and `admit` admits: `charge` leaves its nonce
+-- one more and its balance less the gas fee and the blob gas fee, with nothing wrapping.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.host.types use Host
+from Rattle.host.specs.State use balance, nonce
+from Rattle.host.specs.Accounts use index_of, with_account
+from Rattle.host.specs.Lemmas.Accounts use index_in_range
+from Rattle.tx.types use Block, Prepared, Transaction
+from Rattle.tx.specs.Fees use
+    balance_after_fees, blob_gas_fee, effective_gas_price, gas_fee, is_fee_market, max_gas_fee, prepared_fees,
+    price_limit, total_blob_gas
+from Rattle.tx.specs.Check use Accepted, check, prepared
+from Rattle.tx.specs.Run use Admitted, admit, charge, found, pays, read_once, read_thrice, sender_of
+from Rattle.tx.crate.proofs.Charge use read_once_is, read_thrice_is, sender_after_charge
+from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use M, W, word
+from native.Nat use mul-le-mul_left
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The effective gas price is at most the price that the maximum gas fee takes: the maximum fee
+-- of a fee-market transaction, and the gas price of any other.
+pub price_within_limit : (tx_type gas_price max_fee max_priority base price : ℕ) →
+  effective_gas_price (is_fee_market tx_type) gas_price max_fee max_priority base ≡ Some price →
+  price ≤ price_limit tx_type gas_price max_fee
+price_within_limit tx_type gas_price max_fee max_priority base price same = grind (same)
+
+-- A balance that pays covers the maximum gas fee, which is then a word.
+pub pays_gives : (b : ℕ) (fee : Option U256) (value : ℕ) → pays b fee value ≡ true →
+  (it : U256) × (fee ≡ Some it) × (word it ≤ b)
+pays_gives b (Some it) value paid = (it, refl, grind (paid))
+pays_gives b None value paid = let no : ⊥ = grind (paid) in absurd no
+
+-- The gas limit at the effective gas price and the blob gas fee are no more than the maximum
+-- gas fee of `check_transaction`, when the blob gas price is no more than the maximum fee per
+-- blob gas of a transaction of type 3 (which `check` tests).
+pub fees_within_max : (block : Block) (tx : Transaction) (it : Prepared) (fee : U256) →
+  prepared_fees block tx it → it.max_gas_fee ≡ Some fee →
+  (eqb tx.tx_type 3 ≡ true → word it.env.blob_gas_price ≤ word tx.max_fee_per_blob_gas) →
+  gas_fee it.gas (word it.env.gas_price) + word it.blob_gas_fee ≤ word fee
+fees_within_max block tx it fee fees is cap =
+  let held = rw is at fees.3 in
+  let price_le = price_within_limit tx.tx_type (word tx.gas_price) (word tx.max_fee_per_gas)
+    (word tx.max_priority_fee_per_gas) (word block.base_fee) (word it.env.gas_price) fees.2 in
+  let gas_le : it.gas * word it.env.gas_price ≤ it.gas * price_limit tx.tx_type (word tx.gas_price) (word tx.max_fee_per_gas) =
+    mul-le-mul_left it.gas price_le in
+  let which : (eqb tx.tx_type 3 ≡ true) ⊎ (eqb tx.tx_type 3 ≡ false) = grind in
+  elim which [
+    inl three ↦
+      let blob_le : total_blob_gas tx.tx_type (length tx.blob_hashes) * word it.env.blob_gas_price
+                    ≤ total_blob_gas tx.tx_type (length tx.blob_hashes) * word tx.max_fee_per_blob_gas =
+        mul-le-mul_left (total_blob_gas tx.tx_type (length tx.blob_hashes)) (cap three) in
+      grind (fees.0, fees.4, held.1, gas_le, blob_le, three)
+  | inr other ↦ grind (fees.0, fees.4, held.1, gas_le, other)
+  ]
+
+-- What `admit` admits: the sender at the index that `index_of` gives, and the host with that
+-- account found and nothing else changed.
+pub admitted_is : (h : Host) (it : Prepared) (tx : Transaction) (sender : ℕ) (ready : Host) →
+  admit h it tx ≡ Admitted sender ready → (sender ≡ sender_of h tx) × (ready ≡ found h tx)
+admitted_is h it tx sender ready admitted =
+  let who : sender ≡ sender_of h tx = grind (admitted) in
+  let left : ready ≡ read_thrice h tx = grind (admitted) in
+  (who, left ∙ read_thrice_is h tx)
+
+-- For a transaction that `check` accepts, prepared as `check` says, and that `admit` admits on
+-- the host `h`: after `charge`, the nonce of the sender is one more, and its balance is the
+-- balance before less the gas limit at the effective gas price and less the blob gas fee
+-- (`balance_after_fees`, where no difference stops at 0: the balance covers both).
+-- (`word (balance ..) < M` holds of every balance that the program holds: its limbs are `u64`.)
+pub sender_charged : (block : Block) (tx : Transaction) (it : Prepared) (h : Host) →
+  check block tx ≡ Accepted → prepared block tx it →
+  admit h it tx ≡ Admitted (sender_of h tx) (read_thrice h tx) →
+  word (balance (found h tx) (sender_of h tx)) < M →
+  (nonce (charge (found h tx) it tx (sender_of h tx)) (sender_of h tx) ≡ nonce (found h tx) (sender_of h tx) + 1)
+  × (word (balance (charge (found h tx) it tx (sender_of h tx)) (sender_of h tx))
+     ≡ balance_after_fees (word (balance (found h tx) (sender_of h tx))) it.gas (word it.env.gas_price) (word it.blob_gas_fee))
+  × (gas_fee it.gas (word it.env.gas_price) + word it.blob_gas_fee ≤ word (balance (found h tx) (sender_of h tx)))
+sender_charged block tx it h accepted ready admitted small =
+  let fits : sender_of h tx < length (found h tx).accounts = index_in_range h tx.sender in
+  let same_nonce : nonce (found h tx) (sender_of h tx) ≡ tx.nonce.w0 = grind (admitted) in
+  let nonce_small : word tx.nonce < 18446744073709551615 = grind (accepted) in
+  let below : nonce (found h tx) (sender_of h tx) < 18446744073709551615 = grind (same_nonce, nonce_small) in
+  let paid : pays (word (balance (read_once h tx) (sender_of h tx))) it.max_gas_fee (word tx.value) ≡ true =
+    grind (admitted) in
+  let paid_found : pays (word (balance (found h tx) (sender_of h tx))) it.max_gas_fee (word tx.value) ≡ true =
+    rw (read_once_is h tx) at paid in
+  let can = pays_gives (word (balance (found h tx) (sender_of h tx))) it.max_gas_fee (word tx.value) paid_found in
+  let cap : eqb tx.tx_type 3 ≡ true → word it.env.blob_gas_price ≤ word tx.max_fee_per_blob_gas =
+    λ three. grind (accepted, ready.3, three) in
+  let within = fees_within_max block tx it can.0 ready.0 can.1 cap in
+  let covered : gas_fee it.gas (word it.env.gas_price) + word it.blob_gas_fee ≤ word (balance (found h tx) (sender_of h tx)) =
+    grind (within, can.2) in
+  let after = sender_after_charge (found h tx) it tx (sender_of h tx) fits below small covered in
+  (after.0, after.1, covered)
