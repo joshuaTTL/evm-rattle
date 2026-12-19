@@ -13,6 +13,8 @@ mod sha256;
 
 use u256::U256;
 
+ghost { use Rattle.u256.specs as u256specs };
+
 pub use ripemd160::ripemd160;
 pub use sha256::sha256;
 
@@ -36,7 +38,9 @@ pub enum Outcome {
 }
 
 /// Whether the address is a precompiled contract's: 0x01 to 0x11, and 0x100.
-pub fn is_precompile(address: U256) -> bool {
+pub fn is_precompile(address: U256) -> bool
+    ensures value { result ≡ specs.is_precompile_address (u256specs.word address) }
+{
     address.fits_u64() && ((address.w0 >= 1 && address.w0 <= 0x11) || address.w0 == 0x100)
 }
 
@@ -88,10 +92,10 @@ fn sha256_run(input: &[u8], gas: u64) -> (u64, Outcome)
     (left, Outcome::Success(output))
 }
 
-/// The precompiled contract at 0x03. Gives the gas left and the outcome. The cost is held at the
-/// largest `u64`. The clause says nothing of the digest: RIPEMD-160 has no specification here.
+/// The precompiled contract at 0x03. Gives the gas left and the outcome: the digest after twelve
+/// zeros, 32 bytes. The cost is held at the largest `u64`.
 fn ripemd160_run(input: &[u8], gas: u64) -> (u64, Outcome)
-    ensures gas_left { elim (specs.charged gas (min (specs.ripemd160_gas (length input.now)) specs.LIMIT)) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+    ensures whole { result ≡ specs.ripemd160_run input.now gas }
 {
     let cost = ripemd160_gas(input.len());
     let left = match gas.checked_sub(cost) {
@@ -123,10 +127,11 @@ fn identity_run(input: &[u8], gas: u64) -> (u64, Outcome)
 /// Gives the gas left and the outcome.
 pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome)
     ensures sha256 { address ≡ 2 → result ≡ specs.sha256_run input.now gas }
-    ensures ripemd160 { address ≡ 3 → elim (specs.charged gas (min (specs.ripemd160_gas (length input.now)) specs.LIMIT)) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+    ensures ripemd160 { address ≡ 3 → result ≡ specs.ripemd160_run input.now gas }
     ensures identity { address ≡ 4 → result ≡ specs.identity_run input.now gas }
     ensures modexp { address ≡ 5 → elim (specs.modexp_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
-    ensures blake2f { address ≡ 9 → elim (specs.blake2f_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+    ensures blake2f { address ≡ 9 → result ≡ specs.blake2f_run input.now gas }
+    ensures other { address ≢ 2 → address ≢ 3 → address ≢ 4 → address ≢ 5 → address ≢ 9 → result ≡ specs.unsupported_run address gas }
 {
     if address == 2 {
         return sha256_run(input, gas);

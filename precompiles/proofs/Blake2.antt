@@ -1,0 +1,97 @@
+-- BLAKE2 F: the goals that need a lemma.
+from RattleGenerated.Prelude use ThisTarget
+mod Blake2 {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleLanguage.Target use address_space
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.precompiles.crate.needs {𝓁} as goal
+from Rattle.precompiles.specs.Blake2 use le_bytes, le_words
+from Rattle.precompiles.specs.Lemmas.Blake2Rounds use F_is, list16
+from Rattle.precompiles.specs.Lemmas.Sha256Blocks use list8
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones, equal_copies
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.List use drop, get_or, get_or-eq_default, length, length-drop, replicate, set_of_length-le, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The word that `get` gives is the one that `get_or` names, and outside the slice both are zero.
+pub blake2-at-returns : goal.blake2-at-returns-goal
+blake2-at-returns known =
+  elim known.match-get.branch [
+    | inl way ↦
+        let got = rw (way.in-Some.is) at (known.get.ensures.value) in
+        grind (with_elements, got.0, got.1, way.value-is)
+    | inr way ↦
+        let none = rw (way.in-None.is) at (known.get.ensures.value) in
+        let cases : (known.args.i < length known.args.words.now) ⊎ (length known.args.words.now ≤ known.args.i) = omega in
+        elim cases [
+          | inl inside ↦ absurd (none inside)
+          | inr outside ↦ way.value-is ∙ sym (get_or-eq_default known.args.words.now 0 outside)
+        ]
+  ]
+
+-- The word that `get` gives is the one that `get_or` names, and outside the slice both are zero.
+pub blake2-index_at-returns : goal.blake2-index_at-returns-goal
+blake2-index_at-returns known =
+  elim known.match-get.branch [
+    | inl way ↦
+        let got = rw (way.in-Some.is) at (known.get.ensures.value) in
+        grind (with_elements, got.0, got.1, way.value-is)
+    | inr way ↦
+        let none = rw (way.in-None.is) at (known.get.ensures.value) in
+        let cases : (known.args.i < length known.args.indices.now) ⊎ (length known.args.indices.now ≤ known.args.i) = omega in
+        elim cases [
+          | inl inside ↦ absurd (none inside)
+          | inr outside ↦ way.value-is ∙ sym (get_or-eq_default known.args.indices.now 0 outside)
+        ]
+  ]
+
+-- A turn of the loop appends the four bytes of the next word.
+pub blake2-output_of-loop-word-preserved : goal.blake2-output_of-loop-word-preserved-goal
+blake2-output_of-loop-word-preserved known =
+  let got = rw (known.in-Some.is) at (known.next.ensures.value) in
+  let e = known.extend_from_slice.ensures.value in
+  let output = known.loop-word.output in
+  let word = known.in-Some.field-0.now in
+  let four : e.0 ≡ little_endian 8 word =
+    equal_clones known.to_le_bytes.result e.0 e.1 ∙ known.to_le_bytes.ensures.value in
+  ap (λ d. d ++ le_words known.borrow-next.new) (e.2 ∙ ap (λ x. output ++ x) four)
+  ∙ append_assoc output (little_endian 8 word) (le_words known.borrow-next.new)
+  ∙ ap (λ it. output ++ le_words it) (sym got.lower)
+  ∙ known.loop-word.invariant
+
+-- When no word is left, the output is the bytes of the state.
+pub blake2-output_of-returns : goal.blake2-output_of-returns-goal
+blake2-output_of-returns known =
+  let none = rw (known.in-None.is) at (known.next.ensures.value) in
+  let output = known.loop-word.output in
+  sym (append-nil output) ∙ ap (λ it. output ++ le_words it) (sym none.lower.0) ∙ known.loop-word.invariant
+
+-- A write inside the slice is `set`, and outside it `set` leaves the list as it is.
+pub blake2-put-returns : goal.blake2-put-returns-goal
+blake2-put-returns known =
+  elim known.if-i-len.branch [
+    | inl way ↦ known.end-words ∙ way.words-is
+    | inr way ↦
+        let size : known.len.result ≡ length known.args.words.old = known.len.ensures.value in
+        let far : known.len.result ≤ known.args.i = way.if-i-len.is in
+        let outside : length known.args.words.old ≤ known.args.i = omega in
+        known.end-words ∙ way.words-is
+        ∙ sym (set_of_length-le known.args.words.old known.args.i known.args.value outside)
+  ]
+
+-- After the rounds the new state is h[i] ^ v[i] ^ v[i + 8], word by word.
+pub blake2-compress-returns : goal.blake2-compress-returns-goal
+blake2-compress-returns known =
+  let i = known.loop-i.i in
+  let far : known.args.rounds ≤ i = known.loop-i-test.is in
+  let most : i ≤ known.args.rounds = known.loop-i.is-between in
+  let all : i ≡ known.args.rounds = omega in
+  let vector = list16 known.loop-i.v known.element-v.value known.element-v-2.value known.element-v-3.value known.element-v-4.value known.element-v-5.value known.element-v-6.value known.element-v-7.value known.element-v-8.value known.element-v-9.value known.element-v-10.value known.element-v-11.value known.element-v-12.value known.element-v-13.value known.element-v-14.value known.element-v-15.value known.element-v-16.value
+    known.ranges-loop-i.v-length known.element-v.is known.element-v-2.is known.element-v-3.is known.element-v-4.is known.element-v-5.is known.element-v-6.is known.element-v-7.is known.element-v-8.is known.element-v-9.is known.element-v-10.is known.element-v-11.is known.element-v-12.is known.element-v-13.is known.element-v-14.is known.element-v-15.is known.element-v-16.is in
+  let old = list8 known.args.h.old known.element-h.value known.element-h-2.value known.element-h-3.value known.element-h-4.value known.element-h-5.value known.element-h-6.value known.element-h-7.value known.element-h-8.value
+    known.ranges.h-length known.element-h.is known.element-h-2.is known.element-h-3.is known.element-h-4.is known.element-h-5.is known.element-h-6.is known.element-h-7.is known.element-h-8.is in
+  rw (known.end-h)
+    (sym (F_is known.args.h.old known.args.m.now known.loop-i.v known.args.rounds i known.args.t0 known.args.t1
+      known.args.last _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ all known.loop-i.invariant.1 vector old))

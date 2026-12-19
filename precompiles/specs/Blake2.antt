@@ -1,0 +1,149 @@
+-- The compression function F of BLAKE2b, written from RFC 7693 (sections 2.1, 2.6, 2.7, 3.1 and 3.2), and
+-- the precompiled contract of EIP-152 that gives it. Bytes are numbers below 256, words are numbers
+-- below 2^64 (w = 64), and the rotation amounts are those of BLAKE2b: (R1, R2, R3, R4) = (32, 24, 16, 63).
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb
+from native.List use drop, get_or, set, take
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Words (RFC 7693, 2.1 and 2.3)
+
+-- Addition modulo 2^64.
+abbrev pub add64 : ℕ → ℕ → ℕ
+add64 x y = (x + y) % 2 ^ 64
+
+-- x >>> n: a word turned right by n places, for n from 0 to 64.
+abbrev pub rotr64 : ℕ → ℕ → ℕ
+rotr64 x n = (x * 2 ^ (64 - n) + x / 2 ^ n) % 2 ^ 64
+
+-- ---- Lists of words
+
+-- Word i of a list. Past the end it is 0.
+abbrev pub word : List ℕ → ℕ → ℕ
+word words i = get_or words i 0
+
+-- The list f 0, f 1, .. f (n - 1).
+abbrev pub table : ℕ → (ℕ → ℕ) → List ℕ
+table zero f = []
+table (suc n) f = f 0 ∷ table n (λ i. f (suc i))
+
+-- ---- The initialization vector (2.6) and the message word schedule (2.7)
+
+abbrev pub IV : List ℕ
+IV =
+  0x6a09e667f3bcc908 ∷ 0xbb67ae8584caa73b ∷ 0x3c6ef372fe94f82b ∷ 0xa54ff53a5f1d36f1 ∷
+  0x510e527fade682d1 ∷ 0x9b05688c2b3e6c1f ∷ 0x1f83d9abfb41bd6b ∷ 0x5be0cd19137e2179 ∷ []
+
+abbrev pub SIGMA : List (List ℕ)
+SIGMA =
+  (0 ∷ 1 ∷ 2 ∷ 3 ∷ 4 ∷ 5 ∷ 6 ∷ 7 ∷ 8 ∷ 9 ∷ 10 ∷ 11 ∷ 12 ∷ 13 ∷ 14 ∷ 15 ∷ []) ∷
+  (14 ∷ 10 ∷ 4 ∷ 8 ∷ 9 ∷ 15 ∷ 13 ∷ 6 ∷ 1 ∷ 12 ∷ 0 ∷ 2 ∷ 11 ∷ 7 ∷ 5 ∷ 3 ∷ []) ∷
+  (11 ∷ 8 ∷ 12 ∷ 0 ∷ 5 ∷ 2 ∷ 15 ∷ 13 ∷ 10 ∷ 14 ∷ 3 ∷ 6 ∷ 7 ∷ 1 ∷ 9 ∷ 4 ∷ []) ∷
+  (7 ∷ 9 ∷ 3 ∷ 1 ∷ 13 ∷ 12 ∷ 11 ∷ 14 ∷ 2 ∷ 6 ∷ 5 ∷ 10 ∷ 4 ∷ 0 ∷ 15 ∷ 8 ∷ []) ∷
+  (9 ∷ 0 ∷ 5 ∷ 7 ∷ 2 ∷ 4 ∷ 10 ∷ 15 ∷ 14 ∷ 1 ∷ 11 ∷ 12 ∷ 6 ∷ 8 ∷ 3 ∷ 13 ∷ []) ∷
+  (2 ∷ 12 ∷ 6 ∷ 10 ∷ 0 ∷ 11 ∷ 8 ∷ 3 ∷ 4 ∷ 13 ∷ 7 ∷ 5 ∷ 15 ∷ 14 ∷ 1 ∷ 9 ∷ []) ∷
+  (12 ∷ 5 ∷ 1 ∷ 15 ∷ 14 ∷ 13 ∷ 4 ∷ 10 ∷ 0 ∷ 7 ∷ 6 ∷ 3 ∷ 9 ∷ 2 ∷ 8 ∷ 11 ∷ []) ∷
+  (13 ∷ 11 ∷ 7 ∷ 14 ∷ 12 ∷ 1 ∷ 3 ∷ 9 ∷ 5 ∷ 0 ∷ 15 ∷ 4 ∷ 8 ∷ 6 ∷ 2 ∷ 10 ∷ []) ∷
+  (6 ∷ 15 ∷ 14 ∷ 9 ∷ 11 ∷ 3 ∷ 0 ∷ 8 ∷ 12 ∷ 2 ∷ 13 ∷ 7 ∷ 1 ∷ 4 ∷ 10 ∷ 5 ∷ []) ∷
+  (10 ∷ 2 ∷ 8 ∷ 4 ∷ 7 ∷ 6 ∷ 1 ∷ 5 ∷ 15 ∷ 11 ∷ 9 ∷ 14 ∷ 3 ∷ 12 ∷ 13 ∷ 0 ∷ []) ∷ []
+
+-- Row i of SIGMA.
+abbrev pub sigma : ℕ → List ℕ
+sigma i = get_or SIGMA i []
+
+-- ---- The mixing function G (3.1)
+
+-- G(v, a, b, c, d, x, y) mixes the two words x and y into the words a, b, c and d of the vector v:
+--   v[a] := (v[a] + v[b] + x) mod 2^w;  v[d] := (v[d] ^ v[a]) >>> R1;
+--   v[c] := (v[c] + v[d]) mod 2^w;      v[b] := (v[b] ^ v[c]) >>> R2;
+--   v[a] := (v[a] + v[b] + y) mod 2^w;  v[d] := (v[d] ^ v[a]) >>> R3;
+--   v[c] := (v[c] + v[d]) mod 2^w;      v[b] := (v[b] ^ v[c]) >>> R4.
+abbrev pub G : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ
+G v a b c d x y =
+  let v1 = set v a (add64 (add64 (word v a) (word v b)) x) in
+  let v2 = set v1 d (rotr64 (bit_xor (word v1 d) (word v1 a)) 32) in
+  let v3 = set v2 c (add64 (word v2 c) (word v2 d)) in
+  let v4 = set v3 b (rotr64 (bit_xor (word v3 b) (word v3 c)) 24) in
+  let v5 = set v4 a (add64 (add64 (word v4 a) (word v4 b)) y) in
+  let v6 = set v5 d (rotr64 (bit_xor (word v5 d) (word v5 a)) 16) in
+  let v7 = set v6 c (add64 (word v6 c) (word v6 d)) in
+  set v7 b (rotr64 (bit_xor (word v7 b) (word v7 c)) 63)
+
+-- ---- The compression function F (3.2)
+
+-- One round, with the row s of SIGMA that selects the message words: four columns, then four diagonals.
+abbrev pub round : List ℕ → List ℕ → List ℕ → List ℕ
+round m s v =
+  let v1 = G v 0 4 8 12 (word m (word s 0)) (word m (word s 1)) in
+  let v2 = G v1 1 5 9 13 (word m (word s 2)) (word m (word s 3)) in
+  let v3 = G v2 2 6 10 14 (word m (word s 4)) (word m (word s 5)) in
+  let v4 = G v3 3 7 11 15 (word m (word s 6)) (word m (word s 7)) in
+  let v5 = G v4 0 5 10 15 (word m (word s 8)) (word m (word s 9)) in
+  let v6 = G v5 1 6 11 12 (word m (word s 10)) (word m (word s 11)) in
+  let v7 = G v6 2 7 8 13 (word m (word s 12)) (word m (word s 13)) in
+  G v7 3 4 9 14 (word m (word s 14)) (word m (word s 15))
+
+-- The local vector after the first i rounds: round i takes the row i mod 10 of SIGMA.
+abbrev pub mixed : ℕ → List ℕ → List ℕ → List ℕ
+mixed zero m v = v
+mixed (suc i) m v = round m (sigma (i % 10)) (mixed i m v)
+
+-- The local vector before the rounds: the state h, then the IV; the low word t0 of the offset
+-- counter t is mixed into v[12] and its high word t1 into v[13]; with the final-block flag f,
+-- v[14] is inverted.
+abbrev pub start : List ℕ → ℕ → ℕ → Bool → List ℕ
+start h t0 t1 f =
+  let v = take 8 h ++ IV in
+  let v12 = set v 12 (bit_xor (word v 12) t0) in
+  let v13 = set v12 13 (bit_xor (word v12 13) t1) in
+  cond f (set v13 14 (bit_xor (word v13 14) 0xFFFFFFFFFFFFFFFF)) v13
+
+-- F(h, m, t, f) with r rounds (12 for BLAKE2b; here r is a parameter): the new state is
+-- h[i] ^ v[i] ^ v[i + 8] for i from 0 to 7, of the local vector after the rounds.
+abbrev pub F : ℕ → List ℕ → List ℕ → ℕ → ℕ → Bool → List ℕ
+F r h m t0 t1 f =
+  let v = mixed r m (start h t0 t1 f) in
+  table 8 (λ i. bit_xor (bit_xor (word h i) (word v i)) (word v (i + 8)))
+
+-- ---- The precompiled contract (EIP-152)
+
+-- The number that bytes stand for, the lowest byte first.
+abbrev pub of_le_bytes : List ℕ → ℕ
+of_le_bytes [] = 0
+of_le_bytes (byte ∷ rest) = byte + 256 * of_le_bytes rest
+
+-- The count lowest bytes of a number, the lowest first.
+abbrev pub le_bytes : ℕ → ℕ → List ℕ
+le_bytes zero n = []
+le_bytes (suc count) n = n % 256 ∷ le_bytes count (n / 256)
+
+-- The 8 bytes from a place of the input, as a little-endian word.
+abbrev pub le_word : List ℕ → ℕ → ℕ
+le_word input start = of_le_bytes (take 8 (drop start input))
+
+-- The bytes of a list of words: 8 little-endian bytes each.
+abbrev pub le_words : List ℕ → List ℕ
+le_words [] = []
+le_words (w ∷ rest) = le_bytes 8 w ++ le_words rest
+
+-- The number of rounds: the first 4 bytes of the input, the highest first.
+abbrev pub rounds_of : List ℕ → ℕ
+rounds_of input = word input 0 * 2 ^ 24 + word input 1 * 2 ^ 16 + word input 2 * 2 ^ 8 + word input 3
+
+-- The new state for an input of 213 bytes, [rounds (4) | h (64) | m (128) | t0 (8) | t1 (8) | f (1)],
+-- with its number of rounds and its flag: h is 8 little-endian words from place 4, m is 16 from
+-- place 68, and t0 and t1 are the words at 196 and 204. It is written as 64 bytes, each word
+-- little-endian.
+abbrev pub compressed : ℕ → Bool → List ℕ → List ℕ
+compressed rounds f input =
+  let h = table 8 (λ i. le_word input (4 + 8 * i)) in
+  let m = table 16 (λ i. le_word input (68 + 8 * i)) in
+  let t0 = le_word input 196 in
+  let t1 = le_word input 204 in
+  le_words (F rounds h m t0 t1 f)
+
+-- The output of the contract: the number of rounds is the first four bytes, and the flag is the
+-- last byte (1 for a final block, 0 for another).
+abbrev pub output : List ℕ → List ℕ
+output input = compressed (rounds_of input) (eqb (word input 212) 1) input
