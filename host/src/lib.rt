@@ -474,6 +474,8 @@ impl Host {
     pub fn warm_account(&mut self, index: usize) -> bool
         ensures was { result ≡ specs.account_warm self.old index }
         ensures host { self.new ≡ specs.warm_account self.old index }
+        ensures accounts { self.new.accounts ≡ specs.warmed_accounts self.old.accounts index }
+        ensures fault { self.new.fault ≡ cond (ltb index (length self.old.accounts)) self.old.fault true }
     {
         match self.accounts.get_mut(index) {
             Some(account) => {
