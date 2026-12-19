@@ -29,7 +29,7 @@ copy_cost size growth = 3 + 3 * words size + growth
 
 -- What `copy_to_memory` charges when `extra` comes on top of 3 for each word: the sums are `u64`s
 -- that stop at `LIMIT`. With `extra = 3` it is `copy_cost size growth` for every range that
--- `touched` allows (see `copied_exactly` in `proofs/Environment.antt`).
+-- `touched` allows (`copied_exactly` in `proofs/EnvironmentLists.antt`).
 abbrev pub saturated_copy_cost : ℕ → ℕ → ℕ → ℕ
 saturated_copy_cost extra size growth = min (min (3 * words size + extra) LIMIT + growth) LIMIT
 
