@@ -150,6 +150,10 @@ pub fn short_step(rest: u64, limb: u64, d: u64) -> (u64, u64, bool)
 {
     let mut q: u64 = 0;
     if rest == 0 {
+        if limb < d {
+            // Nothing to take: this is every limb above the highest one of a short number.
+            return (0, limb, true);
+        }
         match limb.checked_div(d) {
             Some(x) => {
                 q = x;
