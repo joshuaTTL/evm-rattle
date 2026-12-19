@@ -5,3 +5,11 @@ pub mod Lemmas
 
 pub from Rattle.precompiles.specs.Sha256 use
     be_words, block_word, compress, hashed, marks, next_word, schedule, sha256, step
+
+-- The gas rules of the precompiled contracts.
+pub mod Gas
+
+pub from Rattle.precompiles.specs.Gas use
+    LIMIT, bit_length, blake2f_flag_ok, blake2f_gas, blake2f_length_ok, blake2f_rounds, held_words,
+    identity_gas, modexp_complexity, modexp_count, modexp_gas, modexp_head_size, modexp_iterations,
+    modexp_length, modexp_words, ripemd160_gas, sha256_gas, words

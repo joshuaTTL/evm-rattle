@@ -1,0 +1,96 @@
+-- The gas of the precompiled contracts over natural numbers, as the Osaka specification gives it
+-- (`vm/precompiled_contracts/{sha256,ripemd160,identity,blake2f,modexp}.py` and the constants of
+-- `vm/gas.py`), and the input checks that go with it.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, max, min, true, ℕ,
+    ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+from Rattle.u256.specs.BitValues use clz_value
+
+-- The largest `u64`: where the sums and products of the code stop.
+abbrev pub LIMIT : ℕ
+LIMIT = 18446744073709551615
+
+-- `ceil32(size) // 32`: the 32-byte words that cover `size` bytes.
+abbrev pub words : ℕ → ℕ
+words size = (size + 31) / 32
+
+-- What the code computes for `words`: the sum `size + 31` is held at the largest `u64`. Equal to
+-- `words size` when `size + 31 ≤ LIMIT`.
+abbrev pub held_words : ℕ → ℕ
+held_words size = min (size + 31) LIMIT / 32
+
+-- SHA-256: PRECOMPILE_SHA256_BASE (60) and PRECOMPILE_SHA256_PER_WORD (12) a word of the input.
+abbrev pub sha256_gas : ℕ → ℕ
+sha256_gas size = 60 + 12 * words size
+
+-- RIPEMD-160: PRECOMPILE_RIPEMD160_BASE (600) and PRECOMPILE_RIPEMD160_PER_WORD (120) a word.
+abbrev pub ripemd160_gas : ℕ → ℕ
+ripemd160_gas size = 600 + 120 * words size
+
+-- Identity: PRECOMPILE_IDENTITY_BASE (15) and PRECOMPILE_IDENTITY_PER_WORD (3) a word.
+abbrev pub identity_gas : ℕ → ℕ
+identity_gas size = 15 + 3 * words size
+
+-- ---- BLAKE2 F
+
+-- `if len(data) != 213: raise InvalidParameter`
+abbrev pub blake2f_length_ok : ℕ → Bool
+blake2f_length_ok size = eqb size 213
+
+-- `rounds = Uint.from_be_bytes(data[:4])`: the first four bytes, the most significant first.
+abbrev pub blake2f_rounds : List ℕ → ℕ
+blake2f_rounds bytes =
+  get_or bytes 0 0 * 16777216 + get_or bytes 1 0 * 65536 + get_or bytes 2 0 * 256 + get_or bytes 3 0
+
+-- `GasCosts.PRECOMPILE_BLAKE2F_PER_ROUND * rounds`, with PRECOMPILE_BLAKE2F_PER_ROUND = 1.
+abbrev pub blake2f_gas : ℕ → ℕ
+blake2f_gas rounds = 1 * rounds
+
+-- `if f not in [0, 1]: raise InvalidParameter`: the final-block flag is the last byte.
+abbrev pub blake2f_flag_ok : ℕ → Bool
+blake2f_flag_ok flag = leb flag 1
+
+-- ---- MODEXP (EIP-7883 for the gas, EIP-7823 for the limit of the lengths)
+
+-- `if length > U256(1024): raise ExceptionalHalt`: a length field of at most 1024, or none.
+abbrev pub modexp_length : ℕ → Option ℕ
+modexp_length value = cond (leb value 1024) (Some value) None
+
+-- `min(U256(32), exp_length)`: the bytes of the head of the exponent.
+abbrev pub modexp_head_size : ℕ → ℕ
+modexp_head_size exponent_length = min 32 exponent_length
+
+-- `words = (max_length + 7) // 8`: the 8-byte words that cover `size` bytes.
+abbrev pub modexp_words : ℕ → ℕ
+modexp_words size = (size + 7) / 8
+
+-- `complexity`: 16, and above 32 bytes `2 * words ** 2`, of the larger of the two lengths.
+abbrev pub modexp_complexity : ℕ → ℕ → ℕ
+modexp_complexity base_length modulus_length =
+  cond (ltb 32 (max base_length modulus_length))
+    (2 * (modexp_words (max base_length modulus_length) * modexp_words (max base_length modulus_length)))
+    16
+
+-- `int.bit_length` of a number below 2^256: 256 less its leading zero bits. 0 for 0.
+unfoldable pub bit_length : ℕ → ℕ
+bit_length x = 256 - clz_value x
+
+-- `count` of `iterations`: 0 for an exponent of at most 32 bytes that is zero; else the bit
+-- length of the head less one (not below 0), and `16 * (exponent_length - 32)` more for an
+-- exponent of more than 32 bytes.
+abbrev pub modexp_count : ℕ → ℕ → ℕ
+modexp_count exponent_length head =
+  cond (leb exponent_length 32 && eqb head 0) 0
+    (cond (leb exponent_length 32) (bit_length head - 1)
+      (16 * (exponent_length - 32) + (bit_length head - 1)))
+
+-- `iterations`: `max(count, 1)`.
+abbrev pub modexp_iterations : ℕ → ℕ → ℕ
+modexp_iterations exponent_length head = max (modexp_count exponent_length head) 1
+
+-- `gas_cost`: `max(500, multiplication_complexity * iteration_count)`.
+abbrev pub modexp_gas : ℕ → ℕ → ℕ → ℕ → ℕ
+modexp_gas base_length modulus_length exponent_length head =
+  max 500 (modexp_complexity base_length modulus_length * modexp_iterations exponent_length head)

@@ -1,0 +1,98 @@
+-- The gas of the precompiled contracts: the goals that need a lemma, and the specification on
+-- known values.
+from RattleGenerated.Prelude use ThisTarget
+mod Gas {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, refl, true, ℕ,
+    ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.precompiles.specs.Gas use
+    LIMIT, bit_length, identity_gas, modexp_complexity, modexp_count, modexp_gas, modexp_iterations,
+    modexp_words, ripemd160_gas, sha256_gas
+from Rattle.u256.specs.BitValues use zeros_above
+from Rattle.u256.specs.Lemmas.BitValues use zeros_of_length
+from Rattle.u256.specs.Words use word
+from native.Nat use mul-le-mul
+from std.Path use ap, sym, ◌∙◌
+use Rattle.precompiles.crate.needs {𝓁} as goal
+
+-- ---- The bit length
+
+-- What `bit_length` is, for the tactics: they do not look inside it.
+pub bit_length_eq : (x : ℕ) → bit_length x ≡ 256 - zeros_above 256 x
+unfolding bit_length
+bit_length_eq x = refl
+
+-- The three clauses of `U256::bit_length` say that its result is the bit length.
+pub bit_length_is : (x n : ℕ) → n ≤ 256 → x < 2 ^ n → (0 < n → 2 ^ (n - 1) ≤ x) → n ≡ bit_length x
+bit_length_is x n most above reached =
+  let count : zeros_above 256 x ≡ 256 - n = zeros_of_length 256 n x most above reached in
+  let back : 256 - (256 - n) ≡ n = omega in
+  grind only (bit_length_eq x, count, back)
+
+-- No number has more than 256 bits here.
+pub bit_length_le : (x : ℕ) → bit_length x ≤ 256
+bit_length_le x = omega (bit_length_eq x)
+
+-- `bits_part`: the result of `bit_length` is the bit length of the word.
+pub modexp-bits_part-returns : goal.modexp-bits_part-returns-goal
+modexp-bits_part-returns known =
+  let it = known.bit_length in
+  let same : it.result ≡ bit_length (word known.args.exponent_head) =
+    bit_length_is (word known.args.exponent_head) it.result it.ensures.value it.ensures.above it.ensures.reached in
+  grind (auto, same)
+
+-- ---- MODEXP with lengths of at most 1024
+
+-- At most 128 words of 8 bytes, so a complexity of at most 2 * 128 * 128.
+pub complexity_small : (b m : ℕ) → b ≤ 1024 → m ≤ 1024 → modexp_complexity b m ≤ 32768
+complexity_small b m hb hm =
+  let w = modexp_words (max b m) in
+  let few : w ≤ 128 = grind in
+  let square : w * w ≤ 128 * 128 = mul-le-mul few few in
+  grind (square)
+
+-- At most 16 * (1024 - 32) and the 255 of the head.
+pub iterations_small : (e h : ℕ) → e ≤ 1024 → modexp_iterations e h ≤ 16127
+iterations_small e h he = grind (bit_length_le h)
+
+-- So the gas is far below the largest `u64`.
+pub gas_small : (b m e h : ℕ) → b ≤ 1024 → m ≤ 1024 → e ≤ 1024 → modexp_gas b m e h ≤ 528449536
+gas_small b m e h hb hm he =
+  let product : modexp_complexity b m * modexp_iterations e h ≤ 32768 * 16127 =
+    mul-le-mul (complexity_small b m hb hm) (iterations_small e h he) in
+  omega (product)
+
+pub modexp-gas_cost-returns-clause-exact : goal.modexp-gas_cost-returns-clause-exact-goal
+modexp-gas_cost-returns-clause-exact known hb hm he =
+  let small = gas_small known.args.base_length known.args.modulus_length known.args.exponent_length
+    (word known.args.exponent_head) hb hm he in
+  let product : modexp_complexity known.args.base_length known.args.modulus_length
+      * modexp_iterations known.args.exponent_length (word known.args.exponent_head) ≤ 32768 * 16127 =
+    mul-le-mul (complexity_small known.args.base_length known.args.modulus_length hb hm)
+      (iterations_small known.args.exponent_length (word known.args.exponent_head) he) in
+  grind (auto, small, product)
+
+-- ---- The specification on known values
+
+-- An empty input costs the base; 32 bytes are one word and 33 are two.
+pub hash_costs : (sha256_gas 0 ≡ 60) × (sha256_gas 32 ≡ 72) × (sha256_gas 33 ≡ 84)
+  × (ripemd160_gas 0 ≡ 600) × (ripemd160_gas 33 ≡ 840) × (identity_gas 0 ≡ 15) × (identity_gas 64 ≡ 21)
+hash_costs = (refl, refl, refl, refl, refl, refl, refl)
+
+-- The bit length of 0 is 0, of 1 is 1, of 255 is 8 and of 256 is 9.
+pub bit_lengths : (bit_length 0 ≡ 0) × (bit_length 1 ≡ 1) × (bit_length 255 ≡ 8) × (bit_length 256 ≡ 9)
+unfolding bit_length
+bit_lengths = (refl, refl, refl, refl)
+
+-- EIP-7883: up to 32 bytes the complexity is 16, and 33 bytes are 5 words, so 50.
+pub complexities : (modexp_complexity 0 0 ≡ 16) × (modexp_complexity 32 1 ≡ 16) × (modexp_complexity 1 33 ≡ 50)
+  × (modexp_complexity 1024 1 ≡ 32768)
+complexities = (refl, refl, refl, refl)
+
+-- The least gas is 500. A 33-byte modulus with the exponent 2^16 + 1 (bit length 17): 50 * 16.
+pub gas_costs : (modexp_gas 0 0 0 0 ≡ 500) × (modexp_gas 1 33 3 65537 ≡ 800)
+  × (modexp_gas 32 32 40 1 ≡ 2048)
+unfolding bit_length
+gas_costs = (refl, refl, refl)

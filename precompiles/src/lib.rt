@@ -41,15 +41,43 @@ pub fn is_precompile(address: U256) -> bool {
 }
 
 /// `ceil32(len) // 32`
-fn words(len: usize) -> u64 {
+fn words(len: usize) -> u64
+    ensures value { len + 31 ≤ specs.LIMIT → result ≡ specs.words len }
+    ensures saturated { result ≡ specs.held_words len }
+{
     (len as u64).saturating_add(31) / 32
+}
+
+/// The gas of SHA-256 for an input of `len` bytes.
+fn sha256_gas(len: usize) -> u64
+    ensures cost { len + 31 ≤ specs.LIMIT → result ≡ specs.sha256_gas len }
+    ensures saturated { result ≡ 60 + 12 * specs.held_words len }
+{
+    words(len).saturating_mul(12).saturating_add(60)
+}
+
+/// The gas of RIPEMD-160 for an input of `len` bytes. From about 2^62 bytes on, 120 a word is
+/// more than a `u64` holds.
+fn ripemd160_gas(len: usize) -> u64
+    ensures cost { len < 2 ^ 62 → result ≡ specs.ripemd160_gas len }
+    ensures saturated { result ≡ min (600 + 120 * specs.held_words len) specs.LIMIT }
+{
+    words(len).saturating_mul(120).saturating_add(600)
+}
+
+/// The gas of the identity contract for an input of `len` bytes.
+fn identity_gas(len: usize) -> u64
+    ensures cost { len + 31 ≤ specs.LIMIT → result ≡ specs.identity_gas len }
+    ensures saturated { result ≡ 15 + 3 * specs.held_words len }
+{
+    words(len).saturating_mul(3).saturating_add(15)
 }
 
 /// Runs the precompiled contract at `address` (which `is_precompile`) with `gas`.
 /// Gives the gas left and the outcome.
 pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome) {
     if address == 2 {
-        let cost = words(input.len()).saturating_mul(12).saturating_add(60);
+        let cost = sha256_gas(input.len());
         let left = match gas.checked_sub(cost) {
             Some(left) => left,
             None => return (0, Outcome::Halt),
@@ -60,7 +88,7 @@ pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome) {
         return (left, Outcome::Success(output));
     }
     if address == 3 {
-        let cost = words(input.len()).saturating_mul(120).saturating_add(600);
+        let cost = ripemd160_gas(input.len());
         let left = match gas.checked_sub(cost) {
             Some(left) => left,
             None => return (0, Outcome::Halt),
@@ -72,7 +100,7 @@ pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome) {
         return (left, Outcome::Success(output));
     }
     if address == 4 {
-        let cost = words(input.len()).saturating_mul(3).saturating_add(15);
+        let cost = identity_gas(input.len());
         let left = match gas.checked_sub(cost) {
             Some(left) => left,
             None => return (0, Outcome::Halt),
