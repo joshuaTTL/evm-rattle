@@ -286,6 +286,21 @@ Times are UTC, read with `date` on the server.
   the test driver `tools/u256test`, so "no public function has a `requires`" was not true as
   written. Fixed by removing the export and the two cases of the driver; nothing outside `u256`
   called them.
+- 19:54 `tx` merged (L4 step 5; both proved builds exit 0; reference binary 3face6a5…, fast
+  3bc964e8…; suite 11,990 pass on each; 0 of 14,664 jobs differ). `check` and `prepare` equal
+  specification functions (`tx/specs/Check.antt`: the rejection reasons in the code's order of
+  tests, every field of what is prepared; "unsupported: sender recovery" is exactly "accepted
+  and the sender not given"). `run` is now `begin` (admit, checkpoint, charge, warm, build the
+  message), the engine's `process_message_call`, and `finish` (refunds, fees, destroying the
+  doomed accounts, the receipt), each phase equal to a function of the host before
+  (`tx/specs/Run.antt`). **What `run`'s contract does not say yet:** that the outcome which
+  `finish` gets is the engine's run of `begin`'s message on `begin`'s host. That clause (`whole`)
+  is one line, proved on the branch `tx-with-engine` against the calls helper's contract of
+  `process_message_call`; it goes in when the engine's contract is in the main repository for
+  both variants. 32 planted bugs refused. The code was restructured into phases with the same
+  order of host calls; `admit` uses a local copy of the delegation test until the engine's has
+  its contract.
+
 
 
 
