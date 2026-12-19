@@ -1,0 +1,205 @@
+-- The answers for the goals of the fast loop `local::run` of `src/local.rt` and of its helpers.
+-- This file is written by a script from the names that the `.dev` tool prints; the lemmas that it
+-- cites are in `FastLemmas.antt` and, for the exits of the plain path, in `RunLemmas.antt`.
+from RattleGenerated.Prelude use ThisTarget
+mod FastRun {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.u256.specs.BitValues use byte_value, clz_value, not_value, sar_value, shl_value, shr_value, slt_value
+from Rattle.u256.specs.Values use
+    addmod_value, div_value, mod_value, mulmod_value, sdiv_value, signextend_value, smod_value
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, W, word
+from Rattle.engine.types use Done, Halt, Host, Revert, Unsupported
+from Rattle.engine.specs.Machine use binary, buffer_read, constant, position, ternary, unary
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.u256.types use U256
+from Rattle.u256.specs.Lemmas.Limbs use of_word_is
+from Rattle.engine.crate.proofs.FastNumbers use early_is, immediate_is
+from Rattle.engine.specs.Flow use dup_n, push_n, swap_n
+from Rattle.engine.specs.Flow use mcopy as MCOPY, mload as MLOAD, mstore as MSTORE, mstore8 as MSTORE8
+from Rattle.engine.specs.Flow use gas as GAS, jump as JUMP, jumpdest as JUMPDEST, jumpi as JUMPI, pop as POP
+from Rattle.engine.specs.Run use Does, Ends, Outcome, asks_host, local, opcode, run
+from Rattle.engine.crate.proofs.RunLemmas use at_done, at_end, at_error, at_host, at_next
+from Rattle.engine.crate.proofs.RunGas use spends, whole_run
+from Rattle.engine.crate.proofs.FastLemmas use
+    At, binary_goes, dup_goes, fresh_goes, gas_goes, held, jump_goes, jumpdest_goes, jumpi_goes, jumpi_stays,
+    made, next, pop_goes, push0_goes, swap_goes, ternary_goes, unary_goes
+from Rattle.engine.crate.proofs.FastLemmas use
+    bytes_copied, calldata_value, mcopy_goes, mload_goes, mstore8_goes, mstore_goes, push1_goes, push_goes, stored,
+    word_written
+from native.List use
+    drop-drop, elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.engine.crate.needs {𝓁} as goal
+
+-- ---- The helpers
+
+-- The item that the stack has at a place.
+pub local-item-returns : goal.local-item-returns-goal
+local-item-returns known =
+  grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value)
+
+-- The two writes of a swap.
+pub local-swap_items-returns : goal.local-swap_items-returns-goal
+local-swap_items-returns known =
+  grind (with_elements, known.requires, known.element-value.is, known.deref.ensures.value,
+    known.limbs-above.ensures.value, known.element-value-2.is, known.deref-below.ensures.value,
+    known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value,
+    known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value-2)
+
+-- The 32 bytes that `write_word` writes: the slice from `start` lends its first 32 bytes, and the
+-- memory gets back what they end as.
+pub local-write_word-returns : goal.local-write_word-returns-goal
+local-write_word-returns known =
+  let outer = rw known.in-Some.is at known.get_mut.ensures.value in
+  let inner = rw known.in-Some-get_mut.is at known.get_mut-2.ensures.value in
+  word_written _ _ _ _ _ _ _ _ _ _ known.args.start
+    known.deref_mut.ensures.before known.deref_mut.ensures.after outer.1.0 outer.1.1 inner.1.1 known.end-rest
+    (known.end-chunk ∙ known.copy_from_slice.ensures.value) known.to_be_bytes.ensures.bytes
+    known.to_be_bytes.range-length
+
+-- The bytes that `copy_bytes` copies inside the memory.
+pub local-copy_bytes-returns : goal.local-copy_bytes-returns-goal
+local-copy_bytes-returns known =
+  bytes_copied _ _ _ _ known.args.source known.args.destination known.args.size
+    known.deref_mut.ensures.before known.deref_mut.ensures.after known.requires.0 known.copy_run.ensures.value
+
+-- The data of a PUSH read a byte at a time.
+pub local-early-returns-clause-some : goal.local-early-returns-clause-some-goal
+local-early-returns-clause-some known value is =
+  let got = rw known.in-Some.is at known.get.ensures.value in
+  let main = early_is known.args.code.now known.args.end known.args.count known.in-Some.field-0.now
+    known.from_be_slice.result known.requires got.0.1 got.1
+    known.from_be_slice.range-w0 known.from_be_slice.range-w1 known.from_be_slice.range-w2
+    known.from_be_slice.range-w3 known.from_be_slice.ensures.value in
+  (got.0.1, grind only (is, main))
+
+-- The data of a PUSH read as the end of a word of 32 bytes, with the bytes before them masked off.
+pub local-immediate-returns-in-Some-clause-some : goal.local-immediate-returns-in-Some-clause-some-goal
+local-immediate-returns-in-Some-clause-some known value is =
+  let sub = rw known.in-Some.is at known.checked_sub.ensures.value in
+  let got = rw known.in-Some-get.is at known.get.ensures.value in
+  let cut = rw known.in-Some-first_chunk.is at known.first_chunk.ensures.value in
+  let m1 = rw known.saturating_sub.ensures.value at known.low_bytes-in-Some.ensures.value in
+  let m2 = rw known.saturating_sub-in-Some.ensures.value at known.low_bytes-in-Some-2.ensures.value in
+  let m3 = rw known.saturating_sub-in-Some-2.ensures.value at known.low_bytes-in-Some-3.ensures.value in
+  let r : U256 = record {
+    w0 = known.low_bytes.result; w1 = known.low_bytes-in-Some.result;
+    w2 = known.low_bytes-in-Some-2.result; w3 = known.low_bytes-in-Some-3.result } in
+  let main = immediate_is known.args.code.now known.args.end known.args.count known.in-Some.field-0
+    known.in-Some-get.field-0.now known.in-Some-first_chunk.field-0.now known.from_be_bytes-word.result r
+    known.ranges-chunk.chunk-items known.requires.0 known.requires.1 sub.0 got.0.1
+    sub.1 got.1 cut.1 known.from_be_bytes-word.ensures.value
+    known.from_be_bytes-word.range-w0 known.from_be_bytes-word.range-w1 known.from_be_bytes-word.range-w2
+    known.from_be_bytes-word.range-w3
+    known.low_bytes.range known.low_bytes-in-Some.range known.low_bytes-in-Some-2.range known.low_bytes-in-Some-3.range
+    known.low_bytes.ensures.value m1 m2 m3 in
+  (got.0.1, grind only (is, main))
+
+-- ---- The loop
+
+-- The opcode that the loop reads is inside the code, and it is the one that the specification
+-- reads. The code is shorter than 2^63 bytes.
+pub local-run-prove : goal.local-run-prove-goal
+local-run-prove known =
+  let got = rw known.in-Some.is at known.get.ensures.value in
+  grind (with_elements, got.0, got.1, known.deref-code.ensures.value, known.deref-code.range-length,
+    known.wide_words.address_space)
+
+-- Where the loop stops at an instruction that asks the host, the clause with no fuel.
+pub local-run-returns-then-asks_host-clause-whole : goal.local-run-returns-then-asks_host-clause-whole-goal
+local-run-returns-then-asks_host-clause-whole known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  whole_run known.args.env.now known.args.message.now known.args.frame.old
+    (Ok (Host known.in-Some.field-0.now)) known.args.frame.new
+    (λ fuel outcome is.
+      at_host fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+        (Ok (Host known.in-Some.field-0.now)) known.args.frame.new
+        (known.steps.invariant.0 fuel outcome is) known.prove.0 known.prove.1
+        (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) refl known.end-frame)
+
+-- Where the instruction returned `Err`.
+pub local-run-returns-in_err-local-clause-meaning : goal.local-run-returns-in_err-local-clause-meaning-goal
+local-run-returns-in_err-local-clause-meaning known fuel outcome is =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let ends = at_error fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+    known.local.result known.in_err-local.field-0 known.borrow-local.new
+    (known.steps.invariant.0 fuel outcome is) known.prove.0 known.prove.1
+    (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) known.local.ensures.step known.in_err-local.is in
+  subst (λ x. Ends outcome (Err known.in_err-local.field-0) x) (sym known.end-frame) ends
+
+pub local-run-returns-in_err-local-clause-whole : goal.local-run-returns-in_err-local-clause-whole-goal
+local-run-returns-in_err-local-clause-whole known =
+  whole_run known.args.env.now known.args.message.now known.args.frame.old
+    (Err known.in_err-local.field-0) known.args.frame.new
+    (local-run-returns-in_err-local-clause-meaning known)
+
+-- Where the instruction left the frame not running.
+pub local-run-returns-then-not-running-2-clause-meaning : goal.local-run-returns-then-not-running-2-clause-meaning-goal
+local-run-returns-then-not-running-2-clause-meaning known fuel outcome is =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let ends = at_done fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+    known.local.result known.in_ok-local.field-0 known.borrow-local.new
+    (known.steps.invariant.0 fuel outcome is) known.prove.0 known.prove.1
+    (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) known.local.ensures.step known.in_ok-local.is
+    known.if-not-running-2.is in
+  subst (λ x. Ends outcome (Ok Done) x) (sym known.end-frame) ends
+
+pub local-run-returns-then-not-running-2-clause-whole : goal.local-run-returns-then-not-running-2-clause-whole-goal
+local-run-returns-then-not-running-2-clause-whole known =
+  whole_run known.args.env.now known.args.message.now known.args.frame.old
+    (Ok Done) known.args.frame.new
+    (local-run-returns-then-not-running-2-clause-meaning known)
+
+-- Where the instruction left the frame running with no less gas: it cannot be, since every
+-- instruction of `local` that leaves the frame running lowers the gas.
+pub local-run-returns-then-gas_left-gas-clause-meaning : goal.local-run-returns-then-gas_left-gas-clause-meaning-goal
+local-run-returns-then-gas_left-gas-clause-meaning known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let less : known.borrow-local.new.gas_left < known.steps.gas =
+    spends known.args.env.now known.args.message.now known.in-Some.field-0.now f
+      known.local.result known.in_ok-local.field-0 known.borrow-local.new
+      known.local.ensures.step known.in_ok-local.is known.if-not-running-2.is in
+  absurd (omega (less, known.if-gas_left-gas.is))
+
+pub local-run-returns-then-gas_left-gas-clause-whole : goal.local-run-returns-then-gas_left-gas-clause-whole-goal
+local-run-returns-then-gas_left-gas-clause-whole known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let less : known.borrow-local.new.gas_left < known.steps.gas =
+    spends known.args.env.now known.args.message.now known.in-Some.field-0.now f
+      known.local.result known.in_ok-local.field-0 known.borrow-local.new
+      known.local.ensures.step known.in_ok-local.is known.if-not-running-2.is in
+  absurd (omega (less, known.if-gas_left-gas.is))
+
+-- Where the loop goes round after `ops::local`: the locals are read from the frame that the
+-- instruction left, which runs.
+pub local-run-@AFTER@ : goal.local-run-@AFTER@-goal
+local-run-@AFTER@ known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  (λ fuel outcome is.
+     at_next fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+       known.local.result known.in_ok-local.field-0 known.borrow-local.new
+       (known.steps.invariant.0 fuel outcome is) known.prove.0 known.prove.1
+       (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) known.local.ensures.step known.in_ok-local.is
+       known.if-not-running-2.is,
+   known.if-not-running-2.is)
+
+-- Where the loop ends past the end of the code, the clause with no fuel.
+pub local-run-returns-clause-whole : goal.local-run-returns-clause-whole-goal
+local-run-returns-clause-whole known =
+  let f = held known.steps.frame known.steps.pc known.steps.gas in
+  let none = rw known.in-None.is at known.get.ensures.value in
+  let past : length known.args.message.now.code ≤ known.steps.pc =
+    grind (with_elements, none, known.deref-code.ensures.value) in
+  whole_run known.args.env.now known.args.message.now known.args.frame.old
+    (Ok Done) known.args.frame.new
+    (λ fuel outcome is.
+      subst (λ x. Ends outcome (Ok Done) x) (sym known.end-frame)
+        (at_end fuel known.args.env.now known.args.message.now f outcome
+          (known.steps.invariant.0 fuel outcome is) past))
+
+-- ---- The arms: each did the instruction at the counter, as `FastLemmas.next` asks

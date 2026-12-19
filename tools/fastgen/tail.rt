@@ -1,0 +1,23 @@
+            _ => {}
+        }
+        // Every other instruction, and every case that an arm leaves out: the plain loop's turn,
+        // on the frame with the locals written back.
+        frame.pc = pc;
+        frame.gas_left = gas;
+        if ops::asks_host(op) {
+            return Ok(Stop::Host(op));
+        }
+        ops::local(frame, env, message, op)?;
+        if !frame.running {
+            return Ok(Stop::Done);
+        }
+        if frame.gas_left >= gas {
+            return Err(fault());
+        }
+        pc = frame.pc;
+        gas = frame.gas_left;
+    }
+    frame.pc = pc;
+    frame.gas_left = gas;
+    Ok(Stop::Done)
+}

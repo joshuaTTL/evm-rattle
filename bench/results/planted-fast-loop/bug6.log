@@ -1,0 +1,29 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 0 targets configured).
+[14 / 19] Checking the theorem of //interp:engine; 0s processwrapper-sandbox
+ERROR: /home/ubuntu/work/evm-rattle-l3fast/interp/BUILD.bazel:4:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 169 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: computed as far as they go, the two types differ only where one has `known.pc.result` (expected) and the other has `known.end.result` (found)
+   --> interp/proofs/FastRun.antt:830:3
+    |
+830 |   next known.args.env.now known.args.message.now known.args.frame.old (held b known.steps.pc known.steps.gas)
+    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      expected type `(local-run {𝓁}).steps record {this-call = known.this-call; args = known.args; frame = record {old = record known.steps.frame {stack = known.borrow-push-in-Some-2.new}; new = known.args.frame.new}; frame-initial = known.args.frame; env = known.args.env; message = known.args.message; code = known.deref-code.result; pc = known.pc.result; pc-initial = known.args.frame.old.pc; gas
+        = known.gas.result; gas-initial = known.args.frame.old.gas_left; target = known.target}`
+      but this has type `At known.args.env.now known.args.message.now known.args.frame.old (made known.steps.frame known.borrow-push-in-Some-2.new known.end.result known.gas.result)`
+      the `_` at 833:153 was given its value when the text at 835:30–835:64 was checked; the `_` at 833:155 was given its value when the text at 835:65–835:77 was checked; the `_` at 831:113 was given its value when the text at 833:6–835:77 was checked
+      (to paste this, add: from Rattle.engine.crate.invariants use local-run)
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 10.229s, Critical Path: 10.10s
+INFO: 6 processes: 9 action cache hit, 2 internal, 4 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

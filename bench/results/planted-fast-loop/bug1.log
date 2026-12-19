@@ -1,0 +1,33 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+WARNING: Build option --define has changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 1542 targets configured).
+[87 / 98] [Prepa] Checking the theorem of //tx:tx.tests
+[89 / 98] Checking the theorem of //interp:engine; 1s processwrapper-sandbox ... (2 actions, 1 running)
+[90 / 98] Checking the theorem of //interp:engine; 2s processwrapper-sandbox ... (3 actions running)
+[91 / 98] Checking the theorem of //interp:engine; 4s processwrapper-sandbox ... (2 actions running)
+[93 / 98] Checking the theorem of //interp:engine; 6s processwrapper-sandbox
+ERROR: /home/ubuntu/work/evm-rattle-l3fast/interp/BUILD.bazel:4:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 169 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: expected type `known.gas.result ≡ known.steps.gas - 3`, but this has type `Equal ℕ known.gas.result (known.steps.gas - 2)`
+   --> interp/proofs/FastRun.antt:217:33
+    |
+217 |       known.put_2.ensures.value known.gas.is known.pc.is)
+    |                                 ^^^^^^^^^^^^
+      computed as far as they go, the two types are `Path ℕ known.gas.result (known.steps.gas - 3)` (expected) and `Path ℕ known.gas.result (known.steps.gas - 2)` (found)
+      `omega` may prove what is wanted; `omega h` also reads a term `h`
+      the `_` at 214:125 was given its value when the text at 217:33–217:45 was checked
+      (to paste this, add: from RattleTyping.Proofs.Citations {𝓁} use Equal)
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 13.430s, Critical Path: 13.11s
+INFO: 15 processes: 79 action cache hit, 2 internal, 13 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

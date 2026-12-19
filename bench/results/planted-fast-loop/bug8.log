@@ -1,0 +1,35 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 0 targets configured).
+[8 / 19] [Prepa] Checking the theorem of //interp:engine
+[14 / 19] Checking the theorem of //interp:engine; 1s processwrapper-sandbox
+ERROR: /home/ubuntu/work/evm-rattle-l3fast/interp/BUILD.bazel:4:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 169 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: record `Rattle.engine.crate.needs.local-run-known-434` has no field `if-is_zero`
+   --> interp/proofs/FastRun.antt:701:83
+    |
+701 |       known.item-test.ensures.value known.is_zero-then-len-ge2.ensures.value known.if-is_zero.is
+    |                                                                                   ^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_add-pc-then-not-is_zero`, `pc`, `at-overflow_sub-gas-then-not-is_zero`, `gas`, `at-overflow_sub-len`, `borrow-truncate`, `truncate`, `ranges-returned-frame-stack`, `before`, `if-not-is_zero`, `at-overflow_sub-test`, `item-test`, `is_zero-then-len-ge2`, `at-overflow_sub-to-then-len-ge2`, `item-to-then-len-ge2`, `if-len-ge2-then-gas-ge10`,
+        `if-gas-ge10`, `in_87`, `len-len-in_87`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-439` has no field `if-is_zero`
+   --> interp/proofs/FastRun.antt:715:53
+    |
+715 |       known.is_zero-then-len-ge2.ensures.value known.if-is_zero.is
+    |                                                     ^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-then-is_jump_destination-2`, `gas`, `at-overflow_sub-len-then-is_jump_destination`, `borrow-truncate-then-is_jump_destination`, `truncate-then-is_jump_destination`, `ranges-returned-frame-stack`, `before`, `if-is_jump_destination-then-len-ge2`, `position-target-then-len-ge2`, `is_jump_destination-then-len-ge2`, `if-not-is_zero`,
+        `at-overflow_sub-test`, `item-test`, `is_zero-then-len-ge2`, `at-overflow_sub-to-then-len-ge2`, `item-to-then-len-ge2`, `if-len-ge2-then-gas-ge10`, `if-gas-ge10`, `in_87`, `len-len-in_87`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+found 2 errors
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 11.105s, Critical Path: 10.94s
+INFO: 6 processes: 9 action cache hit, 2 internal, 4 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

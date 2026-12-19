@@ -1,0 +1,93 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 0 targets configured).
+[8 / 19] [Prepa] Checking the theorem of //interp:engine
+[14 / 19] Checking the theorem of //interp:engine; 1s processwrapper-sandbox
+ERROR: /home/ubuntu/work/evm-rattle-l3fast/interp/BUILD.bazel:4:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 169 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `local-run` has goals that its tactic doesn't prove
+   --> interp/src/local.rt:276:1
+    |
+276 | pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit>
+    | ^
+    given steps : local-run-steps → Type κ
+    given steps-measure : local-run-steps-measure → ℕ
+      -- local-run-steps is { this-call : ThisCall; args : { frame : MutValue frame-Frame-Value; env : RefValue Env-Value; message : RefValue Message-Value; }; frame : MutValue frame-Frame-Value; frame-initial : MutValue frame-Frame-Value; env : RefValue Env-Value; message : RefValue Message-Value; code : slice-RefSlice-Value ℕ; pc : ℕ; pc-initial : ℕ; gas : ℕ; gas-initial : ℕ; target : Target; }
+      -- local-run-steps-measure is { args : { frame : frame-Frame-Value; env : Env-Value; message : Message-Value; }; frame : frame-Frame-Value; env : Env-Value; message : Message-Value; code : List ℕ; pc : ℕ; gas : ℕ; }
+      this-call : ThisCall
+      args : { frame : MutValue frame-Frame-Value; env : RefValue Env-Value; message : RefValue Message-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      wide_words : { pointer_size : target.pointer_size ≡ bits64; address_space : address_space target ≡ 2 ^ 64; }
+      ranges : { frame-pc : args.frame.old.pc < (address_space target); frame-stack-facts : vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) args.frame.old.stack; frame-memory-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.memory; frame-gas_left : args.frame.old.gas_left < (2 ^ 64); frame-output-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.output; frame-return_data-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.frame.old.return_data; frame-jump_destinations-facts : vec-Vec-facts Bool alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) args.frame.old.jump_destinations; frame-target : args.frame.old.target < (address_space target); env-chain_id-w0 : args.env.now.chain_id.w0 < (2 ^ 64); env-chain_id-w1 : args.env.now.chain_id.w1 < (2 ^ 64); env-chain_id-w2 : args.env.now.chain_id.w2 < (2 ^ 64); env-chain_id-w3 : args.env.now.chain_id.w3 < (2 ^ 64); env-coinbase-w0 : args.env.now.coinbase.w0 < (2 ^ 64); env-coinbase-w1 : args.env.now.coinbase.w1 < (2 ^ 64); env-coinbase-w2 : args.env.now.coinbase.w2 < (2 ^ 64); env-coinbase-w3 : args.env.now.coinbase.w3 < (2 ^ 64); env-number : args.env.now.number < (2 ^ 64); env-timestamp-w0 : args.env.now.timestamp.w0 < (2 ^ 64); env-timestamp-w1 : args.env.now.timestamp.w1 < (2 ^ 64); env-timestamp-w2 : args.env.now.timestamp.w2 < (2 ^ 64); env-timestamp-w3 : args.env.now.timestamp.w3 < (2 ^ 64); env-block_gas_limit-w0 : args.env.now.block_gas_limit.w0 < (2 ^ 64); env-block_gas_limit-w1 : args.env.now.block_gas_limit.w1 < (2 ^ 64); env-block_gas_limit-w2 : args.env.now.block_gas_limit.w2 < (2 ^ 64); env-block_gas_limit-w3 : args.env.now.block_gas_limit.w3 < (2 ^ 64); env-base_fee-w0 : args.env.now.base_fee.w0 < (2 ^ 64); env-base_fee-w1 : args.env.now.base_fee.w1 < (2 ^ 64); env-base_fee-w2 : args.env.now.base_fee.w2 < (2 ^ 64); env-base_fee-w3 : args.env.now.base_fee.w3 < (2 ^ 64); env-prev_randao-w0 : args.env.now.prev_randao.w0 < (2 ^ 64); env-prev_randao-w1 : args.env.now.prev_randao.w1 < (2 ^ 64); env-prev_randao-w2 : args.env.now.prev_randao.w2 < (2 ^ 64); env-prev_randao-w3 : args.env.now.prev_randao.w3 < (2 ^ 64); env-excess_blob_gas-w0 : args.env.now.excess_blob_gas.w0 < (2 ^ 64); env-excess_blob_gas-w1 : args.env.now.excess_blob_gas.w1 < (2 ^ 64); env-excess_blob_gas-w2 : args.env.now.excess_blob_gas.w2 < (2 ^ 64); env-excess_blob_gas-w3 : args.env.now.excess_blob_gas.w3 < (2 ^ 64); env-blob_gas_price-w0 : args.env.now.blob_gas_price.w0 < (2 ^ 64); env-blob_gas_price-w1 : args.env.now.blob_gas_price.w1 < (2 ^ 64); env-blob_gas_price-w2 : args.env.now.blob_gas_price.w2 < (2 ^ 64); env-blob_gas_price-w3 : args.env.now.blob_gas_price.w3 < (2 ^ 64); env-block_hashes-facts : vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) args.env.now.block_hashes; env-origin-w0 : args.env.now.origin.w0 < (2 ^ 64); env-origin-w1 : args.env.now.origin.w1 < (2 ^ 64); env-origin-w2 : args.env.now.origin.w2 < (2 ^ 64); env-origin-w3 : args.env.now.origin.w3 < (2 ^ 64); env-gas_price-w0 : args.env.now.gas_price.w0 < (2 ^ 64); env-gas_price-w1 : args.env.now.gas_price.w1 < (2 ^ 64); env-gas_price-w2 : args.env.now.gas_price.w2 < (2 ^ 64); env-gas_price-w3 : args.env.now.gas_price.w3 < (2 ^ 64); env-blob_hashes-facts : vec-Vec-facts U256-Value alloc-Global-Value target (λ item. BothFacts (item.w0 < (2 ^ 64)) (BothFacts (item.w1 < (2 ^ 64)) (BothFacts (item.w2 < (2 ^ 64)) (item.w3 < (2 ^ 64))))) (λ item. NoFact) args.env.now.blob_hashes; env-authorizations-facts : vec-Vec-facts Authorization-Value alloc-Global-Value target (λ item. BothFacts (item.chain_id.w0 < (2 ^ 64)) (BothFacts (item.chain_id.w1 < (2 ^ 64)) (BothFacts (item.chain_id.w2 < (2 ^ 64)) (BothFacts (item.chain_id.w3 < (2 ^ 64)) (BothFacts (item.address.w0 < (2 ^ 64)) (BothFacts (item.address.w1 < (2 ^ 64)) (BothFacts (item.address.w2 < (2 ^ 64)) (BothFacts (item.address.w3 < (2 ^ 64)) (BothFacts (item.nonce.w0 < (2 ^ 64)) (BothFacts (item.nonce.w1 < (2 ^ 64)) (BothFacts (item.nonce.w2 < (2 ^ 64)) (BothFacts (item.nonce.w3 < (2 ^ 64)) (BothFacts (item.y_parity.w0 < (2 ^ 64)) (BothFacts (item.y_parity.w1 < (2 ^ 64)) (BothFacts (item.y_parity.w2 < (2 ^ 64)) (BothFacts (item.y_parity.w3 < (2 ^ 64)) (BothFacts (item.r.w0 < (2 ^ 64)) (BothFacts (item.r.w1 < (2 ^ 64)) (BothFacts (item.r.w2 < (2 ^ 64)) (BothFacts (item.r.w3 < (2 ^ 64)) (BothFacts (item.s.w0 < (2 ^ 64)) (BothFacts (item.s.w1 < (2 ^ 64)) (BothFacts (item.s.w2 < (2 ^ 64)) (item.s.w3 < (2 ^ 64))))))))))))))))))))))))) (λ item. NoFact) args.env.now.authorizations; message-caller-w0 : args.message.now.caller.w0 < (2 ^ 64); message-caller-w1 : args.message.now.caller.w1 < (2 ^ 64); message-caller-w2 : args.message.now.caller.w2 < (2 ^ 64); message-caller-w3 : args.message.now.caller.w3 < (2 ^ 64); message-current_target-w0 : args.message.now.current_target.w0 < (2 ^ 64); message-current_target-w1 : args.message.now.current_target.w1 < (2 ^ 64); message-current_target-w2 : args.message.now.current_target.w2 < (2 ^ 64); message-current_target-w3 : args.message.now.current_target.w3 < (2 ^ 64); message-gas : args.message.now.gas < (2 ^ 64); message-value-w0 : args.message.now.value.w0 < (2 ^ 64); message-value-w1 : args.message.now.value.w1 < (2 ^ 64); message-value-w2 : args.message.now.value.w2 < (2 ^ 64); message-value-w3 : args.message.now.value.w3 < (2 ^ 64); message-data-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.message.now.data; message-code_address-variants : { Some : (this-field-0 : U256-Value) → (args.message.now.code_address ≡ option-Option-make-Some U256-Value this-field-0) → BothFacts (this-field-0.w0 < (2 ^ 64)) (BothFacts (this-field-0.w1 < (2 ^ 64)) (BothFacts (this-field-0.w2 < (2 ^ 64)) (this-field-0.w3 < (2 ^ 64)))); }; message-code-facts : vec-Vec-facts ℕ alloc-Global-Value target (λ item. item < (2 ^ 8)) (λ item. NoFact) args.message.now.code; message-depth : args.message.now.depth < (2 ^ 32); }
+      if-not-running : { is : args.frame.old.running ≡ false; }
+      plain : { result : result-Result-Value ops-Stop-Value frame-Exit-Value; ensures : ⟦meaning : (fuel : ℕ) (outcome : specs.Outcome) → specs.run fuel env.now message.now frame.old ≡ Some outcome → specs.Ends outcome result frame.new; whole : specs.Ends (specs.run_frame env.now message.now frame.old) result frame.new⟧ where frame = args.frame, env = args.env, message = args.message, result = plain.result; }
+      -- no longer known: if-not-running, plain
+      if-not-running : { is : args.frame.old.running ≡ true; }
+      deref-code : { result : slice-RefSlice-Value ℕ; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = args.message.now.code; }, result = deref-code.result; }; range-length : (2 * (length deref-code.result.now)) < (address_space target); range-items : EachItem ℕ (λ item. item < (2 ^ 8)) deref-code.result.now; }
+      steps : { frame : frame-Frame-Value; pc : ℕ; gas : ℕ; invariant : local-run.steps { this-call = this-call; args = args; frame = { old = steps.frame; new = args.frame.new; }; env = args.env; message = args.message; code = deref-code.result; pc = steps.pc; gas = steps.gas; frame-initial = args.frame; pc-initial = args.frame.old.pc; gas-initial = args.frame.old.gas_left; target = target; }; }
+      ranges-steps : { frame-pc; frame-stack-facts; frame-memory-facts; frame-gas_left; frame-output-facts; frame-return_data-facts; frame-jump_destinations-facts; frame-target; pc : steps.pc < (address_space target); gas : steps.gas < (2 ^ 64); }
+      get : { result : option-Option-Value (RefValue ℕ); ensures : { value : ⟦specs.slice.Gets (I-SliceIndex.fits index self) (I-SliceIndex.picks index self) result⟧ where self = deref-code.result, index = steps.pc, result = get.result; }; range-variants : { Some : (this-field-0 : RefValue ℕ) → (get.result ≡ option-Option-make-Some (RefValue ℕ) this-field-0) → this-field-0.now < (2 ^ 8); }; }
+      in-Some : { field-0 : RefValue ℕ; is : get.result ≡ option-Option-make-Some (RefValue ℕ) in-Some.field-0; }
+      ranges-op : { op : in-Some.field-0.now < (2 ^ 8); }
+      prove : local-run-claim-0 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now
+      in_1 : { is : in-Some.field-0.now ≡ 1; }
+      len-len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len.result; }; range : len-len.result < (address_space target); }
+      if-gas-ge3 : { is : 3 ≤ steps.gas; }
+      if-len-ge2 : { is : 2 ≤ len-len.result; }
+      if-len : { is : len-len.result ≤ (1024 + 1); }
+      item-x : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len.result - 1, result = item-x.result; }; range-w0 : item-x.result.w0 < (2 ^ 64); range-w1 : item-x.result.w1 < (2 ^ 64); range-w2 : item-x.result.w2 < (2 ^ 64); range-w3 : item-x.result.w3 < (2 ^ 64); }
+      item-y : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len.result - 2, result = item-y.result; }; range-w0; range-w1; range-w2; range-w3; }
+      add-value : { result : U256-Value; ensures : ⟦sum : specs.word result ≡ (specs.word self + specs.word other) % specs.M⟧ where self = item-x.result, other = item-y.result, result = add-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len : local-run-claim-1 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len.result item-x.result item-y.result add-value.result
+      borrow-put_2 : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2 : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2.new; }, len = len-len.result, value = add-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 3; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_1, len-len, if-gas-ge3, if-len-ge2, if-len, item-x, item-y, add-value, prove-then-len, borrow-put_2, put_2, ranges-returned-frame-stack, gas, pc
+      in_2 : { is : in-Some.field-0.now ≡ 2; }
+      len-len-in_2 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_2.result; }; range : len-len-in_2.result < (address_space target); }
+      if-gas-ge5 : { is : 5 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge5 : { is : 2 ≤ len-len-in_2.result; }
+      if-len-then-len-ge2 : { is : len-len-in_2.result ≤ (1024 + 1); }
+      item-x-then-len : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_2.result - 1, result = item-x-then-len.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_2.result - 2, result = item-y-then-len.result; }; range-w0; range-w1; range-w2; range-w3; }
+      mul-value : { result : U256-Value; ensures : ⟦product : specs.word result ≡ (specs.word self * specs.word other) % specs.M⟧ where self = item-x-then-len.result, other = item-y-then-len.result, result = mul-value.result; range-w0; range-w1; range-w2; range-w3; }
+      prove-then-len-2 : local-run-claim-2 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_2.result item-x-then-len.result item-y-then-len.result mul-value.result
+      borrow-put_2-then-len : { new : vec-Vec-Value U256-Value alloc-Global-Value; }
+      put_2-then-len : { result : ⊤; ensures : { value : ⟦stack.new ≡ take (len - 1) (set stack.old (len - 2) value)⟧ where stack = { old = steps.frame.stack; new = borrow-put_2-then-len.new; }, len = len-len-in_2.result, value = mul-value.result; }; }
+      ranges-returned-frame-stack : { frame-stack-facts; }
+      gas : { result : ℕ; is : gas.result ≡ steps.gas - 5; range : gas.result < (2 ^ 64); }
+      pc : { result : ℕ; is : pc.result ≡ steps.pc + 1; range : pc.result < (address_space target); }
+      -- no longer known: in_2, len-len-in_2, if-gas-ge5, if-len-ge2-then-gas-ge5, if-len-then-len-ge2, item-x-then-len, item-y-then-len, mul-value, prove-then-len-2, borrow-put_2-then-len, put_2-then-len, ranges-returned-frame-stack, gas, pc
+      in_3 : { is : in-Some.field-0.now ≡ 3; }
+      len-len-in_3 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = steps.frame.stack; }, result = len-len-in_3.result; }; range : len-len-in_3.result < (address_space target); }
+      if-gas-ge3-in_3 : { is : 3 ≤ steps.gas; }
+      if-len-ge2-then-gas-ge3 : { is : 2 ≤ len-len-in_3.result; }
+      if-len-then-len-ge2-2 : { is : len-len-in_3.result ≤ (1024 + 1); }
+      item-x-then-len-2 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_3.result - 1, result = item-x-then-len-2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      item-y-then-len-2 : { result : U256-Value; ensures : { value : ⟦result ≡ get_or stack.now at specs.zero⟧ where stack = { now = steps.frame.stack; }, at = len-len-in_3.result - 2, result = item-y-then-len-2.result; }; range-w0; range-w1; range-w2; range-w3; }
+      sub-value : { result : U256-Value; ensures : ⟦difference : specs.word result ≡ (specs.word self + specs.M - specs.word other) % specs.M⟧ where self = item-y-then-len-2.result, other = item-x-then-len-2.result, result = sub-value.result; range-w0; range-w1; range-w2; range-w3; }
+    goal prove-then-len-3, line 329 : local-run-claim-3 args { old = steps.frame; new = args.frame.new; } args.env args.message deref-code.result steps.pc steps.gas in-Some.field-0.now len-len-in_3.result item-x-then-len-2.result item-y-then-len-2.result sub-value.result
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.engine.crate.needs use local-run-prove-then-len-3-goal
+      pub local-run-prove-then-len-3 {𝓁} : local-run-prove-then-len-3-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      local-run-prove-then-len-3 known = grind_qf
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 10.943s, Critical Path: 10.79s
+INFO: 6 processes: 9 action cache hit, 2 internal, 4 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

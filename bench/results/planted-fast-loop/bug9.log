@@ -1,0 +1,29 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 0 targets configured).
+[14 / 19] [Sched] Checking the theorem of //interp:engine
+[14 / 19] Checking the theorem of //interp:engine; 1s processwrapper-sandbox
+ERROR: /home/ubuntu/work/evm-rattle-l3fast/interp/BUILD.bazel:4:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 169 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: computed as far as they go, the two types differ only where one has `known.in-Some-small-2.field-0` (expected) and the other has `known.in-Some-small-2.field-0 + 1` (found), in 2 places
+   --> interp/proofs/FastRun.antt:659:38
+    |
+659 |       known.item-value.ensures.value known.write_word.ensures.value
+    |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      expected type `known.borrow-write_word.new ≡ overwritten known.steps.frame.memory known.in-Some-small-2.field-0 (big_endian 32 (word known.item-value.result))`
+      but this has type `local-write_word-ensures-as-written {𝓁} record {} known.this-call record {old = known.steps.frame.memory; new = known.borrow-write_word.new} (known.in-Some-small-2.field-0 + 1) known.item-value.result known.write_word.result`
+      the `_` at 655:173 was given its value when the text at 659:38–659:68 was checked; the `_` at 655:80 was given its value when the text at 659:7–659:37 was checked
+      (to paste this, add: from Rattle.engine.crate.contracts use local-write_word-ensures-as-written; from Rattle.engine.specs.Machine use overwritten)
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 10.442s, Critical Path: 10.31s
+INFO: 6 processes: 9 action cache hit, 2 internal, 4 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

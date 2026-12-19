@@ -1,0 +1,28 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 0 targets configured).
+[8 / 19] [Prepa] Checking the theorem of //interp:engine
+[14 / 19] Checking the theorem of //interp:engine; 1s processwrapper-sandbox
+ERROR: /home/ubuntu/work/evm-rattle-l3fast/interp/BUILD.bazel:4:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 169 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: expected type `known.len-len-in_96.result < 1024`, but this has type `known.len-len-in_96.result ≤ 1024`
+   --> interp/proofs/FastRun.antt:818:81
+    |
+818 |       known.prove.2 known.len-len-in_96.ensures.value known.if-gas-ge3-in_96.is known.if-len-le1024-then-gas-ge3.is known.prove-in-Some
+    |                                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      computed as far as they go, the two types are `suc known.len-len-in_96.result ≤ 1024` (expected) and `known.len-len-in_96.result ≤ 1024` (found)
+      `omega` may prove what is wanted; `omega h` also reads a term `h`
+      (to paste this, add: from Prim.Native.Nat use suc)
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 10.833s, Critical Path: 10.67s
+INFO: 6 processes: 9 action cache hit, 2 internal, 4 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

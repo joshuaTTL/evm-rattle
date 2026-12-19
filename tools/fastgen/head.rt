@@ -1,0 +1,293 @@
+//! The loop over the instructions that stay inside the frame, with the common ones done in place.
+//!
+//! This is the one file in which the fast interpreter and the plain one differ. `run` here has the
+//! contract of the plain `local::run`: it returns what the specification's run of the frame
+//! returns and leaves the same frame.
+//!
+//! `run` is the plain loop with the program counter and the gas that is left in local variables,
+//! and with an arm for each common instruction. An arm first looks whether the instruction
+//! completes: the operands are on the stack, the gas is there, the result has room, a jump lands
+//! on a destination, the memory already covers what is read or written. If so, the arm does the
+//! whole instruction as `ops::local` does it and goes round the loop. If not, it changes nothing,
+//! and the instruction takes the plain path after the `match`, like every instruction without an
+//! arm: the locals are written back to the frame, and then the loop stops if the instruction asks
+//! the host, or `ops::local` runs it and the locals are read again. So an arm never reports an
+//! error, and whatever stops an instruction is found by `ops::local`, on the frame that the plain
+//! interpreter has at that instruction.
+//!
+//! An arm touches the frame only after its test has held, so on the plain path the frame is the
+//! one that the loop had at the top. The proof rests on that: see `interp/NOTES-fast.md`.
+//!
+//! The arms do not look at `frame.running`, and none of their instructions changes it. `run` looks
+//! at it once at the start: a frame that is not running goes to `plain`, the plain loop.
+//!
+//! Nothing here can fail at run time: every position is looked up with a check, or comes after a
+//! test that the tactic uses to prove that it is inside.
+
+use crate::frame::{Exit, Frame, fault, position, small, words_of};
+use crate::ops::{self, Stop};
+use common::{Env, Message};
+use core::slice::copy_run;
+use u256::U256;
+
+ghost { use Rattle.u256.specs as u256specs };
+ghost { from native.List use get_or, set };
+ghost { from Rattle.u256.types use U256 };
+
+const BASE: u64 = 2;
+const VERY_LOW: u64 = 3;
+const LOW: u64 = 5;
+const MID: u64 = 8;
+const HIGH: u64 = 10;
+const JUMPDEST: u64 = 1;
+/// The most items that the stack holds.
+const LIMIT: usize = 1024;
+
+/// A copy of the word, read a limb at a time: the word plus a zero that the compiler can't see.
+///
+/// An arithmetic instruction leaves its result as four stores of 8 bytes. A plain copy of a
+/// `U256` reads all 32 bytes at once, and when it comes just after those stores, the processor
+/// has to wait for all four to reach the cache (a quarter of the time of a loop of arithmetic
+/// and SWAP1). The addition reads the four limbs one after another, each of which the processor
+/// takes from the store it has just done.
+#[inline(always)]
+fn limbs(word: &U256) -> U256
+    ensures { result ≡ word.now }
+{
+    let zero = core::hint::black_box(0u64);
+    word.add(U256::from_u64(zero))
+}
+
+/// The item at a place that the stack has.
+#[inline(always)]
+fn item(stack: &Vec<U256>, at: usize) -> U256
+    requires { at < length stack.now }
+    ensures { result ≡ get_or stack.now at specs.zero }
+{
+    stack[at]
+}
+
+/// Puts the result where the operand of an instruction that takes one was: on a stack of `len`
+/// items, at the top.
+#[inline(always)]
+fn put_1(stack: &mut Vec<U256>, len: usize, value: U256)
+    requires { (len ≡ length stack.old) × (1 ≤ len) }
+    ensures { stack.new ≡ set stack.old (len - 1) value }
+{
+    stack[len - 1] = value;
+}
+
+/// Takes the two operands off a stack of `len` items and puts the result on.
+#[inline(always)]
+fn put_2(stack: &mut Vec<U256>, len: usize, value: U256)
+    requires { (len ≡ length stack.old) × (2 ≤ len) }
+    ensures { stack.new ≡ take (len - 1) (set stack.old (len - 2) value) }
+{
+    stack[len - 2] = value;
+    stack.pop();
+}
+
+/// Takes the three operands off a stack of `len` items and puts the result on.
+#[inline(always)]
+fn put_3(stack: &mut Vec<U256>, len: usize, value: U256)
+    requires { (len ≡ length stack.old) × (3 ≤ len) }
+    ensures { stack.new ≡ take (len - 2) (set stack.old (len - 3) value) }
+{
+    stack[len - 3] = value;
+    stack.truncate(len - 2);
+}
+
+/// Exchanges the top of a stack of `len` items and the item that is `depth` below it.
+#[inline(always)]
+fn swap_items(stack: &mut Vec<U256>, len: usize, depth: usize)
+    requires { (len ≡ length stack.old) × (depth < len) }
+    ensures { stack.new ≡ set (set stack.old (len - 1) (get_or stack.old (len - 1 - depth) specs.zero)) (len - 1 - depth) (get_or stack.old (len - 1) specs.zero) }
+{
+    let above = limbs(&stack[len - 1]);
+    let below = stack[len - 1 - depth];
+    stack[len - 1] = below;
+    stack[len - 1 - depth] = above;
+}
+
+/// A length as a word.
+#[inline(always)]
+fn length(len: usize) -> U256
+    ensures { result ≡ u256specs.of_word len }
+{
+    U256::from_u64(len as u64)
+}
+
+/// The word at `start` of `bytes`, if all 32 bytes are inside.
+#[inline(always)]
+fn word_at(bytes: &[u8], start: usize) -> Option<U256>
+    ensures some { (value : U256) → result ≡ Some value → (start + 32 ≤ length bytes.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take 32 (drop start bytes.now)))) }
+{
+    let rest = match bytes.get(start..) {
+        Some(rest) => rest,
+        None => return None,
+    };
+    match rest.first_chunk::<32>() {
+        Some(chunk) => Some(U256::from_be_bytes(*chunk)),
+        None => None,
+    }
+}
+
+/// Whether all 32 bytes from `start` are inside `bytes`.
+#[inline(always)]
+fn holds_word(bytes: &[u8], start: usize) -> bool
+    ensures { result ≡ true → start + 32 ≤ length bytes.now }
+{
+    match bytes.get(start..) {
+        Some(rest) => rest.len() >= 32,
+        None => false,
+    }
+}
+
+/// Writes the word as 32 bytes from `start`, the most significant first, into memory that holds
+/// them.
+#[inline(always)]
+fn write_word(memory: &mut Vec<u8>, start: usize, value: U256)
+    requires { start + 32 ≤ length memory.old }
+    ensures { memory.new ≡ specs.overwritten memory.old start (u256specs.big_endian 32 (u256specs.word value)) }
+{
+    let rest = match memory.get_mut(start..) {
+        Some(rest) => rest,
+        None => return,
+    };
+    let chunk = match rest.get_mut(..32) {
+        Some(chunk) => chunk,
+        None => return,
+    };
+    chunk.copy_from_slice(&value.to_be_bytes());
+}
+
+/// Writes one byte into memory that holds it.
+#[inline(always)]
+fn write_byte(memory: &mut Vec<u8>, start: usize, byte: u8)
+    requires { start < length memory.old }
+    ensures { memory.new ≡ set memory.old start byte }
+{
+    memory[start] = byte;
+}
+
+/// MCOPY's gas in memory that needs not grow: 3 and 3 for each word.
+#[inline(always)]
+fn copy_cost(size: usize) -> u64
+    ensures { size ≤ 4294967296 → result ≡ 3 * specs.words size + 3 }
+{
+    words_of(size).saturating_mul(3).saturating_add(VERY_LOW)
+}
+
+/// Copies `size` bytes of the memory from `source` to `destination`, in memory that holds both
+/// ranges. The ranges may overlap: the bytes written are those that the source range had.
+#[inline(always)]
+fn copy_bytes(memory: &mut Vec<u8>, source: usize, destination: usize, size: usize)
+    requires { (source + size ≤ length memory.old) × (destination + size ≤ length memory.old) }
+    ensures { memory.new ≡ specs.overwritten memory.old destination (take size (drop source memory.old)) }
+{
+    copy_run(memory, source, destination, size);
+}
+
+/// The low `count` bytes of the limb: all of it for a count of 8 or more.
+#[inline(always)]
+fn low_bytes(limb: u64, count: usize) -> u64
+    ensures { result ≡ limb % 2 ^ (8 * min count 8) }
+{
+    if count >= 8 {
+        limb
+    } else {
+        limb % (1u64 << (8 * count))
+    }
+}
+
+/// The big-endian number in the `count` bytes of the code that end at `end`, for a count from 1 to
+/// 32: what `U256::from_be_slice` gives for them. `None` if the code does not hold them all.
+///
+/// Where the code has 32 bytes that end there, they are read as one word, and the bytes before
+/// the last `count` are masked off. That takes a few instructions where reading a byte at a time
+/// takes a dozen for each byte. Near the start of the code, the bytes are read one at a time.
+#[inline(always)]
+fn immediate(code: &[u8], end: usize, count: usize) -> Option<U256>
+    requires { (1 ≤ count) × (count ≤ 32) × (count ≤ end) }
+    ensures some { (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M)) }
+{
+    if let Some(from) = end.checked_sub(32) {
+        if let Some(part) = code.get(from..end) {
+            if let Some(chunk) = part.first_chunk::<32>() {
+                let word = U256::from_be_bytes(*chunk);
+                return Some(U256 {
+                    w0: low_bytes(word.w0, count),
+                    w1: low_bytes(word.w1, count.saturating_sub(8)),
+                    w2: low_bytes(word.w2, count.saturating_sub(16)),
+                    w3: low_bytes(word.w3, count.saturating_sub(24)),
+                });
+            }
+        }
+    }
+    early(code, end, count)
+}
+
+/// The same number, read a byte at a time: for data that end in the first 32 bytes of the code.
+/// Not inlined, so that the arms of the 31 instructions stay small.
+#[inline(never)]
+fn early(code: &[u8], end: usize, count: usize) -> Option<U256>
+    requires { count ≤ end }
+    ensures some { (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M)) }
+{
+    let bytes = match code.get(end - count..end) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    Some(U256::from_be_slice(bytes))
+}
+
+/// The plain interpreter's loop, word for word (its `local::run`). `run` uses it for a frame that
+/// is not running when it comes in.
+fn plain(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit>
+    ensures meaning { (fuel : ℕ) (outcome : specs.Outcome) → specs.run fuel env.now message.now frame.old ≡ Some outcome → specs.Ends outcome result frame.new }
+    ensures whole { specs.Ends (specs.run_frame env.now message.now frame.old) result frame.new }
+{
+    while frame.pc < message.code.len() {
+        let op = match message.code.get(frame.pc) {
+            Some(op) => *op,
+            None => return Err(fault()),
+        };
+        prove! { op ≡ specs.opcode message.now.code frame.old };
+        if ops::asks_host(op) {
+            return Ok(Stop::Host(op));
+        }
+        let before = frame.gas_left;
+        ops::local(frame, env, message, op)?;
+        if !frame.running {
+            return Ok(Stop::Done);
+        }
+        if frame.gas_left >= before {
+            return Err(fault());
+        }
+    }
+    Ok(Stop::Done)
+}
+
+/// Runs instructions until one stops the frame, the code ends, or the instruction at the counter
+/// asks the host. That instruction is not run: the caller runs it and comes back.
+///
+/// The loop ends because the gas that is left goes down: every arm takes gas, and for the
+/// instructions that go to `ops::local`, the loop checks that it did, as the plain loop does.
+pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit>
+    ensures meaning { (fuel : ℕ) (outcome : specs.Outcome) → specs.run fuel env.now message.now frame.old ≡ Some outcome → specs.Ends outcome result frame.new }
+    ensures whole { specs.Ends (specs.run_frame env.now message.now frame.old) result frame.new }
+{
+    if !frame.running {
+        return plain(frame, env, message);
+    }
+    let code: &[u8] = &message.code;
+    let mut pc = frame.pc;
+    let mut gas = frame.gas_left;
+    'steps: loop {
+        let op = match code.get(pc) {
+            Some(op) => *op,
+            None => break,
+        };
+        // The instruction is inside the code, and it is the one that the specification reads.
+        prove! { (pc < length message.now.code) × (op ≡ get_or message.now.code pc 0) × (pc < 9223372036854775808) };
+        match op {

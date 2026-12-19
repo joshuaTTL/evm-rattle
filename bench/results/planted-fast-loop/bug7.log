@@ -1,0 +1,26 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 0 targets configured).
+[14 / 19] Checking the theorem of //interp:engine; 0s processwrapper-sandbox
+ERROR: /home/ubuntu/work/evm-rattle-l3fast/interp/BUILD.bazel:4:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 169 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: record `Rattle.engine.crate.needs.local-run-known-427` has no field `if-is_jump_destination` (did you mean `is_jump_destination`?)
+   --> interp/proofs/FastRun.antt:688:52
+    |
+688 |       known.is_jump_destination.ensures.value known.if-is_jump_destination.is
+    |                                                    ^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-then`, `gas`, `before`, `borrow-pop-then`, `pop-then`, `ranges-returned-frame-stack`, `after-if-is_jump_destination-then-len-ge1`, `is_jump_destination`, `at-overflow_sub-to`, `item-to`, `position-target`, `if-len-ge1-then-gas-ge8`, `if-gas-ge8-in_86`, `in_86`, `len-len-in_86`, `at-prove`, `prove`, `in-Some`, `ranges-op`,
+        `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+found 1 error
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 10.767s, Critical Path: 10.63s
+INFO: 6 processes: 9 action cache hit, 2 internal, 4 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully

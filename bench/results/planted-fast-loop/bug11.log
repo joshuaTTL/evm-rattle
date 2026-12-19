@@ -1,0 +1,282 @@
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+Analyzing: target //cli:evm-rattle (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //cli:evm-rattle (0 packages loaded, 0 targets configured).
+[14 / 19] Checking the theorem of //interp:engine; 0s processwrapper-sandbox
+ERROR: /home/ubuntu/work/evm-rattle-l3fast/interp/BUILD.bazel:4:15: Checking the theorem of //interp:engine failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //interp:engine) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name engine --output bazel-out/k8-fastbuild/bin/interp/engine.theorem --threads 12 --logic-hashes ... (remaining 169 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: record `Rattle.engine.crate.needs.local-run-known-523` has no field `get-then-len-lt1024` (did you mean `get-then-len-le1024`?) (an operator that touches a label is read as a part of it)
+   --> interp/proofs/FastRun.antt:802:45
+    |
+802 |   let got = rw known.in-Some-get.is at known.get-then-len-lt1024.ensures.value in
+    |                                             ^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-cast-value`, `from_u64-value-in-Some`, `before`, `ranges-byte`, `in-Some-get`, `at-overflow_add-pc-then-len-le1024-4`, `get-then-len-le1024`, `if-len-le1024-then-gas-ge3`, `if-gas-ge3-in_96`, `in_96`, `len-len-in_96`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`,
+        `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-526` has no field `if-len-lt1024-then-gas-ge3` (did you mean `if-len-le1024-then-gas-ge3`?)
+   --> interp/proofs/FastRun.antt:818:86
+    |
+818 |       known.prove.2 known.len-len-in_96.ensures.value known.if-gas-ge3-in_96.is known.if-len-lt1024-then-gas-ge3.is known.prove-in-Some
+    |                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_add-pc-in-Some-3`, `pc`, `at-overflow_sub-gas-in-Some-3`, `gas`, `at-prove-in-Some`, `prove-in-Some`, `borrow-push-in-Some`, `push-in-Some`, `ranges-returned-frame-stack`, `at-cast-value`, `from_u64-value-in-Some`, `before`, `ranges-byte`, `in-Some-get`, `at-overflow_add-pc-then-len-le1024-4`, `get-then-len-le1024`,
+        `if-len-le1024-then-gas-ge3`, `if-gas-ge3-in_96`, `in_96`, `len-len-in_96`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-537` has no field `if-len-lt1024-then-gas-ge3-2` (did you mean `if-len-lt1024-then-gas-ge3`?) (an operator that touches a label is read as a part of it)
+   --> interp/proofs/FastRun.antt:834:86
+    |
+834 |       known.prove.2 known.len-len-in_97.ensures.value known.if-gas-ge3-in_97.is known.if-len-lt1024-then-gas-ge3-2.is low high
+    |                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-4`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-2`, `push-in-Some-2`, `ranges-returned-frame-stack`, `in-Some-immediate`, `at-immediate-requires`, `immediate`, `if-len-lt1024-then-gas-ge3`, `if-gas-ge3-in_97`, `at-overflow_add-end`, `end`, `len-len-in_97`, `in_97`, `at-prove`, `prove`, `in-Some`, `ranges-op`,
+        `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-548` has no field `if-len-lt1024-then-gas-ge3-3` (did you mean `if-len-lt1024-then-gas-ge3-2`?)
+   --> interp/proofs/FastRun.antt:850:86
+    |
+850 |       known.prove.2 known.len-len-in_98.ensures.value known.if-gas-ge3-in_98.is known.if-len-lt1024-then-gas-ge3-3.is low high
+    |                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-5`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-3`, `push-in-Some-3`, `ranges-returned-frame-stack`, `in-Some-immediate-2`, `at-immediate-then-len-lt1024-requires`, `immediate-then-len-lt1024`, `if-len-lt1024-then-gas-ge3-2`, `if-gas-ge3-in_98`, `at-overflow_add-end-in_98`, `end`, `len-len-in_98`, `in_98`, `at-prove`,
+        `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-559` has no field `if-len-lt1024-then-gas-ge3-4` (did you mean `if-len-lt1024-then-gas-ge3-3`?)
+   --> interp/proofs/FastRun.antt:866:86
+    |
+866 |       known.prove.2 known.len-len-in_99.ensures.value known.if-gas-ge3-in_99.is known.if-len-lt1024-then-gas-ge3-4.is low high
+    |                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-6`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-4`, `push-in-Some-4`, `ranges-returned-frame-stack`, `in-Some-immediate-3`, `at-immediate-then-len-lt1024-2-requires`, `immediate-then-len-lt1024-2`, `if-len-lt1024-then-gas-ge3-3`, `if-gas-ge3-in_99`, `at-overflow_add-end-in_99`, `end`, `len-len-in_99`, `in_99`,
+        `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-570` has no field `if-len-lt1024-then-gas-ge3-5` (did you mean `if-len-lt1024-then-gas-ge3-4`?)
+   --> interp/proofs/FastRun.antt:882:88
+    |
+882 |       known.prove.2 known.len-len-in_100.ensures.value known.if-gas-ge3-in_100.is known.if-len-lt1024-then-gas-ge3-5.is low high
+    |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-7`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-5`, `push-in-Some-5`, `ranges-returned-frame-stack`, `in-Some-immediate-4`, `at-immediate-then-len-lt1024-3-requires`, `immediate-then-len-lt1024-3`, `if-len-lt1024-then-gas-ge3-4`, `if-gas-ge3-in_100`, `at-overflow_add-end-in_100`, `end`, `len-len-in_100`, `in_100`,
+        `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-581` has no field `if-len-lt1024-then-gas-ge3-6` (did you mean `if-len-lt1024-then-gas-ge3-5`?)
+   --> interp/proofs/FastRun.antt:898:88
+    |
+898 |       known.prove.2 known.len-len-in_101.ensures.value known.if-gas-ge3-in_101.is known.if-len-lt1024-then-gas-ge3-6.is low high
+    |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-8`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-6`, `push-in-Some-6`, `ranges-returned-frame-stack`, `in-Some-immediate-5`, `at-immediate-then-len-lt1024-4-requires`, `immediate-then-len-lt1024-4`, `if-len-lt1024-then-gas-ge3-5`, `if-gas-ge3-in_101`, `at-overflow_add-end-in_101`, `end`, `len-len-in_101`, `in_101`,
+        `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-592` has no field `if-len-lt1024-then-gas-ge3-7` (did you mean `if-len-lt1024-then-gas-ge3-6`?)
+   --> interp/proofs/FastRun.antt:914:88
+    |
+914 |       known.prove.2 known.len-len-in_102.ensures.value known.if-gas-ge3-in_102.is known.if-len-lt1024-then-gas-ge3-7.is low high
+    |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-9`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-7`, `push-in-Some-7`, `ranges-returned-frame-stack`, `in-Some-immediate-6`, `at-immediate-then-len-lt1024-5-requires`, `immediate-then-len-lt1024-5`, `if-len-lt1024-then-gas-ge3-6`, `if-gas-ge3-in_102`, `at-overflow_add-end-in_102`, `end`, `len-len-in_102`, `in_102`,
+        `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-603` has no field `if-len-lt1024-then-gas-ge3-8` (did you mean `if-len-lt1024-then-gas-ge3-7`?)
+   --> interp/proofs/FastRun.antt:930:88
+    |
+930 |       known.prove.2 known.len-len-in_103.ensures.value known.if-gas-ge3-in_103.is known.if-len-lt1024-then-gas-ge3-8.is low high
+    |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-10`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-8`, `push-in-Some-8`, `ranges-returned-frame-stack`, `in-Some-immediate-7`, `at-immediate-then-len-lt1024-6-requires`, `immediate-then-len-lt1024-6`, `if-len-lt1024-then-gas-ge3-7`, `if-gas-ge3-in_103`, `at-overflow_add-end-in_103`, `end`, `len-len-in_103`, `in_103`,
+        `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-614` has no field `if-len-lt1024-then-gas-ge3-9` (did you mean `if-len-lt1024-then-gas-ge3-8`?)
+   --> interp/proofs/FastRun.antt:946:88
+    |
+946 |       known.prove.2 known.len-len-in_104.ensures.value known.if-gas-ge3-in_104.is known.if-len-lt1024-then-gas-ge3-9.is low high
+    |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-11`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-9`, `push-in-Some-9`, `ranges-returned-frame-stack`, `in-Some-immediate-8`, `at-immediate-then-len-lt1024-7-requires`, `immediate-then-len-lt1024-7`, `if-len-lt1024-then-gas-ge3-8`, `if-gas-ge3-in_104`, `at-overflow_add-end-in_104`, `end`, `len-len-in_104`, `in_104`,
+        `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-625` has no field `if-len-lt1024-then-gas-ge3-10` (did you mean `if-len-lt1024-then-gas-ge3-9`?)
+   --> interp/proofs/FastRun.antt:962:88
+    |
+962 |       known.prove.2 known.len-len-in_105.ensures.value known.if-gas-ge3-in_105.is known.if-len-lt1024-then-gas-ge3-10.is low high
+    |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-12`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-10`, `push-in-Some-10`, `ranges-returned-frame-stack`, `in-Some-immediate-9`, `at-immediate-then-len-lt1024-8-requires`, `immediate-then-len-lt1024-8`, `if-len-lt1024-then-gas-ge3-9`, `if-gas-ge3-in_105`, `at-overflow_add-end-in_105`, `end`, `len-len-in_105`, `in_105`,
+        `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-636` has no field `if-len-lt1024-then-gas-ge3-11` (did you mean `if-len-lt1024-then-gas-ge3-10`?)
+   --> interp/proofs/FastRun.antt:978:88
+    |
+978 |       known.prove.2 known.len-len-in_106.ensures.value known.if-gas-ge3-in_106.is known.if-len-lt1024-then-gas-ge3-11.is low high
+    |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-13`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-11`, `push-in-Some-11`, `ranges-returned-frame-stack`, `in-Some-immediate-10`, `at-immediate-then-len-lt1024-9-requires`, `immediate-then-len-lt1024-9`, `if-len-lt1024-then-gas-ge3-10`, `if-gas-ge3-in_106`, `at-overflow_add-end-in_106`, `end`, `len-len-in_106`, `in_106`,
+        `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-647` has no field `if-len-lt1024-then-gas-ge3-12` (did you mean `if-len-lt1024-then-gas-ge3-11`?)
+   --> interp/proofs/FastRun.antt:994:88
+    |
+994 |       known.prove.2 known.len-len-in_107.ensures.value known.if-gas-ge3-in_107.is known.if-len-lt1024-then-gas-ge3-12.is low high
+    |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-14`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-12`, `push-in-Some-12`, `ranges-returned-frame-stack`, `in-Some-immediate-11`, `at-immediate-then-len-lt1024-10-requires`, `immediate-then-len-lt1024-10`, `if-len-lt1024-then-gas-ge3-11`, `if-gas-ge3-in_107`, `at-overflow_add-end-in_107`, `end`, `len-len-in_107`,
+        `in_107`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-658` has no field `if-len-lt1024-then-gas-ge3-13` (did you mean `if-len-lt1024-then-gas-ge3-12`?)
+    --> interp/proofs/FastRun.antt:1010:88
+     |
+1010 |       known.prove.2 known.len-len-in_108.ensures.value known.if-gas-ge3-in_108.is known.if-len-lt1024-then-gas-ge3-13.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-15`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-13`, `push-in-Some-13`, `ranges-returned-frame-stack`, `in-Some-immediate-12`, `at-immediate-then-len-lt1024-11-requires`, `immediate-then-len-lt1024-11`, `if-len-lt1024-then-gas-ge3-12`, `if-gas-ge3-in_108`, `at-overflow_add-end-in_108`, `end`, `len-len-in_108`,
+        `in_108`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-669` has no field `if-len-lt1024-then-gas-ge3-14` (did you mean `if-len-lt1024-then-gas-ge3-13`?)
+    --> interp/proofs/FastRun.antt:1026:88
+     |
+1026 |       known.prove.2 known.len-len-in_109.ensures.value known.if-gas-ge3-in_109.is known.if-len-lt1024-then-gas-ge3-14.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-16`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-14`, `push-in-Some-14`, `ranges-returned-frame-stack`, `in-Some-immediate-13`, `at-immediate-then-len-lt1024-12-requires`, `immediate-then-len-lt1024-12`, `if-len-lt1024-then-gas-ge3-13`, `if-gas-ge3-in_109`, `at-overflow_add-end-in_109`, `end`, `len-len-in_109`,
+        `in_109`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-680` has no field `if-len-lt1024-then-gas-ge3-15` (did you mean `if-len-lt1024-then-gas-ge3-14`?)
+    --> interp/proofs/FastRun.antt:1042:88
+     |
+1042 |       known.prove.2 known.len-len-in_110.ensures.value known.if-gas-ge3-in_110.is known.if-len-lt1024-then-gas-ge3-15.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-17`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-15`, `push-in-Some-15`, `ranges-returned-frame-stack`, `in-Some-immediate-14`, `at-immediate-then-len-lt1024-13-requires`, `immediate-then-len-lt1024-13`, `if-len-lt1024-then-gas-ge3-14`, `if-gas-ge3-in_110`, `at-overflow_add-end-in_110`, `end`, `len-len-in_110`,
+        `in_110`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-691` has no field `if-len-lt1024-then-gas-ge3-16` (did you mean `if-len-lt1024-then-gas-ge3-15`?)
+    --> interp/proofs/FastRun.antt:1058:88
+     |
+1058 |       known.prove.2 known.len-len-in_111.ensures.value known.if-gas-ge3-in_111.is known.if-len-lt1024-then-gas-ge3-16.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-18`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-16`, `push-in-Some-16`, `ranges-returned-frame-stack`, `in-Some-immediate-15`, `at-immediate-then-len-lt1024-14-requires`, `immediate-then-len-lt1024-14`, `if-len-lt1024-then-gas-ge3-15`, `if-gas-ge3-in_111`, `at-overflow_add-end-in_111`, `end`, `len-len-in_111`,
+        `in_111`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-702` has no field `if-len-lt1024-then-gas-ge3-17` (did you mean `if-len-lt1024-then-gas-ge3-16`?)
+    --> interp/proofs/FastRun.antt:1074:88
+     |
+1074 |       known.prove.2 known.len-len-in_112.ensures.value known.if-gas-ge3-in_112.is known.if-len-lt1024-then-gas-ge3-17.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-19`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-17`, `push-in-Some-17`, `ranges-returned-frame-stack`, `in-Some-immediate-16`, `at-immediate-then-len-lt1024-15-requires`, `immediate-then-len-lt1024-15`, `if-len-lt1024-then-gas-ge3-16`, `if-gas-ge3-in_112`, `at-overflow_add-end-in_112`, `end`, `len-len-in_112`,
+        `in_112`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-713` has no field `if-len-lt1024-then-gas-ge3-18` (did you mean `if-len-lt1024-then-gas-ge3-17`?)
+    --> interp/proofs/FastRun.antt:1090:88
+     |
+1090 |       known.prove.2 known.len-len-in_113.ensures.value known.if-gas-ge3-in_113.is known.if-len-lt1024-then-gas-ge3-18.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-20`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-18`, `push-in-Some-18`, `ranges-returned-frame-stack`, `in-Some-immediate-17`, `at-immediate-then-len-lt1024-16-requires`, `immediate-then-len-lt1024-16`, `if-len-lt1024-then-gas-ge3-17`, `if-gas-ge3-in_113`, `at-overflow_add-end-in_113`, `end`, `len-len-in_113`,
+        `in_113`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-724` has no field `if-len-lt1024-then-gas-ge3-19` (did you mean `if-len-lt1024-then-gas-ge3-18`?)
+    --> interp/proofs/FastRun.antt:1106:88
+     |
+1106 |       known.prove.2 known.len-len-in_114.ensures.value known.if-gas-ge3-in_114.is known.if-len-lt1024-then-gas-ge3-19.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-21`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-19`, `push-in-Some-19`, `ranges-returned-frame-stack`, `in-Some-immediate-18`, `at-immediate-then-len-lt1024-17-requires`, `immediate-then-len-lt1024-17`, `if-len-lt1024-then-gas-ge3-18`, `if-gas-ge3-in_114`, `at-overflow_add-end-in_114`, `end`, `len-len-in_114`,
+        `in_114`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-735` has no field `if-len-lt1024-then-gas-ge3-20` (did you mean `if-len-lt1024-then-gas-ge3-19`?)
+    --> interp/proofs/FastRun.antt:1122:88
+     |
+1122 |       known.prove.2 known.len-len-in_115.ensures.value known.if-gas-ge3-in_115.is known.if-len-lt1024-then-gas-ge3-20.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-22`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-20`, `push-in-Some-20`, `ranges-returned-frame-stack`, `in-Some-immediate-19`, `at-immediate-then-len-lt1024-18-requires`, `immediate-then-len-lt1024-18`, `if-len-lt1024-then-gas-ge3-19`, `if-gas-ge3-in_115`, `at-overflow_add-end-in_115`, `end`, `len-len-in_115`,
+        `in_115`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-746` has no field `if-len-lt1024-then-gas-ge3-21` (did you mean `if-len-lt1024-then-gas-ge3-20`?)
+    --> interp/proofs/FastRun.antt:1138:88
+     |
+1138 |       known.prove.2 known.len-len-in_116.ensures.value known.if-gas-ge3-in_116.is known.if-len-lt1024-then-gas-ge3-21.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-23`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-21`, `push-in-Some-21`, `ranges-returned-frame-stack`, `in-Some-immediate-20`, `at-immediate-then-len-lt1024-19-requires`, `immediate-then-len-lt1024-19`, `if-len-lt1024-then-gas-ge3-20`, `if-gas-ge3-in_116`, `at-overflow_add-end-in_116`, `end`, `len-len-in_116`,
+        `in_116`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-757` has no field `if-len-lt1024-then-gas-ge3-22` (did you mean `if-len-lt1024-then-gas-ge3-21`?)
+    --> interp/proofs/FastRun.antt:1154:88
+     |
+1154 |       known.prove.2 known.len-len-in_117.ensures.value known.if-gas-ge3-in_117.is known.if-len-lt1024-then-gas-ge3-22.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-24`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-22`, `push-in-Some-22`, `ranges-returned-frame-stack`, `in-Some-immediate-21`, `at-immediate-then-len-lt1024-20-requires`, `immediate-then-len-lt1024-20`, `if-len-lt1024-then-gas-ge3-21`, `if-gas-ge3-in_117`, `at-overflow_add-end-in_117`, `end`, `len-len-in_117`,
+        `in_117`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-768` has no field `if-len-lt1024-then-gas-ge3-23` (did you mean `if-len-lt1024-then-gas-ge3-22`?)
+    --> interp/proofs/FastRun.antt:1170:88
+     |
+1170 |       known.prove.2 known.len-len-in_118.ensures.value known.if-gas-ge3-in_118.is known.if-len-lt1024-then-gas-ge3-23.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-25`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-23`, `push-in-Some-23`, `ranges-returned-frame-stack`, `in-Some-immediate-22`, `at-immediate-then-len-lt1024-21-requires`, `immediate-then-len-lt1024-21`, `if-len-lt1024-then-gas-ge3-22`, `if-gas-ge3-in_118`, `at-overflow_add-end-in_118`, `end`, `len-len-in_118`,
+        `in_118`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-779` has no field `if-len-lt1024-then-gas-ge3-24` (did you mean `if-len-lt1024-then-gas-ge3-23`?)
+    --> interp/proofs/FastRun.antt:1186:88
+     |
+1186 |       known.prove.2 known.len-len-in_119.ensures.value known.if-gas-ge3-in_119.is known.if-len-lt1024-then-gas-ge3-24.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-26`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-24`, `push-in-Some-24`, `ranges-returned-frame-stack`, `in-Some-immediate-23`, `at-immediate-then-len-lt1024-22-requires`, `immediate-then-len-lt1024-22`, `if-len-lt1024-then-gas-ge3-23`, `if-gas-ge3-in_119`, `at-overflow_add-end-in_119`, `end`, `len-len-in_119`,
+        `in_119`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-790` has no field `if-len-lt1024-then-gas-ge3-25` (did you mean `if-len-lt1024-then-gas-ge3-24`?)
+    --> interp/proofs/FastRun.antt:1202:88
+     |
+1202 |       known.prove.2 known.len-len-in_120.ensures.value known.if-gas-ge3-in_120.is known.if-len-lt1024-then-gas-ge3-25.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-27`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-25`, `push-in-Some-25`, `ranges-returned-frame-stack`, `in-Some-immediate-24`, `at-immediate-then-len-lt1024-23-requires`, `immediate-then-len-lt1024-23`, `if-len-lt1024-then-gas-ge3-24`, `if-gas-ge3-in_120`, `at-overflow_add-end-in_120`, `end`, `len-len-in_120`,
+        `in_120`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-801` has no field `if-len-lt1024-then-gas-ge3-26` (did you mean `if-len-lt1024-then-gas-ge3-25`?)
+    --> interp/proofs/FastRun.antt:1218:88
+     |
+1218 |       known.prove.2 known.len-len-in_121.ensures.value known.if-gas-ge3-in_121.is known.if-len-lt1024-then-gas-ge3-26.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-28`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-26`, `push-in-Some-26`, `ranges-returned-frame-stack`, `in-Some-immediate-25`, `at-immediate-then-len-lt1024-24-requires`, `immediate-then-len-lt1024-24`, `if-len-lt1024-then-gas-ge3-25`, `if-gas-ge3-in_121`, `at-overflow_add-end-in_121`, `end`, `len-len-in_121`,
+        `in_121`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-812` has no field `if-len-lt1024-then-gas-ge3-27` (did you mean `if-len-lt1024-then-gas-ge3-26`?)
+    --> interp/proofs/FastRun.antt:1234:88
+     |
+1234 |       known.prove.2 known.len-len-in_122.ensures.value known.if-gas-ge3-in_122.is known.if-len-lt1024-then-gas-ge3-27.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-29`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-27`, `push-in-Some-27`, `ranges-returned-frame-stack`, `in-Some-immediate-26`, `at-immediate-then-len-lt1024-25-requires`, `immediate-then-len-lt1024-25`, `if-len-lt1024-then-gas-ge3-26`, `if-gas-ge3-in_122`, `at-overflow_add-end-in_122`, `end`, `len-len-in_122`,
+        `in_122`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-823` has no field `if-len-lt1024-then-gas-ge3-28` (did you mean `if-len-lt1024-then-gas-ge3-27`?)
+    --> interp/proofs/FastRun.antt:1250:88
+     |
+1250 |       known.prove.2 known.len-len-in_123.ensures.value known.if-gas-ge3-in_123.is known.if-len-lt1024-then-gas-ge3-28.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-30`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-28`, `push-in-Some-28`, `ranges-returned-frame-stack`, `in-Some-immediate-27`, `at-immediate-then-len-lt1024-26-requires`, `immediate-then-len-lt1024-26`, `if-len-lt1024-then-gas-ge3-27`, `if-gas-ge3-in_123`, `at-overflow_add-end-in_123`, `end`, `len-len-in_123`,
+        `in_123`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-834` has no field `if-len-lt1024-then-gas-ge3-29` (did you mean `if-len-lt1024-then-gas-ge3-28`?)
+    --> interp/proofs/FastRun.antt:1266:88
+     |
+1266 |       known.prove.2 known.len-len-in_124.ensures.value known.if-gas-ge3-in_124.is known.if-len-lt1024-then-gas-ge3-29.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-31`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-29`, `push-in-Some-29`, `ranges-returned-frame-stack`, `in-Some-immediate-28`, `at-immediate-then-len-lt1024-27-requires`, `immediate-then-len-lt1024-27`, `if-len-lt1024-then-gas-ge3-28`, `if-gas-ge3-in_124`, `at-overflow_add-end-in_124`, `end`, `len-len-in_124`,
+        `in_124`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-845` has no field `if-len-lt1024-then-gas-ge3-30` (did you mean `if-len-lt1024-then-gas-ge3-29`?)
+    --> interp/proofs/FastRun.antt:1282:88
+     |
+1282 |       known.prove.2 known.len-len-in_125.ensures.value known.if-gas-ge3-in_125.is known.if-len-lt1024-then-gas-ge3-30.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-32`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-30`, `push-in-Some-30`, `ranges-returned-frame-stack`, `in-Some-immediate-29`, `at-immediate-then-len-lt1024-28-requires`, `immediate-then-len-lt1024-28`, `if-len-lt1024-then-gas-ge3-29`, `if-gas-ge3-in_125`, `at-overflow_add-end-in_125`, `end`, `len-len-in_125`,
+        `in_125`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-856` has no field `if-len-lt1024-then-gas-ge3-31` (did you mean `if-len-lt1024-then-gas-ge3-30`?)
+    --> interp/proofs/FastRun.antt:1298:88
+     |
+1298 |       known.prove.2 known.len-len-in_126.ensures.value known.if-gas-ge3-in_126.is known.if-len-lt1024-then-gas-ge3-31.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-33`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-31`, `push-in-Some-31`, `ranges-returned-frame-stack`, `in-Some-immediate-30`, `at-immediate-then-len-lt1024-29-requires`, `immediate-then-len-lt1024-29`, `if-len-lt1024-then-gas-ge3-30`, `if-gas-ge3-in_126`, `at-overflow_add-end-in_126`, `end`, `len-len-in_126`,
+        `in_126`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+error: record `Rattle.engine.crate.needs.local-run-known-867` has no field `if-len-lt1024-then-gas-ge3-32` (did you mean `if-len-lt1024-then-gas-ge3-31`?)
+    --> interp/proofs/FastRun.antt:1314:88
+     |
+1314 |       known.prove.2 known.len-len-in_127.ensures.value known.if-gas-ge3-in_127.is known.if-len-lt1024-then-gas-ge3-32.is low high
+     |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `at-overflow_sub-gas-in-Some-34`, `gas`, `before`, `ranges-value`, `borrow-push-in-Some-32`, `push-in-Some-32`, `ranges-returned-frame-stack`, `in-Some-immediate-31`, `at-immediate-then-len-lt1024-30-requires`, `immediate-then-len-lt1024-30`, `if-len-lt1024-then-gas-ge3-31`, `if-gas-ge3-in_127`, `at-overflow_add-end-in_127`, `end`, `len-len-in_127`,
+        `in_127`, `at-prove`, `prove`, `in-Some`, `ranges-op`, `ranges-steps`, `get`, `at-steps-init`, `steps`, `deref-code`, `if-not-running`, `this-call`, `args`, `target`, `target-width`, `wide_words`, `ranges`
+
+found 33 errors
+INFO: Found 1 target...
+Target //cli:evm-rattle failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 10.459s, Critical Path: 10.33s
+INFO: 6 processes: 9 action cache hit, 2 internal, 4 processwrapper-sandbox.
+ERROR: Build did NOT complete successfully
