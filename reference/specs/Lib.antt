@@ -17,3 +17,6 @@ pub mod Run
 pub from Rattle.engine.specs.Run use *
 pub mod Calls
 pub from Rattle.engine.specs.Calls use *
+-- The pure rules of the instructions that ask the host.
+pub mod Rules
+pub from Rattle.engine.specs.Rules use *

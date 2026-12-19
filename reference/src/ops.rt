@@ -87,7 +87,15 @@ fn length(len: usize) -> U256
 
 /// The gas for touching the address, which becomes warm: `WARM_ACCESS` or `COLD_ACCOUNT_ACCESS`.
 pub fn access_cost(host: &mut Host, index: usize) -> u64 {
-    if host.warm_account(index) { WARM_ACCESS } else { COLD_ACCOUNT_ACCESS }
+    account_access_gas(host.warm_account(index))
+}
+
+/// The gas for touching an address, from whether it was accessed before.
+#[inline]
+pub fn account_access_gas(warm: bool) -> u64
+    ensures rule { result ≡ specs.account_access_gas warm }
+{
+    if warm { WARM_ACCESS } else { COLD_ACCOUNT_ACCESS }
 }
 
 /// What an instruction pays for its memory: the range, the size that the memory grows to, and the
@@ -607,6 +615,38 @@ fn sload(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
     done(frame, value)
 }
 
+/// The gas of SSTORE, from the slot's value at the start of the transaction, its value now, the
+/// new value, and whether the slot was accessed before.
+#[inline]
+fn sstore_gas(original: U256, current: U256, new_value: U256, warm: bool) -> u64
+    ensures rule { result ≡ specs.sstore_gas (u256specs.word original) (u256specs.word current) (u256specs.word new_value) warm }
+{
+    let access = if warm { 0 } else { COLD_STORAGE_ACCESS };
+    let change = if original.eq(current) && !current.eq(new_value) {
+        if original.is_zero() { STORAGE_SET } else { STORAGE_RESET }
+    } else {
+        WARM_ACCESS
+    };
+    access + change
+}
+
+/// What SSTORE adds to the refund counter, and what it takes from it.
+#[inline]
+fn sstore_refund(original: U256, current: U256, new_value: U256) -> (u64, u64)
+    ensures added { result.0 ≡ specs.sstore_refund_added (u256specs.word original) (u256specs.word current) (u256specs.word new_value) }
+    ensures removed { result.1 ≡ specs.sstore_refund_removed (u256specs.word original) (u256specs.word current) (u256specs.word new_value) }
+{
+    let cleared =
+        if !original.is_zero() && !current.is_zero() && new_value.is_zero() { REFUND_STORAGE_CLEAR } else { 0 };
+    let removed = if !original.is_zero() && current.is_zero() { REFUND_STORAGE_CLEAR } else { 0 };
+    let restored = if original.eq(new_value) {
+        if original.is_zero() { REFUND_SET_UNDONE } else { REFUND_RESET_UNDONE }
+    } else {
+        0
+    };
+    if current.eq(new_value) { (0, 0) } else { (cleared + restored, removed) }
+}
+
 fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
     let key = frame.pop()?;
     let new_value = frame.pop()?;
@@ -615,28 +655,13 @@ fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), E
     }
     let original = host.original_storage(frame.target, key);
     let current = host.storage(frame.target, key);
-    let access = if host.warm_slot(frame.target, key) { 0 } else { COLD_STORAGE_ACCESS };
-    let change = if original.eq(current) && !current.eq(new_value) {
-        if original.is_zero() { STORAGE_SET } else { STORAGE_RESET }
-    } else {
-        WARM_ACCESS
-    };
-    if !current.eq(new_value) {
-        if !original.is_zero() && !current.is_zero() && new_value.is_zero() {
-            host.add_refund(REFUND_STORAGE_CLEAR);
-        }
-        if !original.is_zero() && current.is_zero() {
-            host.remove_refund(REFUND_STORAGE_CLEAR);
-        }
-        if original.eq(new_value) {
-            if original.is_zero() {
-                host.add_refund(REFUND_SET_UNDONE);
-            } else {
-                host.add_refund(REFUND_RESET_UNDONE);
-            }
-        }
-    }
-    frame.charge(access.saturating_add(change))?;
+    let warm = host.warm_slot(frame.target, key);
+    // The whole rule is in `sstore_gas` and `sstore_refund`. The host keeps what is added and
+    // what is removed in two sums, so adding or removing 0 changes nothing.
+    let (added, removed) = sstore_refund(original, current, new_value);
+    host.add_refund(added);
+    host.remove_refund(removed);
+    frame.charge(sstore_gas(original, current, new_value, warm))?;
     if message.is_static {
         return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
     }
@@ -795,6 +820,18 @@ fn swap_n(frame: &mut Frame, depth: usize) -> Result<(), Exit>
     Ok(())
 }
 
+/// The gas of LOG0 to LOG4, from the number of topics, the size of the data and the gas for
+/// growing the memory. Its sums and products stop at the largest `u64`.
+#[inline]
+fn log_gas(topic_count: usize, size: usize, memory: u64) -> u64
+    ensures rule { result ≡ min (specs.log_gas topic_count size memory) specs.LIMIT }
+    ensures exact { specs.log_gas topic_count size memory ≤ specs.LIMIT → result ≡ specs.log_gas topic_count size memory }
+{
+    let data_cost = (size as u64).saturating_mul(8);
+    let topic_cost = (topic_count as u64).saturating_mul(375);
+    data_cost.saturating_add(375).saturating_add(topic_cost).saturating_add(memory)
+}
+
 fn log_n(frame: &mut Frame, host: &mut Host, message: &Message, topic_count: usize) -> Result<(), Exit> {
     let start = frame.pop()?;
     let size = frame.pop()?;
@@ -803,10 +840,7 @@ fn log_n(frame: &mut Frame, host: &mut Host, message: &Message, topic_count: usi
         topics.push(frame.pop()?);
     }
     let area = touch(frame, start, size)?;
-    let data_cost = (area.size as u64).saturating_mul(8);
-    let topic_cost = (topic_count as u64).saturating_mul(375);
-    let cost = data_cost.saturating_add(375).saturating_add(topic_cost).saturating_add(area.cost);
-    frame.charge(cost)?;
+    frame.charge(log_gas(topic_count, area.size, area.cost))?;
     frame.extend(area.grown);
     if message.is_static {
         return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
