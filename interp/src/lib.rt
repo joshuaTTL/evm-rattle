@@ -10,6 +10,7 @@
 //! rolls back to it.
 
 #![targets("x86_64-linux")]
+#![total]
 
 mod address;
 mod frame;

@@ -12,6 +12,7 @@
 //! of range sets `fault`. A run that sets it has no answer, and reports that instead of one.
 
 #![targets("x86_64-linux")]
+#![total]
 
 use keccak::keccak256;
 use u256::U256;

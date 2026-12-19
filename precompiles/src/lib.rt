@@ -3,6 +3,7 @@
 //! not: reaching one of them gives `Unsupported`.
 
 #![targets("x86_64-linux")]
+#![total]
 
 mod bigint;
 mod blake2;

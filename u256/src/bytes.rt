@@ -29,15 +29,17 @@ impl U256 {
 
     /// The big-endian number in `bytes`. Bytes before the last 32 are ignored.
     pub fn from_be_slice(bytes: &[u8]) -> U256 {
-        let mut buffer = [0u8; 32];
-        let len = bytes.len();
-        let count = if len < 32 { len } else { 32 };
-        let mut i = 0;
-        while i < count {
-            buffer[32 - count + i] = bytes[len - count + i];
-            i += 1;
+        // Each byte moves the word up by eight bits and goes in at the bottom.
+        let mut word = U256::ZERO;
+        for &byte in bytes {
+            word = U256 {
+                w0: (word.w0 << 8) | (byte as u64),
+                w1: (word.w1 << 8) | (word.w0 >> 56),
+                w2: (word.w2 << 8) | (word.w1 >> 56),
+                w3: (word.w3 << 8) | (word.w2 >> 56),
+            };
         }
-        U256::from_be_bytes(buffer)
+        word
     }
 
     /// The low 160 bits: what `to_address_masked` keeps.
@@ -48,13 +50,9 @@ impl U256 {
 
     /// The last 20 of the 32 big-endian bytes.
     pub fn to_address_bytes(self) -> [u8; 20] {
-        let b = self.to_be_bytes();
-        let mut out = [0u8; 20];
-        let mut i = 0;
-        while i < 20 {
-            out[i] = b[12 + i];
-            i += 1;
-        }
-        out
+        let [_, _, _, _, b0, b1, b2, b3] = self.w2.to_be_bytes();
+        let [c0, c1, c2, c3, c4, c5, c6, c7] = self.w1.to_be_bytes();
+        let [d0, d1, d2, d3, d4, d5, d6, d7] = self.w0.to_be_bytes();
+        [b0, b1, b2, b3, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1, d2, d3, d4, d5, d6, d7]
     }
 }

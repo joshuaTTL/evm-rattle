@@ -6,6 +6,7 @@
 //! two faults is rejected for.
 
 #![targets("x86_64-linux")]
+#![total]
 
 use common::{
     Authorization, Env, MAX_INIT_CODE_SIZE, Message, SECP256K1N, SECP256K1N_HALF, Status, UNSUPPORTED_INTERNAL_FAULT,

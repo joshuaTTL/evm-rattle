@@ -2,6 +2,7 @@
 //! and what running a message gives back.
 
 #![targets("x86_64-linux")]
+#![total]
 
 use u256::U256;
 

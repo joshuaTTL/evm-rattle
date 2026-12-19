@@ -4,6 +4,7 @@
 //! `w0 + 2^64 * w1 + 2^128 * w2 + 2^192 * w3`.
 
 #![targets("x86_64-linux")]
+#![total]
 
 mod bits;
 mod bytes;

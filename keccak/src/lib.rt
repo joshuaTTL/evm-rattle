@@ -1,6 +1,7 @@
 //! Keccak-f[1600] and Keccak-256 (the original padding, as Ethereum uses it).
 
 #![targets("x86_64-linux")]
+#![total]
 
 const ROUND_CONSTANTS: [u64; 24] = [
     0x0000000000000001,
@@ -216,14 +217,14 @@ pub fn keccak256(data: &[u8]) -> [u8; 32] {
     let mut state = [0u64; 25];
     let mut rest = data;
     // The whole blocks. What is left after them is shorter than a block.
-    loop {
+    for _ in 0..data.len() / RATE {
         match rest.split_at_checked(RATE) {
             Some((block, after)) => {
                 absorb(&mut state, block);
                 keccak_f(&mut state);
                 rest = after;
             }
-            None => break,
+            None => {}
         }
     }
 
