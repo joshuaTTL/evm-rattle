@@ -1,5 +1,6 @@
 -- What one frame and its instructions mean, over lists and natural numbers.
 pub mod Machine
+pub mod Environment
 
 pub from Rattle.engine.specs.Machine use *
 pub mod Arithmetic
@@ -7,3 +8,4 @@ pub from Rattle.engine.specs.Arithmetic use arithmetic, binary_priced, exp_cost,
 -- The comparison and bit instructions by opcode.
 pub mod Comparison
 pub from Rattle.engine.specs.Comparison use *
+pub from Rattle.engine.specs.Environment use *
