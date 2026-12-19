@@ -129,3 +129,22 @@ rmd_last message rest last left tail =
   ∙ ap le_words (hashed_append more count H0 front last front_size)
   ∙ ap (λ s. le_words (hashed more s last))
       (sym (hashed_front count H0 front rest fits) ∙ ap (hashed count H0) (sym split))
+
+-- ---- The size of the digest
+
+-- A hash value is five words.
+pub hashed_length : (count : ℕ) (hash bytes : List ℕ) → length hash ≡ 5 → length (hashed count hash bytes) ≡ 5
+hashed_length zero hash bytes five = five
+hashed_length (suc count) hash bytes five = refl
+
+-- Each word gives four bytes.
+pub le_words_length : (words : List ℕ) → length (le_words words) ≡ 4 * length words
+le_words_length [] = refl
+le_words_length (w ∷ rest) = grind (lengths, le_words_length rest)
+
+-- The digest is 20 bytes.
+pub digest_length : (message : List ℕ) → length (ripemd160 message) ≡ 20
+digest_length message =
+  let padded = message ++ padding (length message) in
+  le_words_length (hashed (length padded / 64) H0 padded)
+  ∙ ap (λ n. 4 * n) (hashed_length (length padded / 64) H0 padded refl)

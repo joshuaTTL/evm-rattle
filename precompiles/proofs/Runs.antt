@@ -12,7 +12,8 @@ from Rattle.precompiles.specs.Gas use LIMIT, blake2f_charged, charged, ripemd160
 from Rattle.precompiles.specs.Ripemd160 use ripemd160
 from Rattle.precompiles.specs.Runs use blake2f_run, finished, ripemd160_run
 from Rattle.precompiles.types use Halt, Outcome, Success
-from native.List use replicate
+from Rattle.precompiles.specs.Lemmas.Ripemd160Message use digest_length
+from native.List use lengths, replicate
 from std.Path use ap, sym, ◌∙◌
 
 -- A run that leaves gas is not an exceptional halt, and one that leaves none is the halt.
@@ -76,3 +77,7 @@ ripemd160_run_below_limit input gas below =
         ap (λ b. cond b (gas - min cost LIMIT, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) held
         ∙ sym (ap (λ b. cond b (gas - cost, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) plain)
   ]
+
+-- The output of a run of RIPEMD-160 is 32 bytes: twelve zeros and the 20 bytes of the digest.
+pub ripemd160_output_length : (input : List ℕ) → length (replicate 12 0 ++ ripemd160 input) ≡ 32
+ripemd160_output_length input = grind (lengths, digest_length input)

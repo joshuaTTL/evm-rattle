@@ -11,9 +11,11 @@ from Rattle.precompiles.types use Halt, Outcome, Success, Unsupported
 
 -- The RIPEMD-160 contract (address 3). With less gas than the cost it is an exceptional halt (out
 -- of gas), which leaves no gas. Else the output is the digest of the input (20 bytes) after 12
--- zeros, which make 32 bytes, and the gas left is the gas less the cost. The cost is held at the
--- largest `u64`, as the code holds it: that is the cost itself for an input of fewer than 2^62
--- bytes (`ripemd160_run_plain` in `proofs/Runs.antt`), and whenever the gas is below `LIMIT`.
+-- zeros, which make 32 bytes (`ripemd160_output_length` in `proofs/Runs.antt`), and the gas left
+-- is the gas less the cost. The cost is held at the largest `u64`, as the code holds it. With the
+-- plain cost the run is the same for an input of fewer than 2^62 bytes (`ripemd160_run_plain`) and
+-- whenever the gas is below `LIMIT` (`ripemd160_run_below_limit`): the two differ only for an input
+-- of 2^62 bytes or more that is run with exactly 2^64 - 1 gas.
 abbrev pub ripemd160_run : List ℕ → ℕ → ℕ × Outcome
 ripemd160_run input gas =
   cond (leb (min (ripemd160_gas (length input)) LIMIT) gas)
