@@ -1,0 +1,93 @@
+-- The instructions that use the host: what frame and what host each leaves.
+--
+-- Such an instruction is a function of the frame and the host before it. Its outcome names the
+-- host that it leaves in every case, also when it fails: the caller of a failed frame rolls the
+-- host back with `revert`, and what that makes depends on the journal that the failed instruction
+-- left. So the parts are written in the order in which the code runs them, and a part that stops
+-- the instruction carries the host as it is at that point.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌
+from RattleGenerated.Prelude use Err, Ok, Result, ⊤
+from Rattle.engine.types use Halt, Revert, frame-Exit, frame-Frame
+from Rattle.engine.specs.Machine use advanced, charged, constant, finished, one, popped, two
+from Rattle.host.types use Host
+from Rattle.host.specs.State use
+    account_warm, balance, checked, set_transient, slot_warm, storage, transient, warm_account, warm_slot
+from Rattle.u256.types use U256
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- What one instruction that uses the host does
+
+-- What an instruction that uses the host does: how it ends, and the host that it leaves.
+pub data Act : Type 0 where
+  -- It completed (`Ok`) and left this frame and this host.
+  Proceeds : frame-Frame → Host → Act
+  -- It reverted (`Err Revert`) and left this frame, whose `gas_left` and `output` the caller
+  -- reads, and this host.
+  Unwinds : frame-Frame → Host → Act
+  -- It failed with this reason (`Err`): an exceptional halt, or the fault. It left this host.
+  -- Nothing is said of the frame that it leaves, which the caller throws away.
+  Aborts : frame-Exit → Host → Act
+
+-- That the code did what an `Act` says: `result` is what it returned, `left` is the frame that
+-- it left and `world` is the host that it left.
+abbrev pub Acts : Act → Result ⊤ frame-Exit → frame-Frame → Host → Type 0
+Acts act result left world =
+  elim act [
+    Proceeds next host ↦ (result ≡ Ok tt) × (left ≡ next) × (world ≡ host)
+  | Unwinds kept host ↦ (result ≡ Err Revert) × (left ≡ kept) × (world ≡ host)
+  | Aborts exit host ↦ (result ≡ Err exit) × (world ≡ host)
+  ]
+
+-- The rest of an instruction after a part that reads or changes only the frame, run while the
+-- host is `host`: if the part stops the instruction, this is the host that is left.
+abbrev pub under : {A : Type 0} → Host → A ⊎ frame-Exit → (A → Act) → Act
+under host first rest = elim first [ inl value ↦ rest value | inr exit ↦ Aborts exit host ]
+
+-- A step of the frame alone as the end of an instruction, with the host `host` left as it is:
+-- the next frame, or the reason that it failed.
+abbrev pub within : Host → frame-Frame ⊎ frame-Exit → Act
+within host it = elim it [ inl next ↦ Proceeds next host | inr exit ↦ Aborts exit host ]
+
+-- ---- Accounts
+
+-- `access_cost`: the gas for touching the account at `index`: 100 if it was warm, else 2600.
+-- The host that it leaves is `warm_account host index` of the host.
+abbrev pub access_cost : Host → ℕ → ℕ
+access_cost host index = cond (account_warm host index) 100 2600
+
+-- SELFBALANCE: read the balance of the account that the frame runs as (which sets the fault flag
+-- of the host if there is no such account), pay 5, push the balance, move on.
+abbrev pub selfbalance : frame-Frame → Host → Act
+selfbalance f host = within (checked host f.target) (constant f 5 (balance host f.target))
+
+-- ---- Storage
+
+-- SLOAD: pop the key; the slot of the key in the account that the frame runs as becomes warm; pay
+-- 100 if it was warm and 2100 if it was cold; read the slot; push its value, move on. A frame
+-- that cannot pay leaves the slot warm, with the journal entry for that.
+abbrev pub sload : frame-Frame → Host → Act
+sload f host =
+  under host (popped f) (λ a.
+  under (warm_slot host f.target a.0) (charged a.1 (cond (slot_warm host f.target a.0) 100 2100)) (λ paid.
+  within (checked (warm_slot host f.target a.0) f.target)
+    (finished paid (storage (warm_slot host f.target a.0) f.target a.0))))
+
+-- ---- Transient storage
+
+-- TLOAD: pop the key, pay 100, push the transient value of the key under the address `target`
+-- (`message.current_target`), move on. The host stays as it is.
+abbrev pub tload : U256 → frame-Frame → Host → Act
+tload target f host =
+  under host (one f 100) (λ it.
+  within host (finished it.1 (transient host target it.0)))
+
+-- TSTORE: pop the key and the value, pay 100; in a static frame halt (6), with the host as it is;
+-- else write the value under the address `target` (`message.current_target`) and move on.
+abbrev pub tstore : U256 → Bool → frame-Frame → Host → Act
+tstore target is_static f host =
+  under host (two f 100) (λ it.
+  cond is_static (Aborts (Halt 6) host)
+    (Proceeds (advanced it.2 1) (set_transient host target it.0 it.1)))

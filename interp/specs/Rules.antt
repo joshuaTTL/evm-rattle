@@ -1,0 +1,266 @@
+-- The pure rules inside the instructions that ask the host, over natural numbers and lists of
+-- bytes, each written from the specification of the fork osaka: SSTORE (`sstore` of
+-- `vm/instructions/storage.py`), LOG (`log_n` of `log.py`), SELFDESTRUCT, the calls and the
+-- creations (`system.py`), the deposit of a new contract's code (`process_create_message` of
+-- `vm/interpreter.py`), and the addresses of new contracts (`utils/address.py`).
+--
+-- A word is the number that it stands for (`word` of `u256`), and a flag is a `Bool`.
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, max, min, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌||◌, ◌∷◌, ◌⊎◌
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.engine.specs.Calls use CALL_STIPEND
+from Rattle.engine.specs.Machine use LIMIT, words
+from Rattle.keccak.specs.Keccak use keccak256
+from native.List use get_or
+
+-- ---- The constants of `GasCosts` (`vm/gas.py`) and of `vm/interpreter.py`
+
+abbrev pub WARM_ACCESS : ℕ
+WARM_ACCESS = 100
+
+abbrev pub COLD_ACCOUNT_ACCESS : ℕ
+COLD_ACCOUNT_ACCESS = 2600
+
+abbrev pub COLD_STORAGE_ACCESS : ℕ
+COLD_STORAGE_ACCESS = 2100
+
+abbrev pub STORAGE_SET : ℕ
+STORAGE_SET = 20000
+
+abbrev pub COLD_STORAGE_WRITE : ℕ
+COLD_STORAGE_WRITE = 5000
+
+abbrev pub REFUND_STORAGE_CLEAR : ℕ
+REFUND_STORAGE_CLEAR = 4800
+
+abbrev pub CALL_VALUE : ℕ
+CALL_VALUE = 9000
+
+abbrev pub NEW_ACCOUNT : ℕ
+NEW_ACCOUNT = 25000
+
+abbrev pub OPCODE_LOG_BASE : ℕ
+OPCODE_LOG_BASE = 375
+
+abbrev pub OPCODE_LOG_DATA_PER_BYTE : ℕ
+OPCODE_LOG_DATA_PER_BYTE = 8
+
+abbrev pub OPCODE_LOG_TOPIC : ℕ
+OPCODE_LOG_TOPIC = 375
+
+abbrev pub OPCODE_SELFDESTRUCT_BASE : ℕ
+OPCODE_SELFDESTRUCT_BASE = 5000
+
+abbrev pub OPCODE_SELFDESTRUCT_NEW_ACCOUNT : ℕ
+OPCODE_SELFDESTRUCT_NEW_ACCOUNT = 25000
+
+abbrev pub OPCODE_CREATE_BASE : ℕ
+OPCODE_CREATE_BASE = 32000
+
+abbrev pub OPCODE_KECCAK256_PER_WORD : ℕ
+OPCODE_KECCAK256_PER_WORD = 6
+
+abbrev pub CODE_INIT_PER_WORD : ℕ
+CODE_INIT_PER_WORD = 2
+
+abbrev pub CODE_DEPOSIT_PER_BYTE : ℕ
+CODE_DEPOSIT_PER_BYTE = 200
+
+-- `MAX_CODE_SIZE = 0x6000`
+abbrev pub MAX_CODE_SIZE : ℕ
+MAX_CODE_SIZE = 24576
+
+abbrev pub MAX_INIT_CODE_SIZE : ℕ
+MAX_INIT_CODE_SIZE = 2 * MAX_CODE_SIZE
+
+-- ---- SSTORE
+
+-- `evm.gas_left <= GasCosts.CALL_STIPEND` of `sstore` is out of gas: whether it may run with
+-- this much gas left.
+abbrev pub sstore_has_gas : ℕ → Bool
+sstore_has_gas gas_left = ltb CALL_STIPEND gas_left
+
+-- The gas of `sstore`, from the original value of the slot (at the start of the transaction),
+-- its current value, the new value, and whether the slot was accessed before. A slot that was
+-- not pays `COLD_STORAGE_ACCESS`. Then: a slot that still has its original value and gets
+-- another pays `STORAGE_SET` if the original is zero and
+-- `COLD_STORAGE_WRITE - COLD_STORAGE_ACCESS` if not; every other write pays `WARM_ACCESS`.
+abbrev pub sstore_gas : ℕ → ℕ → ℕ → Bool → ℕ
+sstore_gas original current new_value warm =
+  cond warm 0 COLD_STORAGE_ACCESS
+  + cond (eqb original current && not (eqb current new_value))
+      (cond (eqb original 0) STORAGE_SET (COLD_STORAGE_WRITE - COLD_STORAGE_ACCESS))
+      WARM_ACCESS
+
+-- What `sstore` adds to the refund counter. Nothing if the value does not change. Else
+-- `REFUND_STORAGE_CLEAR` when a slot that was not zero, at the start and now, is cleared; and,
+-- when the slot gets its original value back, `STORAGE_SET - WARM_ACCESS` if that is zero and
+-- `COLD_STORAGE_WRITE - COLD_STORAGE_ACCESS - WARM_ACCESS` if not.
+abbrev pub sstore_refund_added : ℕ → ℕ → ℕ → ℕ
+sstore_refund_added original current new_value =
+  cond (eqb current new_value) 0
+    (cond (not (eqb original 0) && not (eqb current 0) && eqb new_value 0) REFUND_STORAGE_CLEAR 0
+     + cond (eqb original new_value)
+         (cond (eqb original 0)
+           (STORAGE_SET - WARM_ACCESS)
+           (COLD_STORAGE_WRITE - COLD_STORAGE_ACCESS - WARM_ACCESS))
+         0)
+
+-- What `sstore` takes from the refund counter: `REFUND_STORAGE_CLEAR`, when the value changes
+-- and a slot that was not zero at the start is zero now (the refund for clearing it is undone).
+abbrev pub sstore_refund_removed : ℕ → ℕ → ℕ → ℕ
+sstore_refund_removed original current new_value =
+  cond (eqb current new_value) 0
+    (cond (not (eqb original 0) && eqb current 0) REFUND_STORAGE_CLEAR 0)
+
+-- ---- LOG
+
+-- The gas of `log_n`, from the number of topics, the size of the data in bytes and the gas for
+-- growing the memory.
+abbrev pub log_gas : ℕ → ℕ → ℕ → ℕ
+log_gas topics size memory =
+  OPCODE_LOG_BASE + OPCODE_LOG_DATA_PER_BYTE * size + OPCODE_LOG_TOPIC * topics + memory
+
+-- ---- SELFDESTRUCT
+
+-- The gas of `selfdestruct`, from whether the beneficiary was accessed before, whether it is
+-- alive, and whether the balance of the account that ends is zero.
+abbrev pub selfdestruct_gas : Bool → Bool → Bool → ℕ
+selfdestruct_gas warm alive balance_is_zero =
+  OPCODE_SELFDESTRUCT_BASE
+  + cond warm 0 COLD_ACCOUNT_ACCESS
+  + cond (not alive && not balance_is_zero) OPCODE_SELFDESTRUCT_NEW_ACCOUNT 0
+
+-- ---- The extra cost of the calls
+
+-- `access_gas_cost`: for an address that was accessed before, and for one that was not.
+abbrev pub account_access_gas : Bool → ℕ
+account_access_gas warm = cond warm WARM_ACCESS COLD_ACCOUNT_ACCESS
+
+-- `transfer_gas_cost`, from the value.
+abbrev pub transfer_gas : ℕ → ℕ
+transfer_gas value = cond (eqb value 0) 0 CALL_VALUE
+
+-- `create_gas_cost` of `call`, from the value and whether the account called is alive.
+abbrev pub new_account_gas : ℕ → Bool → ℕ
+new_account_gas value alive = cond (eqb value 0 || alive) 0 NEW_ACCOUNT
+
+-- `extra_gas` of `call`: `warm` is whether the address was accessed before, and `delegate` the
+-- gas for touching the account that it delegates to (`access_delegation`).
+abbrev pub call_extra_gas : Bool → ℕ → ℕ → Bool → ℕ
+call_extra_gas warm delegate value alive =
+  account_access_gas warm + delegate + new_account_gas value alive + transfer_gas value
+
+-- `extra_gas` of `callcode`.
+abbrev pub callcode_extra_gas : Bool → ℕ → ℕ → ℕ
+callcode_extra_gas warm delegate value = account_access_gas warm + delegate + transfer_gas value
+
+-- `extra_gas` of `delegatecall` and of `staticcall`.
+abbrev pub plain_call_extra_gas : Bool → ℕ → ℕ
+plain_call_extra_gas warm delegate = account_access_gas warm + delegate
+
+-- ---- CREATE and CREATE2
+
+-- `init_code_cost` of `vm/gas.py`, from the length of the init code.
+abbrev pub init_code_gas : ℕ → ℕ
+init_code_gas size = CODE_INIT_PER_WORD * words size
+
+-- What CREATE2 pays for hashing the init code.
+abbrev pub create2_hash_gas : ℕ → ℕ
+create2_hash_gas size = OPCODE_KECCAK256_PER_WORD * words size
+
+-- The gas of `create` (`salted` false) and of `create2` (true), from the size of the init code
+-- and the gas for growing the memory.
+abbrev pub create_gas : Bool → ℕ → ℕ → ℕ
+create_gas salted size memory =
+  OPCODE_CREATE_BASE + cond salted (create2_hash_gas size) 0 + memory + init_code_gas size
+
+-- What the code computes for `words size`: its sum `size + 31` stops at the largest `u64`. It
+-- is `words size` when `size + 31 < 2 ^ 64`.
+abbrev pub saturated_words : ℕ → ℕ
+saturated_words size = min (size + 31) LIMIT / 32
+
+-- `create_gas` with that number of words.
+abbrev pub saturated_create_gas : Bool → ℕ → ℕ → ℕ
+saturated_create_gas salted size memory =
+  OPCODE_CREATE_BASE + cond salted (OPCODE_KECCAK256_PER_WORD * saturated_words size) 0 + memory
+  + CODE_INIT_PER_WORD * saturated_words size
+
+-- `len(call_data) > MAX_INIT_CODE_SIZE` of `generic_create` is out of gas: whether init code of
+-- this length is allowed.
+abbrev pub init_code_fits : ℕ → Bool
+init_code_fits size = leb size MAX_INIT_CODE_SIZE
+
+-- `len(contract_code) > MAX_CODE_SIZE` of `process_create_message` is out of gas: whether code
+-- of this length is allowed.
+abbrev pub code_fits : ℕ → Bool
+code_fits size = leb size MAX_CODE_SIZE
+
+-- Whether the code starts with the byte 0xef (`InvalidContractPrefix`).
+abbrev pub invalid_prefix : List ℕ → Bool
+invalid_prefix [] = false
+invalid_prefix (byte ∷ rest) = eqb byte 239
+
+-- `contract_code_gas`: the gas for keeping code of this length.
+abbrev pub code_deposit_gas : ℕ → ℕ
+code_deposit_gas size = CODE_DEPOSIT_PER_BYTE * size
+
+-- The end of `process_create_message` for code that the init code returned with `gas_left` gas
+-- left: `inl` of the gas left after the deposit, or `inr` of the reason of the halt, in the
+-- order of the specification: the first byte (reason 8, `InvalidContractPrefix`), the charge
+-- for the deposit, the size of the code (both reason 1, out of gas).
+abbrev pub code_deposit : List ℕ → ℕ → ℕ ⊎ ℕ
+code_deposit code gas_left =
+  cond (invalid_prefix code) (inr 8)
+    (cond (ltb gas_left (code_deposit_gas (length code))) (inr 1)
+      (cond (code_fits (length code)) (inl (gas_left - code_deposit_gas (length code))) (inr 1)))
+
+-- ---- The addresses of new contracts
+
+-- A list of bytes without the zeros in front.
+abbrev pub without_leading_zeros : List ℕ → List ℕ
+without_leading_zeros [] = []
+without_leading_zeros (byte ∷ rest) = cond (eqb byte 0) (without_leading_zeros rest) (byte ∷ rest)
+
+-- BE of the Yellow Paper (`Uint.to_be_bytes`), for a number below 2^64: its big-endian bytes
+-- with no zero in front. The number 0 has no bytes.
+abbrev pub minimal_bytes : ℕ → List ℕ
+minimal_bytes n = without_leading_zeros (big_endian 8 n)
+
+-- The RLP of a string of fewer than 56 bytes (`encode_bytes`): one byte below 0x80 is itself,
+-- and any other string comes after 0x80 plus its length.
+abbrev pub rlp_bytes : List ℕ → List ℕ
+rlp_bytes string =
+  cond (eqb (length string) 1 && ltb (get_or string 0 0) 128)
+    string
+    ((128 + length string) ∷ string)
+
+-- The RLP of a number below 2^64 (`encode` of a `Uint`): that of its bytes.
+abbrev pub rlp_number : ℕ → List ℕ
+rlp_number n = rlp_bytes (minimal_bytes n)
+
+-- The RLP of a list whose items, encoded and joined, are fewer than 56 bytes
+-- (`encode_sequence`): they come after 0xc0 plus their length.
+abbrev pub rlp_list : List ℕ → List ℕ
+rlp_list payload = (192 + length payload) ∷ payload
+
+-- `rlp.encode([address, nonce])`: the address is the string of its 20 bytes.
+abbrev pub rlp_address_nonce : ℕ → ℕ → List ℕ
+rlp_address_nonce address nonce = rlp_list (rlp_bytes (big_endian 20 address) ++ rlp_number nonce)
+
+-- `compute_contract_address`: the last 20 bytes of the hash, as a number: the low 160 bits of
+-- the number that the 32 bytes of the hash stand for.
+abbrev pub create_address : ℕ → ℕ → ℕ
+create_address address nonce = of_big_endian (keccak256 (rlp_address_nonce address nonce)) % 2 ^ 160
+
+-- `b"\xff" + address + salt + keccak256(call_data)`: the address as its 20 bytes, the salt as
+-- its 32 bytes.
+abbrev pub create2_preimage : ℕ → ℕ → List ℕ → List ℕ
+create2_preimage address salt init_code =
+  (255 ∷ big_endian 20 address) ++ big_endian 32 salt ++ keccak256 init_code
+
+-- `compute_create2_contract_address`
+abbrev pub create2_address : ℕ → ℕ → List ℕ → ℕ
+create2_address address salt init_code =
+  of_big_endian (keccak256 (create2_preimage address salt init_code)) % 2 ^ 160

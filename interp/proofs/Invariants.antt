@@ -1,0 +1,96 @@
+-- Why the interpreter ends.
+--
+-- A frame's loop ends because each instruction that leaves the frame running uses gas: `run`
+-- checks that. A call or a create runs a frame one level deeper, and the depth is at most 1024.
+-- So a function's size is its depth below 1025, and then its place in the chain of calls that
+-- leads from a message to the next one.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+use Rattle.engine.crate.given as given
+from Rattle.engine.crate.given use local-plain-given, local-run-given, run-run-given
+from Rattle.engine.crate.given use frame-impl-Frame-write-given, frame-valid_jump_destinations-given
+from Rattle.engine.crate.given use address-minimal_bytes-given
+from Rattle.engine.specs.Rules use minimal_bytes, without_leading_zeros
+from RattleGenerated.Prelude use cond, eqb, ◌≤◌
+from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten
+from Rattle.engine.specs.Run use Outcome, run
+from RattleGenerated.Prelude use Some
+from native.List use length
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub process_message-size {𝓁} : given.process_message-size-type {𝓁}
+process_message-size host env message = 8 * (1025 - message.now.depth) + 6
+
+abbrev pub process_create_message-size {𝓁} : given.process_create_message-size-type {𝓁}
+process_create_message-size host env message = 8 * (1025 - message.now.depth) + 7
+
+abbrev pub execute-size {𝓁} : given.execute-size-type {𝓁}
+execute-size frame host env message = 8 * (1025 - message.now.depth) + 5
+
+abbrev pub run-run-size {𝓁} : given.run-run-size-type {𝓁}
+run-run-size frame host env message = 8 * (1025 - message.now.depth) + 4
+
+abbrev pub ops-host_step-size {𝓁} : given.ops-host_step-size-type {𝓁}
+ops-host_step-size frame host env message op = 8 * (1025 - message.now.depth) + 3
+
+abbrev pub system-call-size {𝓁} : given.system-call-size-type {𝓁}
+system-call-size frame host env message = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-callcode-size {𝓁} : given.system-callcode-size-type {𝓁}
+system-callcode-size frame host env message = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-delegatecall-size {𝓁} : given.system-delegatecall-size-type {𝓁}
+system-delegatecall-size frame host env message = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-staticcall-size {𝓁} : given.system-staticcall-size-type {𝓁}
+system-staticcall-size frame host env message = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-create-size {𝓁} : given.system-create-size-type {𝓁}
+system-create-size frame host env message salted = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-generic_call-size {𝓁} : given.system-generic_call-size-type {𝓁}
+system-generic_call-size frame host env message call = 8 * (1025 - message.now.depth)
+
+abbrev pub system-generic_create-size {𝓁} : given.system-generic_create-size-type {𝓁}
+system-generic_create-size frame host env message endowment contract_address init_code = 8 * (1025 - message.now.depth)
+
+abbrev pub run-run {𝓁} : run-run-given {𝓁, _}
+run-run = record { turns = λ _. Unit {0}; turns-measure = λ now. now.frame.gas_left }
+
+-- The fast loop inside the frame. It has no contract yet, so its invariant says nothing; it ends
+-- because the gas in its local variable goes down. (The plain crate has the invariant for the
+-- contract here: see reference/proofs/Invariants.antt and reference/L3-LOOP.md.)
+abbrev pub local-run {𝓁} : local-run-given {𝓁, _}
+local-run = record { steps = λ _. Unit {0}; steps-measure = λ now. now.gas }
+
+-- The plain loop, for a frame that comes in not running.
+abbrev pub local-plain {𝓁} : local-plain-given {𝓁, _}
+local-plain = record { loop-frame = λ _. Unit {0}; loop-frame-measure = λ now. now.frame.gas_left }
+
+-- What is marked so far, and the marks of the code that is left, are the marks of the whole code.
+abbrev pub frame-valid_jump_destinations {𝓁} : frame-valid_jump_destinations-given {𝓁, _}
+frame-valid_jump_destinations = record {
+  loop-op = λ now. now.valid ++ destinations_from now.«data» now.op-iterator ≡ destinations now.code.now;
+}
+
+-- Writing the bytes that are left gives what writing all of them into the first memory gives.
+abbrev pub frame-impl-Frame-write {𝓁} : frame-impl-Frame-write-given {𝓁, _}
+frame-impl-Frame-write = record {
+  loop-byte = λ now.
+    (overwritten now.self.old.memory now.at now.byte-iterator ≡ overwritten now.args.self.old.memory now.args.start now.bytes.now)
+    × (now.at + length now.byte-iterator ≡ now.args.start + length now.bytes.now)
+    × (length now.self.old.memory ≡ length now.args.self.old.memory);
+}
+
+-- The digits so far, and what is left without its zeros in front while there is no digit yet,
+-- are the bytes of the nonce without the zeros in front.
+abbrev pub address-minimal_bytes {𝓁} : address-minimal_bytes-given {𝓁, _}
+address-minimal_bytes = record {
+  loop-byte = λ now.
+    (now.digits ++ cond (eqb (length now.digits) 0) (without_leading_zeros now.byte-iterator) now.byte-iterator
+      ≡ minimal_bytes now.nonce)
+    × (length now.digits + length now.byte-iterator ≤ 8);
+}
