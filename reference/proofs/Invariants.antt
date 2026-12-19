@@ -20,7 +20,8 @@ from RattleGenerated.Prelude use cond, eqb, ◌≤◌
 from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten
 from Rattle.engine.specs.Run use Outcome, run
 from Rattle.engine.specs.World use Act
-from Rattle.engine.specs.Messages use process_message, turns
+from Rattle.engine.specs.Messages use delegated, process_message, turns
+from Rattle.engine.crate.given use set_delegation-given
 from RattleGenerated.Prelude use Some
 from native.List use length
 from std.List use ◌++◌
@@ -116,4 +117,13 @@ ops-log_n = record {
   loop-frame = λ now.
     topics_from (now.topic_count - now.for-counter) now.topics now.frame.old
       ≡ topics_from now.topic_count [] now.frame-initial.old;
+}
+
+-- The authorizations that are left, applied to the host now, come to what all of them come to
+-- from the host at the start: none so far was out of scope.
+abbrev pub set_delegation {𝓁} : set_delegation-given {𝓁, _}
+set_delegation = record {
+  loop-auth = λ now.
+    delegated now.env.now.chain_id now.auth-iterator now.host.old
+      ≡ delegated now.env.now.chain_id now.env.now.authorizations now.args.host.old;
 }

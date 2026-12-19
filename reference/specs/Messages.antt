@@ -8,11 +8,11 @@
 -- that is left in every case, also when the code fails.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌, ◌%◌, ◌^◌
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, max, min, not, ⊤
-from Rattle.common.types use Env, FrameResult, Message, Status, Success
+from Rattle.common.types use Authorization, Env, FrameResult, Message, Status, Success
 from Rattle.common.types use Halt as Halted
 from Rattle.common.types use Revert as Undone
 from Rattle.common.types use Unsupported as Refusal
-from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, system-Call, system-Ranges
 from Rattle.engine.types use Host as AtHost
 from Rattle.engine.specs.Run use Failed, Reverted, Stopped, run_frame
@@ -31,17 +31,19 @@ from Rattle.engine.specs.World use
 from Rattle.engine.specs.World use balance as balance_instruction
 from Rattle.host.types use Checkpoint, Host
 from Rattle.host.specs.State use
-    account_warm, balance, checked, checkpoint, increment_nonce, move_ether, nonce, set_balance, warm_account
+    account_warm, add_refund, balance, checked, checkpoint, increment_nonce, move_ether, nonce, set_balance,
+    warm_account
 from Rattle.host.specs.Journal use reverted
 from Rattle.host.specs.Accounts use
-    clear_storage, code, doom, index_of, is_alive, is_created, is_deployable, mark_created, set_code, with_account
+    clear_storage, code, doom, exists, index_of, is_alive, is_created, is_deployable, mark_created, set_code,
+    with_account
 from Rattle.u256.types use U256
 from Rattle.u256.specs.OfWord use of_word
 from Rattle.u256.specs.Words use M, word
 from native.Bool use eqb, leb, ltb
 from native.List use drop, get_or, length, take
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
-from std.List use List, []
+from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ◌≡◌
 
@@ -520,3 +522,119 @@ process_message (suc fuel) env h m =
 -- `process_create_message`
 abbrev pub process_create_message : ℕ → Env → Host → Message → Option Answer
 process_create_message fuel env h m = created (process_message fuel env) h m
+
+-- ---- The message of a transaction
+
+-- The order of the curve secp256k1, and its half.
+abbrev pub SECP256K1N : ℕ
+SECP256K1N = 115792089237316195423570985008687907852837564279074904382605163141518161494337
+
+abbrev pub SECP256K1N_HALF : ℕ
+SECP256K1N_HALF = 57896044618658097711785492504343953926418782139537452191302581570759080747168
+
+-- The code of a delegation to `address`: 0xef0100 and its 20 bytes, or nothing for the zero
+-- address.
+abbrev pub delegation_code : U256 → List ℕ
+delegation_code address = cond (eqb (word address) 0) [] (239 ∷ 1 ∷ 0 ∷ big_endian 20 (word address))
+
+-- The end of a valid authorization for the account at `index`, on the host after its code and
+-- its nonce were read.
+abbrev pub authority_set : Authorization → ℕ → Host → Host
+authority_set auth index h =
+  increment_nonce
+    (set_code (cond (exists h index) (add_refund (checked h index) 12500) (checked h index)) index
+      (delegation_code auth.address))
+    index
+
+-- One authorization of the transaction, for the chain `chain_id`: whether it is out of scope
+-- (its authority is not supplied), and the host that it leaves. One that is not valid changes
+-- nothing. Else the account of the authority is found and made warm; code that is no delegation,
+-- or another nonce, ends it there; an account that exists adds 12500 to the refund; the code
+-- becomes the delegation and the nonce goes up.
+abbrev pub authorized : U256 → Authorization → Host → Bool × Host
+authorized chain_id auth h =
+  cond (not (eqb (word auth.chain_id) (word chain_id) || eqb (word auth.chain_id) 0)) (false, h) (
+  cond (leb LIMIT (word auth.nonce)) (false, h) (
+  cond (not (eqb (word auth.y_parity) 0 || eqb (word auth.y_parity) 1)) (false, h) (
+  cond (eqb (word auth.r) 0 || leb SECP256K1N (word auth.r)) (false, h) (
+  cond (eqb (word auth.s) 0 || ltb SECP256K1N_HALF (word auth.s)) (false, h) (
+  elim auth.signer [
+    None ↦ (true, h)
+  | Some authority ↦
+      cond (not (eqb (length (code (warm_account (with_account h authority) (index_of h authority)) (index_of h authority))) 0)
+            && not (is_valid_delegation (code (warm_account (with_account h authority) (index_of h authority)) (index_of h authority))))
+        (false, checked (warm_account (with_account h authority) (index_of h authority)) (index_of h authority)) (
+      cond (not (eqb (nonce (checked (warm_account (with_account h authority) (index_of h authority)) (index_of h authority)) (index_of h authority)) (word auth.nonce)))
+        (false, checked (checked (warm_account (with_account h authority) (index_of h authority)) (index_of h authority)) (index_of h authority))
+        (false, authority_set auth (index_of h authority)
+          (checked (checked (warm_account (with_account h authority) (index_of h authority)) (index_of h authority)) (index_of h authority)))) ])))))
+
+-- The authorizations of a transaction in their order: whether one was out of scope, and the
+-- host that is left (at that one, or after the last).
+abbrev pub delegated : U256 → List Authorization → Host → Bool × Host
+delegated chain_id [] h = (false, h)
+delegated chain_id (auth ∷ rest) h =
+  cond (authorized chain_id auth h).0
+    (true, (authorized chain_id auth h).1)
+    (delegated chain_id rest (authorized chain_id auth h).1)
+
+-- The message with other code.
+abbrev pub with_code : Message → List ℕ → Message
+with_code m bytes = record {
+  caller = m.caller; is_create = m.is_create; current_target = m.current_target; gas = m.gas; value = m.value;
+  «data» = m.«data»; code_address = m.code_address; code = bytes; depth = m.depth;
+  should_transfer_value = m.should_transfer_value; is_static = m.is_static;
+  disable_precompiles = m.disable_precompiles }
+
+-- The message whose code is that of the account that its target delegates to.
+abbrev pub delegated_message : Message → U256 → List ℕ → Message
+delegated_message m delegate bytes = record {
+  caller = m.caller; is_create = m.is_create; current_target = m.current_target; gas = m.gas; value = m.value;
+  «data» = m.«data»; code_address = Some delegate; code = bytes; depth = m.depth;
+  should_transfer_value = m.should_transfer_value; is_static = m.is_static;
+  disable_precompiles = true }
+
+-- `set_delegation`: whether it is out of scope, the host that it leaves, and the message with
+-- its code read again from the account of its code address.
+abbrev pub set_delegation : Env → Message → Host → Bool × Host × Message
+set_delegation env m h =
+  cond (delegated env.chain_id env.authorizations h).0
+    (true, (delegated env.chain_id env.authorizations h).1, m)
+    (elim m.code_address [
+      None ↦ (false, (delegated env.chain_id env.authorizations h).1, m)
+    | Some address ↦
+        (false,
+         checked (with_account (delegated env.chain_id env.authorizations h).1 address)
+           (index_of (delegated env.chain_id env.authorizations h).1 address),
+         with_code m (code (with_account (delegated env.chain_id env.authorizations h).1 address)
+           (index_of (delegated env.chain_id env.authorizations h).1 address))) ])
+
+-- What `process_message_call` does after the authorizations, with the host `h` and the message
+-- `m` that they left: a target that delegates runs the code of its delegate, which is found and
+-- made warm, with the precompiles disabled.
+abbrev pub message_called : ℕ → Env → Host → Message → Option Answer
+message_called fuel env h m =
+  elim (delegated_address m.code) [
+    None ↦ process_message fuel env h m
+  | Some delegate ↦
+      process_message fuel env
+        (checked (warm_account (with_account h delegate) (index_of h delegate)) (index_of h delegate))
+        (delegated_message m delegate
+          (code (warm_account (with_account h delegate) (index_of h delegate)) (index_of h delegate))) ]
+
+-- `process_message_call`: the message of a transaction. A create whose address is taken halts
+-- (9) with the host as the lookup left it; another create is `process_create_message`. A call
+-- applies the authorizations if there are any (out of scope: reason 8), and then runs.
+abbrev pub process_message_call : ℕ → Env → Host → Message → Option Answer
+process_message_call fuel env h m =
+  cond m.is_create
+    (cond (is_deployable (with_account h m.current_target) (index_of h m.current_target))
+      (process_create_message fuel env
+        (checked (with_account h m.current_target) (index_of h m.current_target)) m)
+      (Some (Ok (record { status = Halted 9; gas_left = 0; output = [] }),
+             checked (with_account h m.current_target) (index_of h m.current_target))))
+    (cond (eqb (length env.authorizations) 0)
+      (message_called fuel env h m)
+      (cond (set_delegation env m h).0
+        (Some (Err (record { reason = 8 }), (set_delegation env m h).1))
+        (message_called fuel env (set_delegation env m h).1 (set_delegation env m h).2)))
