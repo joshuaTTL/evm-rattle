@@ -1,0 +1,32 @@
+-- Rolling back: the journal that `revert` leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod Journal {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from native.List use elements, get_elem?, get_or, lengths, set, take-length
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.host.crate.needs {𝓁} as goal
+from Rattle.host.crate.proofs.Lists use back_to, one_less
+
+-- Nothing is undone yet: the journal is whole.
+pub impl-Host-revert-loop-self-init : goal.impl-Host-revert-loop-self-init-goal
+impl-Host-revert-loop-self-init known = grind (auto, take-length known.args.self.old.journal)
+
+-- One entry is taken off the end and undone, and undoing leaves the journal alone.
+pub impl-Host-revert-loop-self-preserved : goal.impl-Host-revert-loop-self-preserved-goal
+impl-Host-revert-loop-self-preserved known =
+  let step = one_less known.args.self.old.journal known.loop-self.for-counter (grind) in
+  elim known.match-pop.branch [
+    inl way ↦ grind (auto, step)
+  | inr way ↦ grind (auto, step)
+  ]
+
+-- All the entries past the checkpoint are gone.
+pub impl-Host-revert-returns-clause-journal : goal.impl-Host-revert-returns-clause-journal-goal
+impl-Host-revert-returns-clause-journal known =
+  grind (auto, back_to known.args.self.old.journal known.args.to.journal)

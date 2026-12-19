@@ -668,22 +668,30 @@ impl Host {
 
     // ---- Logs, refunds, deletions
 
-    pub fn log(&mut self, address: U256, topics: Vec<U256>, data: Vec<u8>) {
+    pub fn log(&mut self, address: U256, topics: Vec<U256>, data: Vec<u8>)
+        ensures { self.new ≡ specs.log self.old address topics «data» }
+    {
         self.logs.push(Log { address, topics, data });
     }
 
     /// Adds to the refund counter.
-    pub fn add_refund(&mut self, amount: u64) {
+    pub fn add_refund(&mut self, amount: u64)
+        ensures { self.new ≡ specs.add_refund self.old amount }
+    {
         self.refund_added = self.refund_added.saturating_add(amount);
     }
 
     /// Takes from the refund counter, which may go below zero for a while.
-    pub fn remove_refund(&mut self, amount: u64) {
+    pub fn remove_refund(&mut self, amount: u64)
+        ensures { self.new ≡ specs.remove_refund self.old amount }
+    {
         self.refund_removed = self.refund_removed.saturating_add(amount);
     }
 
     /// The refund counter, read when it is not below zero: at the end of the transaction.
-    pub fn refund(&self) -> u64 {
+    pub fn refund(&self) -> u64
+        ensures { result ≡ specs.refund self.now }
+    {
         self.refund_added.saturating_sub(self.refund_removed)
     }
 
@@ -694,7 +702,9 @@ impl Host {
 
     // ---- The journal
 
-    pub fn checkpoint(&self) -> Checkpoint {
+    pub fn checkpoint(&self) -> Checkpoint
+        ensures { result ≡ specs.checkpoint self.now }
+    {
         Checkpoint {
             journal: self.journal.len(),
             logs: self.logs.len(),
@@ -705,7 +715,13 @@ impl Host {
     }
 
     /// Undoes one change.
-    fn undo(&mut self, entry: Entry) {
+    fn undo(&mut self, entry: Entry)
+        ensures logs { self.new.logs ≡ self.old.logs }
+        ensures doomed { self.new.doomed ≡ self.old.doomed }
+        ensures refund_added { self.new.refund_added ≡ self.old.refund_added }
+        ensures refund_removed { self.new.refund_removed ≡ self.old.refund_removed }
+        ensures journal { self.new.journal ≡ self.old.journal }
+    {
         match entry {
             Entry::Header(index, exists, nonce, balance) => match self.accounts.get_mut(index) {
                 Some(account) => {
@@ -791,7 +807,13 @@ impl Host {
 
     /// Undoes everything since the checkpoint: state, accessed sets, transient storage, logs,
     /// refunds and pending deletions.
-    pub fn revert(&mut self, to: Checkpoint) {
+    pub fn revert(&mut self, to: Checkpoint)
+        ensures refund_added { self.new.refund_added ≡ to.refund_added }
+        ensures refund_removed { self.new.refund_removed ≡ to.refund_removed }
+        ensures logs { self.new.logs ≡ take to.logs self.old.logs }
+        ensures doomed { self.new.doomed ≡ take to.doomed self.old.doomed }
+        ensures journal { self.new.journal ≡ take to.journal self.old.journal }
+    {
         let count = self.journal.len().saturating_sub(to.journal);
         for _ in 0..count {
             match self.journal.pop() {

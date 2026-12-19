@@ -1,0 +1,27 @@
+-- Facts about lists and about the slots of an account that the host needs. They cite no goal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, length-take, lengths, set, take-length,
+    take-take, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A list that was cut to all but its last `i` items, and then lost its last item, is the list cut
+-- to all but its last `i + 1` items.
+pub one_less : {A : Type 0} (list : List A) (i : ℕ) → i < length list →
+  take (length (take (length list - i) list) - 1) (take (length list - i) list) ≡ take (length list - (i + 1)) list
+one_less list i lt =
+  grind (length-take (length list - i) list, take-take (length (take (length list - i) list) - 1) (length list - i) list)
+
+-- Cutting a list to all but what it has past `to` items is cutting it to `to` items.
+pub back_to : {A : Type 0} (list : List A) (to : ℕ) → take (length list - (length list - to)) list ≡ take to list
+back_to list to =
+  let cases : (to ≤ length list) ⊎ (length list < to) = grind in
+  elim cases [
+    inl le ↦ grind
+  | inr gt ↦ grind (take-length list, take_of_length-le list {i = to} (grind))
+  ]

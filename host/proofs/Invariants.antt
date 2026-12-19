@@ -1,0 +1,20 @@
+-- The invariants of the loops of the host.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+from RattleGenerated.Prelude use ◌≤◌
+use Rattle.host.crate.given as given
+from Rattle.host.crate.given use impl-Host-revert-given
+from native.List use length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub impl-Host-revert {𝓁} : impl-Host-revert-given {𝓁, _}
+impl-Host-revert = record {
+  loop-self = λ now.
+      (now.self.old.logs ≡ now.args.self.old.logs)
+    × (now.self.old.doomed ≡ now.args.self.old.doomed)
+    × (now.self.old.journal ≡ take (length now.args.self.old.journal - now.for-counter) now.args.self.old.journal)
+    × (now.for-counter ≤ now.for-end)
+    × (now.for-end ≡ length now.args.self.old.journal - now.to.journal);
+}
