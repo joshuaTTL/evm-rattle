@@ -102,6 +102,7 @@ impl U256 {
     #[inline]
     pub fn div(self, d: U256) -> U256
         ensures value { specs.word result ≡ specs.word self / specs.word d }
+        ensures direct { specs.word result ≡ specs.div_value (specs.word self) (specs.word d) }
     {
         self.div_rem(d).0
     }
@@ -111,6 +112,7 @@ impl U256 {
     pub fn rem(self, d: U256) -> U256
         ensures value { 0 < specs.word d → specs.word result ≡ specs.word self % specs.word d }
         ensures by_zero { specs.word d ≡ 0 → specs.word result ≡ 0 }
+        ensures direct { specs.word result ≡ specs.mod_value (specs.word self) (specs.word d) }
     {
         self.div_rem(d).1
     }

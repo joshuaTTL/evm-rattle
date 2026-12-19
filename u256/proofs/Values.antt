@@ -1,0 +1,40 @@
+-- The clauses that give the value of an opcode as one function of its operands (specs/Values.antt):
+-- those that the default tactic does not prove alone.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Values {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.u256.crate.needs {𝓁} as goal
+from Rattle.u256.specs.Lemmas.Signed use extend_sign
+from Rattle.u256.specs.Lemmas.Values use div_value_of, mod_value_of, signextend_value_of
+from Rattle.u256.specs.Words use M, W, word
+from std.Path use ◌≡◌
+
+-- DIV and MOD: what `div_rem` gives is the quotient and the remainder, and zero for a zero divisor.
+pub division-impl-U256-div-returns-clause-direct : goal.division-impl-U256-div-returns-clause-direct-goal
+division-impl-U256-div-returns-clause-direct known =
+  let e = known.div_rem.ensures in
+  div_value_of (word known.args.self) (word known.args.d)
+    (word known.div_rem.result.0) (word known.div_rem.result.1) e.whole e.below e.quotient_by_zero
+
+pub division-impl-U256-rem-returns-clause-direct : goal.division-impl-U256-rem-returns-clause-direct-goal
+division-impl-U256-rem-returns-clause-direct known =
+  let e = known.div_rem.ensures in
+  mod_value_of (word known.args.self) (word known.args.d)
+    (word known.div_rem.result.0) (word known.div_rem.result.1) e.whole e.below e.remainder_by_zero
+
+-- SIGNEXTEND below byte 31: the two cases of the sign, as for the clauses `positive` and `negative`.
+pub signed-impl-U256-signextend-returns-clause-direct : goal.signed-impl-U256-signextend-returns-clause-direct-goal
+signed-impl-U256-signextend-returns-clause-direct known =
+  let b = known.args.byte_num in
+  let s = known.shift.result in
+  let limb : word b ≡ b.w0 = known.fits_u64.ensures.when_true known.if-not-fits_u64.is in
+  let few = known.if-w0-ge31.is in
+  let is_shift = known.shift.is in
+  let some : 0 < 8 * (word b + 1) = omega in
+  let whole : 8 * (word b + 1) + s ≡ 256 = omega in
+  let both = extend_sign (word known.args.value) (8 * (word b + 1)) s (word known.shl_bits.result)
+    (word known.sar_bits.result) some whole known.shl_bits.ensures.value
+    known.sar_bits.ensures.positive known.sar_bits.ensures.negative in
+  signextend_value_of (word b) (word known.args.value) (word known.sar_bits.result)
+    (λ far. absurd omega) (λ near. both.0) (λ near. both.1)

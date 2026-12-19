@@ -1,0 +1,73 @@
+-- The value of each arithmetic opcode, as one function of the numbers of its operands. Each is
+-- written from what the opcode means, and not from the code that computes it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.u256.specs.Words use HALF, M
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true
+
+-- DIV: the quotient, and 0 when the divisor is 0.
+abbrev pub div_value : ℕ → ℕ → ℕ
+div_value a b = cond (eqb b 0) 0 (a / b)
+
+-- MOD: the remainder, and 0 when the divisor is 0.
+abbrev pub mod_value : ℕ → ℕ → ℕ
+mod_value a b = cond (eqb b 0) 0 (a % b)
+
+-- ADDMOD: the remainder of the whole sum, which may pass 2^256, and 0 when the modulus is 0.
+abbrev pub addmod_value : ℕ → ℕ → ℕ → ℕ
+addmod_value a b n = cond (eqb n 0) 0 ((a + b) % n)
+
+-- MULMOD: the remainder of the whole product, which may pass 2^256, and 0 when the modulus is 0.
+abbrev pub mulmod_value : ℕ → ℕ → ℕ → ℕ
+mulmod_value a b n = cond (eqb n 0) 0 ((a * b) % n)
+
+-- EXP: the power modulo 2^256.
+abbrev pub exp_value : ℕ → ℕ → ℕ
+exp_value a b = a ^ b % M
+
+-- ---- Signed numbers. A word below 2^255 stands for itself, and one from 2^255 on stands for
+-- itself minus 2^256, which is negative.
+
+-- The size of the signed number that a word stands for: 0 to 2^255.
+abbrev pub magnitude : ℕ → ℕ
+magnitude a = cond (ltb a HALF) a (M - a)
+
+-- Whether exactly one of two words stands for a negative number.
+abbrev pub signs_differ : ℕ → ℕ → Bool
+signs_differ a b = cond (ltb a HALF) (leb HALF b) (ltb b HALF)
+
+-- The word of the signed number of size `m`, at most 2^255, that is negative or not. Minus zero
+-- is zero.
+abbrev pub with_sign : Bool → ℕ → ℕ
+with_sign negative m = cond negative ((M - m) % M) m
+
+-- SDIV: the sizes are divided, which truncates toward zero, and the quotient is negative when
+-- the signs differ. 0 when the divisor is 0. (-2^255 / -1 is 2^255, the word of -2^255.)
+abbrev pub sdiv_value : ℕ → ℕ → ℕ
+sdiv_value a b = cond (eqb b 0) 0 (with_sign (signs_differ a b) (magnitude a / magnitude b))
+
+-- SMOD: the remainder of the sizes, with the sign of the dividend. 0 when the divisor is 0.
+abbrev pub smod_value : ℕ → ℕ → ℕ
+smod_value a b = cond (eqb b 0) 0 (with_sign (leb HALF a) (magnitude a % magnitude b))
+
+-- SIGNEXTEND: byte `b` of `x`, counted from the least significant, holds the sign. The low
+-- `8 * (b + 1)` bits are kept, and from 2^(8 * (b + 1) - 1) on they stand for a negative number,
+-- whose word has ones above them. From byte 31 on the word is `x` itself.
+abbrev pub signextend_value : ℕ → ℕ → ℕ
+signextend_value b x =
+  cond (leb 31 b) x
+    (cond (ltb (x % 2 ^ (8 * (b + 1))) (2 ^ (8 * (b + 1) - 1)))
+      (x % 2 ^ (8 * (b + 1)))
+      (x % 2 ^ (8 * (b + 1)) + M - 2 ^ (8 * (b + 1))))
+
+-- ---- The size of a number in bytes, for the gas of EXP
+
+-- The bytes of `e`, counted by dividing by 256 until nothing is left; `fuel` bounds the count.
+abbrev pub bytes_within : ℕ → ℕ → ℕ
+bytes_within zero e = 0
+bytes_within (suc fuel) e = cond (eqb e 0) 0 (1 + bytes_within fuel (e / 256))
+
+-- How many bytes a number needs: the least `k` with `e < 256 ^ k`, so 0 for 0. A number has
+-- fewer bytes than its value, so `e` is fuel enough.
+abbrev pub byte_length : ℕ → ℕ
+byte_length e = bytes_within e e
