@@ -180,7 +180,7 @@ execute-returns-then-is_precompile-clause-meaning known = λ fuel depth act is.
         way.run-gas_left.result known.in-Some.is
         (grind only (known.is_precompile.ensures.value, known.if-is_precompile.is))
         way.if-not-disable_precompiles.is (grind (with_elements, way.deref.ensures.value))
-        ran.sha256 ran.ripemd160 ran.identity ran.blake2f ran.other is in
+        ran.sha256 ran.ripemd160 ran.identity ran.modexp ran.blake2f ran.other is in
       grind only (same, way.in-Success.is, known.end-host, known.end-frame, way.frame-gas_left-is,
         way.frame-output-is)
   | inr way ↦ grind (is)

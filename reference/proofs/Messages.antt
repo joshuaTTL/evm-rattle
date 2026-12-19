@@ -36,6 +36,7 @@ from Rattle.precompiles.types use Outcome as Gave
 from Rattle.precompiles.types use Success as Returned
 from Rattle.precompiles.specs.Gas use identity_run, sha256_run
 from Rattle.precompiles.specs.Runs use blake2f_run, ripemd160_run, unsupported_run
+from Rattle.precompiles.specs use modexp_run
 from Rattle.engine.specs.Messages use
     Answer, Child, after_host, beneath, ended, entered, execute, generic_create, host_step, moved_on, process_message,
     turns
@@ -662,9 +663,48 @@ turns_named (suc k) child env m f h world is =
     (λ op last. host_step_named child m op last h world)
     (whole_named (run (suc f.gas_left) env m f) (run_never_fails_reverted (suc f.gas_left) env m f)) is
 
+pub either_way : {C : Type 0} (test : Bool) → (test ≡ true → C) → (test ≡ false → C) → C
+either_way true one other = one refl
+either_way false one other = other refl
+
+-- One of the runs is the answer.
+pub one_of : (address : ℕ) (end : ℕ × Gave → Act) (a b c x d e : ℕ × Gave)
+  → (it : ℕ × Gave)
+    × (cond (eqb address 2) (Some (end a)) (
+       cond (eqb address 3) (Some (end b)) (
+       cond (eqb address 4) (Some (end c)) (
+       cond (eqb address 5) (Some (end x)) (
+       cond (eqb address 9) (Some (end d)) (
+       Some (end e)))))) ≡ Some (end it))
+one_of address end a b c x d e =
+  either_way (eqb address 2) (λ on. (a, grind (on))) (λ no2.
+  either_way (eqb address 3) (λ on. (b, grind (on, no2))) (λ no3.
+  either_way (eqb address 4) (λ on. (c, grind (on, no2, no3))) (λ no4.
+  either_way (eqb address 5) (λ on. (x, grind (on, no2, no3, no4))) (λ no5.
+  either_way (eqb address 9) (λ on. (d, grind (on, no2, no3, no4, no5))) (λ no9.
+    (e, grind (no2, no3, no4, no5, no9)))))))
+
+-- A precompiled contract always has an answer: the end of one of its runs.
+pub precompiled_is : (address : ℕ) (input : List ℕ) (f : frame-Frame) (h : Host)
+  → (it : ℕ × Gave) × (precompiled address input f h ≡ Some (precompile_ended it f h))
+precompiled_is address input f h =
+  one_of address (λ it. precompile_ended it f h) (sha256_run input f.gas_left) (ripemd160_run input f.gas_left)
+    (identity_run input f.gas_left) (modexp_run input f.gas_left) (blake2f_run input f.gas_left)
+    (unsupported_run address f.gas_left)
+
+pub some_same : {A : Type 0} (a b : A) → Some a ≡ Some b → a ≡ b
+some_same a b is = grind (is)
+
+pub precompile_ended_named : (it : ℕ × Gave) (f : frame-Frame) (h world : Host)
+  → precompile_ended it f h ≢ Aborts Revert world
+precompile_ended_named it f h world is = grind (is)
+
 pub precompiled_named : (address : ℕ) (input : List ℕ) (f : frame-Frame) (h world : Host)
   → precompiled address input f h ≢ Some (Aborts Revert world)
-precompiled_named address input f h world is = grind (is)
+precompiled_named address input f h world is =
+  let it = precompiled_is address input f h in
+  precompile_ended_named it.0 f h world
+    (some_same (precompile_ended it.0 f h) (Aborts Revert world) (sym it.1 ∙ is))
 
 pub execute_named : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h world : Host)
   → execute fuel child env m f h ≢ Some (Aborts Revert world)
@@ -714,18 +754,19 @@ chosen (Some a) address true turned other pre act code is_pre enabled is = absur
 chosen (Some a) address false turned other pre act code is_pre enabled is = grind (code, is_pre, is)
 
 -- The run that the address selects is the one that the clauses of `precompiles::run` name.
-pub dispatched : (address : ℕ) (end : ℕ × Gave → Act) (a b c d e result : ℕ × Gave) (act : Act)
+pub dispatched : (address : ℕ) (end : ℕ × Gave → Act) (a b c x d e result : ℕ × Gave) (act : Act)
   → (address ≡ 2 → result ≡ a) → (address ≡ 3 → result ≡ b) → (address ≡ 4 → result ≡ c)
-  → (address ≡ 9 → result ≡ d)
+  → (address ≡ 5 → result ≡ x) → (address ≡ 9 → result ≡ d)
   → (address ≢ 2 → address ≢ 3 → address ≢ 4 → address ≢ 5 → address ≢ 9 → result ≡ e)
   → cond (eqb address 2) (Some (end a)) (
     cond (eqb address 3) (Some (end b)) (
     cond (eqb address 4) (Some (end c)) (
-    cond (eqb address 5) None (
+    cond (eqb address 5) (Some (end x)) (
     cond (eqb address 9) (Some (end d)) (
     Some (end e)))))) ≡ Some act
   → act ≡ end result
-dispatched address end a b c d e result act two three four nine rest is = grind (is, two, three, four, nine, rest)
+dispatched address end a b c x d e result act two three four five nine rest is =
+  grind (is, two, three, four, five, nine, rest)
 
 -- A message to a precompiled contract that is not disabled, whose run gave `result`: the end of
 -- the message is made of that result.
@@ -736,20 +777,23 @@ pub precompile_ran : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f :
   → (address.w0 ≡ 2 → result ≡ sha256_run input f.gas_left)
   → (address.w0 ≡ 3 → result ≡ ripemd160_run input f.gas_left)
   → (address.w0 ≡ 4 → result ≡ identity_run input f.gas_left)
+  → (address.w0 ≡ 5 → result ≡ modexp_run input f.gas_left)
   → (address.w0 ≡ 9 → result ≡ blake2f_run input f.gas_left)
   → (address.w0 ≢ 2 → address.w0 ≢ 3 → address.w0 ≢ 4 → address.w0 ≢ 5 → address.w0 ≢ 9
       → result ≡ unsupported_run address.w0 f.gas_left)
   → execute fuel child env m f h ≡ Some act
   → act ≡ precompile_ended result f h
-precompile_ran fuel child env m f h act address input result code is_pre enabled same two three four nine rest is =
+precompile_ran fuel child env m f h act address input result code is_pre enabled same two three four five nine
+    rest is =
   let pre : precompiled address.w0 m.«data» f h ≡ Some act =
     chosen m.code_address address m.disable_precompiles (turns fuel child env m f h) (Some (Proceeds f h))
       (λ a. precompiled a.w0 m.«data» f h) act code is_pre enabled is in
   let here : precompiled address.w0 input f h ≡ Some act =
     subst (λ x. precompiled address.w0 x f h ≡ Some act) (sym same) pre in
   dispatched address.w0 (λ it. precompile_ended it f h) (sha256_run input f.gas_left)
-    (ripemd160_run input f.gas_left) (identity_run input f.gas_left) (blake2f_run input f.gas_left)
-    (unsupported_run address.w0 f.gas_left) result act two three four nine rest here
+    (ripemd160_run input f.gas_left) (identity_run input f.gas_left) (modexp_run input f.gas_left)
+    (blake2f_run input f.gas_left) (unsupported_run address.w0 f.gas_left) result act two three four five nine
+    rest here
 
 -- ---- Every instruction of the host has an answer when the messages below have one
 
