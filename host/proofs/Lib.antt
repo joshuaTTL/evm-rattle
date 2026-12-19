@@ -4,4 +4,6 @@ pub mod Accounts
 pub mod Slots
 pub mod Balances
 pub mod Transients
+pub mod Readers
+pub mod Writers
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

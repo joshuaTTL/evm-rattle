@@ -15,7 +15,8 @@ from Rattle.host.specs.State use values, with_value, zero as zero_word, zeroed
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop, drop_next, take_next
 from native.List use drop_of_length-le
 from Rattle.host.specs.State use changed_slot, fresh_slot, same, slot_position, stored, stored_original, stored_warm, with_slot
-from Rattle.host.types use Host, Slot, Transient-Type
+from Rattle.host.types use Account, Host, Slot, Transient-Type
+from Rattle.host.specs.Accounts use account_position
 from Rattle.host.specs.Journal use restored, unwound, unwound_once
 from Rattle.core.specs.Lemmas.Unsafe.Elements use written_next
 from native.List use drop-set_of_lt, take-append-drop
@@ -244,3 +245,10 @@ restore_done slots i = grind (restored_nil (drop i slots), take-append-drop i sl
 pub unwound_next : (count : ℕ) (h : Host) → 0 < count → unwound count h ≡ unwound (count - 1) (unwound_once h)
 unwound_next zero h some = grind
 unwound_next (suc count) h some = grind
+
+-- ---- Finding an account
+
+-- The place of an address is at most the number of accounts.
+pub account_within : (accounts : List Account) (address : U256) → account_position accounts address ≤ length accounts
+account_within [] address = grind
+account_within (account ∷ rest) address = grind (account_within rest address)

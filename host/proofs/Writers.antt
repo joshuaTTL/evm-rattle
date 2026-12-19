@@ -1,0 +1,127 @@
+-- Adding accounts and slots, the code and its hash, and destroying.
+from RattleGenerated.Prelude use ThisTarget
+mod Writers {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.host.crate.needs {𝓁} as goal
+from Rattle.host.crate.proofs.Lists use absent_at, account_within, kept_at, position_within
+
+-- Each writer changes the account at the index, and sets `fault` when there is no such account.
+
+pub impl-Host-load_slot-returns : goal.impl-Host-load_slot-returns-goal
+impl-Host-load_slot-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      grind (with_elements, got.0, got.1.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+pub impl-Host-set_code-returns : goal.impl-Host-set_code-returns-goal
+impl-Host-set_code-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      grind (with_elements, got.0, got.1.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+pub impl-Host-clear_storage-returns : goal.impl-Host-clear_storage-returns-goal
+impl-Host-clear_storage-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      grind (with_elements, got.0, got.1.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+-- An account that is marked already is given back as it was.
+pub impl-Host-mark_created-returns : goal.impl-Host-mark_created-returns-goal
+impl-Host-mark_created-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      let kept = kept_at known.deref_mut.result.old known.args.index way.in-Some.field-0.old got.1.0 in
+      elim way.if-not-created.branch [
+        inl inner ↦ grind (with_elements, got.0, got.1.0, got.1.1)
+      | inr inner ↦
+          let same : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind in
+          grind (with_elements, got.0, got.1.0, got.1.1, kept, same)
+      ]
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+pub impl-Host-destroy_account-returns : goal.impl-Host-destroy_account-returns-goal
+impl-Host-destroy_account-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      grind (with_elements, got.0, got.1.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+-- The hash that the account holds, or Keccak-256 of its code, which it then holds.
+pub impl-Host-code_hash-returns : goal.impl-Host-code_hash-returns-goal
+impl-Host-code_hash-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.if-not-hashed.branch [
+        inl inner ↦ grind (with_elements, got.0, got.1.0)
+      | inr inner ↦ grind (with_elements, got.0, got.1.0)
+      ]
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+pub impl-Host-code_hash-returns-clause-host : goal.impl-Host-code_hash-returns-clause-host-goal
+impl-Host-code_hash-returns-clause-host known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      let kept = kept_at known.deref_mut.result.old known.args.index way.in-Some.field-0.old got.1.0 in
+      elim way.if-not-hashed.branch [
+        inl inner ↦ grind (with_elements, got.0, got.1.0, got.1.1)
+      | inr inner ↦
+          let same : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind in
+          grind (with_elements, got.0, got.1.0, got.1.1, kept, same)
+      ]
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+-- The place that `find` gave, or the end, where the absent account goes.
+pub impl-Host-index_of-returns-clause-index : goal.impl-Host-index_of-returns-clause-index-goal
+impl-Host-index_of-returns-clause-index known =
+  let within = account_within known.args.self.old.accounts known.args.address in
+  elim known.match-find.branch [
+    inl way ↦ grind (auto, within)
+  | inr way ↦ grind (auto, within)
+  ]

@@ -4,7 +4,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 from RattleGenerated.Prelude use ◌≤◌
 use Rattle.host.crate.given as given
-from Rattle.host.crate.given use impl-Host-find_transient-given, restore-given
+from Rattle.host.crate.given use impl-Host-find_transient-given, restore-given, impl-Host-find-given
+from Rattle.host.specs.Accounts use account_position
 from Rattle.host.specs.Journal use restored, unwound
 from Rattle.host.specs.State use transient_position
 from Rattle.host.crate.given use any_set-given, zero_all-given, impl-Host-transient-given
@@ -78,4 +79,11 @@ restore = record {
     × (length now.storage.old ≡ length now.args.storage.old)
     × (now.i + length now.value-iterator ≡ length now.values.now)
     × (now.complete ≡ leb now.i (length now.args.storage.old));
+}
+
+abbrev pub impl-Host-find {𝓁} : impl-Host-find-given {𝓁, _}
+impl-Host-find = record {
+  loop-account = λ now.
+      (now.i + account_position now.account-iterator now.address ≡ account_position now.self.now.accounts now.address)
+    × (now.i + length now.account-iterator ≡ length now.self.now.accounts);
 }

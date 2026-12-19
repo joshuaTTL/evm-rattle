@@ -109,7 +109,9 @@ pub struct Host {
 }
 
 /// An account that is not in the state.
-fn absent(address: U256) -> Account {
+fn absent(address: U256) -> Account
+    ensures { result ≡ specs.absent address }
+{
     Account {
         address,
         exists: false,
@@ -241,7 +243,9 @@ fn restore(storage: &mut [Slot], values: &[U256]) -> bool
 }
 
 impl Host {
-    pub fn new() -> Host {
+    pub fn new() -> Host
+        ensures { result ≡ specs.new }
+    {
         Host {
             accounts: Vec::new(),
             logs: Vec::new(),
@@ -257,7 +261,10 @@ impl Host {
     // ---- Loading
 
     /// Adds an account of the pre-state, without a journal entry. Gives its index.
-    pub fn load_account(&mut self, address: U256, nonce: u64, balance: U256, code: Vec<u8>) -> usize {
+    pub fn load_account(&mut self, address: U256, nonce: u64, balance: U256, code: Vec<u8>) -> usize
+        ensures index { result ≡ length self.old.accounts }
+        ensures host { self.new ≡ specs.load_account self.old address nonce balance code }
+    {
         let index = self.accounts.len();
         let mut account = absent(address);
         account.exists = true;
@@ -269,7 +276,9 @@ impl Host {
     }
 
     /// Adds a slot of the pre-state, without a journal entry.
-    pub fn load_slot(&mut self, index: usize, key: U256, value: U256) {
+    pub fn load_slot(&mut self, index: usize, key: U256, value: U256)
+        ensures { self.new ≡ specs.load_slot self.old index key value }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 account.storage.push(Slot { key, value, original: value, warm: false });
@@ -282,7 +291,9 @@ impl Host {
 
     // ---- Looking up
 
-    pub fn find(&self, address: U256) -> Option<usize> {
+    pub fn find(&self, address: U256) -> Option<usize>
+        ensures { result ≡ specs.find self.now address }
+    {
         let mut i: usize = 0;
         for account in &self.accounts {
             if account.address.eq(address) {
@@ -294,7 +305,10 @@ impl Host {
     }
 
     /// The index of the address's entry, which is added if it is new.
-    pub fn index_of(&mut self, address: U256) -> usize {
+    pub fn index_of(&mut self, address: U256) -> usize
+        ensures index { result ≡ specs.index_of self.old address }
+        ensures host { self.new ≡ specs.with_account self.old address }
+    {
         match self.find(address) {
             Some(i) => i,
             None => {
@@ -306,7 +320,10 @@ impl Host {
     }
 
     /// Whether the account has an entry for the key.
-    pub fn has_slot(&mut self, index: usize, key: U256) -> bool {
+    pub fn has_slot(&mut self, index: usize, key: U256) -> bool
+        ensures value { result ≡ specs.has_slot self.old index key }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => slot_index(&account.storage, key).is_some(),
             None => {
@@ -319,7 +336,10 @@ impl Host {
     // ---- Reading: the specification's `get_account` and its relatives
 
     /// `account_exists`
-    pub fn exists(&mut self, index: usize) -> bool {
+    pub fn exists(&mut self, index: usize) -> bool
+        ensures value { result ≡ specs.exists self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => account.exists,
             None => {
@@ -330,7 +350,10 @@ impl Host {
     }
 
     /// Whether the account reads as `EMPTY_ACCOUNT`: no nonce, no balance and no code.
-    pub fn is_blank(&mut self, index: usize) -> bool {
+    pub fn is_blank(&mut self, index: usize) -> bool
+        ensures value { result ≡ specs.is_blank self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => blank(account),
             None => {
@@ -341,7 +364,10 @@ impl Host {
     }
 
     /// `is_account_alive`
-    pub fn is_alive(&mut self, index: usize) -> bool {
+    pub fn is_alive(&mut self, index: usize) -> bool
+        ensures value { result ≡ specs.is_alive self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => account.exists && !blank(account),
             None => {
@@ -352,7 +378,10 @@ impl Host {
     }
 
     /// `account_deployable`
-    pub fn is_deployable(&mut self, index: usize) -> bool {
+    pub fn is_deployable(&mut self, index: usize) -> bool
+        ensures value { result ≡ specs.is_deployable self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => account.nonce == 0 && account.code.len() == 0,
             None => {
@@ -388,7 +417,10 @@ impl Host {
         }
     }
 
-    pub fn code_len(&mut self, index: usize) -> usize {
+    pub fn code_len(&mut self, index: usize) -> usize
+        ensures value { result ≡ specs.code_len self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => account.code.len(),
             None => {
@@ -399,7 +431,10 @@ impl Host {
     }
 
     /// A copy of the account's code.
-    pub fn code(&mut self, index: usize) -> Vec<u8> {
+    pub fn code(&mut self, index: usize) -> Vec<u8>
+        ensures value { result ≡ specs.code self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => account.code.clone(),
             None => {
@@ -410,7 +445,10 @@ impl Host {
     }
 
     /// Keccak-256 of the account's code.
-    pub fn code_hash(&mut self, index: usize) -> [u8; 32] {
+    pub fn code_hash(&mut self, index: usize) -> [u8; 32]
+        ensures value { result ≡ specs.code_hash self.old index }
+        ensures host { self.new ≡ specs.hashed self.old index }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 if !account.hashed {
@@ -579,7 +617,9 @@ impl Host {
     }
 
     /// `set_code`
-    pub fn set_code(&mut self, index: usize, code: Vec<u8>) {
+    pub fn set_code(&mut self, index: usize, code: Vec<u8>)
+        ensures { self.new ≡ specs.set_code self.old index code }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 self.journal.push(header_of(index, account));
@@ -618,7 +658,9 @@ impl Host {
     }
 
     /// `destroy_storage`: every slot of the account becomes zero.
-    pub fn clear_storage(&mut self, index: usize) {
+    pub fn clear_storage(&mut self, index: usize)
+        ensures { self.new ≡ specs.clear_storage self.old index }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 clear(index, account, &mut self.journal);
@@ -630,7 +672,9 @@ impl Host {
     }
 
     /// `mark_account_created`
-    pub fn mark_created(&mut self, index: usize) {
+    pub fn mark_created(&mut self, index: usize)
+        ensures { self.new ≡ specs.mark_created self.old index }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 if !account.created {
@@ -644,7 +688,10 @@ impl Host {
         }
     }
 
-    pub fn is_created(&mut self, index: usize) -> bool {
+    pub fn is_created(&mut self, index: usize) -> bool
+        ensures value { result ≡ specs.is_created self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => account.created,
             None => {
@@ -655,7 +702,9 @@ impl Host {
     }
 
     /// `destroy_account`
-    pub fn destroy_account(&mut self, index: usize) {
+    pub fn destroy_account(&mut self, index: usize)
+        ensures { self.new ≡ specs.destroy_account self.old index }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 self.journal.push(header_of(index, account));
@@ -755,7 +804,9 @@ impl Host {
     }
 
     /// Adds the account to those that are deleted when the transaction ends.
-    pub fn doom(&mut self, index: usize) {
+    pub fn doom(&mut self, index: usize)
+        ensures { self.new ≡ specs.doom self.old index }
+    {
         self.doomed.push(index);
     }
 

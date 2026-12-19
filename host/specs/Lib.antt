@@ -6,5 +6,9 @@ pub from Rattle.host.specs.State use *
 pub mod Journal
 
 pub from Rattle.host.specs.Journal use *
+-- Finding, adding, reading and destroying accounts, and their code.
+pub mod Accounts
+
+pub from Rattle.host.specs.Accounts use *
 -- What the specification functions say together: a read after a write, and what stays the same.
 pub mod Lemmas
