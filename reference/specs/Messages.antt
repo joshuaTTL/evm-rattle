@@ -709,7 +709,8 @@ call_fuel gas = gas + 2356226
 
 -- What `process_message_call` returns and the host that it leaves: `process_message_call` at a
 -- fuel that is enough, which is its answer at every fuel that has one (`call_fuel_agrees`). The
--- other case never comes.
+-- other case never comes for a message whose gas fits in a `u64`, as that of the code does
+-- (`proofs/Messages.antt`, `message_call_answers`).
 abbrev pub message_call : Env → Host → Message → Answer
 message_call env h m =
   elim (process_message_call (call_fuel m.gas) env h m) [
