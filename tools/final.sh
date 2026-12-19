@@ -72,7 +72,7 @@ phase_build() {
         cp -f bazel-bin/cli/bin/evm-rattle "$dist/evm-rattle-$variant"
         chmod 755 "$dist/evm-rattle-$variant"
         echo "$variant: $(stat -c %s "$dist/evm-rattle-$variant") bytes  sha256 $(sha256sum "$dist/evm-rattle-$variant" | cut -d" " -f1)" | tee -a "$out/build.txt"
-        grep -c "^error" "$out/build-$variant.log" | sed "s/^/$variant: lines starting with error in the build log: /" | tee -a "$out/build.txt"
+        echo "$variant: lines starting with error in the build log: $(grep -c "^error" "$out/build-$variant.log" || true)" | tee -a "$out/build.txt"
     done
     cd "$repo"
     (cd "$dist" && sha256sum evm-rattle-reference evm-rattle-fast > SHA256SUMS)
