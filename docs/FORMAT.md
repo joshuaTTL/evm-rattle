@@ -182,6 +182,9 @@ Exit code 1 means that reading the job or writing the result failed.
   `precompile-bn254-pairing`, `precompile-kzg-point-evaluation`, `precompile-bls12-381`,
   `precompile-p256verify`, `authority-recovery`, `sender-recovery`. The result carries no gas, output, logs or
   accounts: an unsupported run has no answer.
+- **`internal-fault`.** One more reason travels with status 4 and is not out of scope: a check
+  inside `evm-rattle` that cannot fail did. The run has no answer. A harness counts it as a
+  failure, never as unsupported.
 - **REJECTED reasons.** One name per check of the specification, for example
   `intrinsic-gas-too-low`, `insufficient-funds`, `nonce-too-low`, `nonce-too-high`,
   `gas-limit-exceeds-block`, `gas-limit-exceeds-maximum`, `max-fee-below-base-fee`,
