@@ -16,7 +16,9 @@ impl U256 {
         ]
     }
 
-    pub fn from_be_bytes(b: [u8; 32]) -> U256 {
+    pub fn from_be_bytes(b: [u8; 32]) -> U256
+        ensures value { specs.word result ≡ specs.of_big_endian b }
+    {
         let [
             a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1,
             d2, d3, d4, d5, d6, d7,
@@ -30,7 +32,9 @@ impl U256 {
     }
 
     /// The big-endian number in `bytes`. Bytes before the last 32 are ignored.
-    pub fn from_be_slice(bytes: &[u8]) -> U256 {
+    pub fn from_be_slice(bytes: &[u8]) -> U256
+        ensures value { specs.word result ≡ specs.of_big_endian bytes.now % specs.M }
+    {
         // Each byte moves the word up by eight bits and goes in at the bottom.
         let mut word = U256::ZERO;
         for &byte in bytes {
@@ -46,7 +50,9 @@ impl U256 {
 
     /// The low 160 bits: what `to_address_masked` keeps.
     #[inline]
-    pub fn low_160(self) -> U256 {
+    pub fn low_160(self) -> U256
+        ensures value { specs.word result ≡ specs.word self % 2 ^ 160 }
+    {
         U256 { w0: self.w0, w1: self.w1, w2: self.w2 & 0xffff_ffff, w3: 0 }
     }
 

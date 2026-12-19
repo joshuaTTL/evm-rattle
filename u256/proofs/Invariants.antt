@@ -5,7 +5,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.u256.crate.given use
-    division-long_division-given, division-long_remainder-given, modular-impl-U256-exp-given
+    bytes-impl-U256-from_be_slice-given, division-long_division-given, division-long_remainder-given,
+    modular-impl-U256-exp-given
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from native.List use length
 from Rattle.u256.specs.Lemmas.Quotients use read, rest
 from Rattle.u256.specs.Words use M, word
 from std.Bool use false
@@ -42,4 +45,13 @@ modular-impl-U256-exp = record {
     × (word now.result ≡ (word now.args.base ^ read M now.k (word now.args.exponent)) % M)
     × (now.started ≡ false → read M now.k (word now.args.exponent) ≡ 0);
   loop-k-measure = λ now. 256 - now.k;
+}
+
+-- The word so far, with the bytes that are left written after it, is the whole number modulo
+-- 2^256.
+abbrev pub bytes-impl-U256-from_be_slice {𝓁} : bytes-impl-U256-from_be_slice-given {𝓁, _}
+bytes-impl-U256-from_be_slice = record {
+  loop-byte = λ now.
+    (word now.word * 256 ^ length now.byte-iterator + of_big_endian now.byte-iterator) % M
+      ≡ of_big_endian now.bytes.now % M;
 }

@@ -1,0 +1,54 @@
+-- Words from big-endian bytes: the goals that need a lemma on lists of bytes.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Bytes {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.u256.crate.needs {𝓁} as goal
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.u256.specs.Lemmas.Bytes use four_limbs, low_bits, push_byte, read_byte
+from Rattle.u256.specs.Words use M, word
+from std.List use ◌∷◌
+from std.Path use ◌≡◌
+
+-- The 32 bytes are the bytes of the four limbs, the top limb first.
+pub bytes-impl-U256-from_be_bytes-returns : goal.bytes-impl-U256-from_be_bytes-returns-goal
+bytes-impl-U256-from_be_bytes-returns known =
+  four_limbs known.args.b
+    known.element-b.value known.element-b-2.value known.element-b-3.value known.element-b-4.value
+    known.element-b-5.value known.element-b-6.value known.element-b-7.value known.element-b-8.value
+    known.element-b-9.value known.element-b-10.value known.element-b-11.value known.element-b-12.value
+    known.element-b-13.value known.element-b-14.value known.element-b-15.value known.element-b-16.value
+    known.element-b-17.value known.element-b-18.value known.element-b-19.value known.element-b-20.value
+    known.element-b-21.value known.element-b-22.value known.element-b-23.value known.element-b-24.value
+    known.element-b-25.value known.element-b-26.value known.element-b-27.value known.element-b-28.value
+    known.element-b-29.value known.element-b-30.value known.element-b-31.value known.element-b-32.value
+    known.from_be_bytes-4.result known.from_be_bytes-3.result known.from_be_bytes-2.result
+    known.from_be_bytes.result
+    (known.element-b.is, (known.element-b-2.is, (known.element-b-3.is, (known.element-b-4.is,
+    (known.element-b-5.is, (known.element-b-6.is, (known.element-b-7.is, (known.element-b-8.is,
+    (known.element-b-9.is, (known.element-b-10.is, (known.element-b-11.is, (known.element-b-12.is,
+    (known.element-b-13.is, (known.element-b-14.is, (known.element-b-15.is, (known.element-b-16.is,
+    (known.element-b-17.is, (known.element-b-18.is, (known.element-b-19.is, (known.element-b-20.is,
+    (known.element-b-21.is, (known.element-b-22.is, (known.element-b-23.is, (known.element-b-24.is,
+    (known.element-b-25.is, (known.element-b-26.is, (known.element-b-27.is, (known.element-b-28.is,
+    (known.element-b-29.is, (known.element-b-30.is, (known.element-b-31.is, (known.element-b-32.is,
+    known.ranges.b-length))))))))))))))))))))))))))))))))
+    known.from_be_bytes.ensures.value.0 known.from_be_bytes-2.ensures.value.0
+    known.from_be_bytes-3.ensures.value.0 known.from_be_bytes-4.ensures.value.0
+
+-- One round takes the first of the bytes that are left into the word.
+pub bytes-impl-U256-from_be_slice-loop-byte-preserved : goal.bytes-impl-U256-from_be_slice-loop-byte-preserved-goal
+bytes-impl-U256-from_be_slice-loop-byte-preserved known =
+  let a = known.loop-byte.word in
+  let r = known.ranges-loop-byte in
+  let byte = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let first : known.loop-byte.byte-iterator ≡ byte ∷ rest = rw known.in-Some.is at known.next.ensures.value.lower in
+  let pushed = push_byte a.w0 a.w1 a.w2 a.w3 byte r.word-w0 r.word-w1 r.word-w2 r.word-w3 known.ranges-byte.byte in
+  let before = rw first at known.loop-byte.invariant in
+  read_byte (word a) _ byte (of_big_endian known.args.bytes.now % M) rest pushed before
+
+pub bytes-impl-U256-low_160-returns : goal.bytes-impl-U256-low_160-returns-goal
+bytes-impl-U256-low_160-returns known =
+  let a = known.args.self in
+  low_bits a.w0 a.w1 a.w2 a.w3 known.ranges.self-w0 known.ranges.self-w1

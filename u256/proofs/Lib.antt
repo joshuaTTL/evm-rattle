@@ -1,3 +1,4 @@
+pub mod Bytes
 pub mod Bits
 pub mod Division
 pub mod Modular
