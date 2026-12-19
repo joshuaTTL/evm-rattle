@@ -1,6 +1,8 @@
 -- The gas arithmetic of a transaction, over natural numbers: the intrinsic cost
 -- (`calculate_intrinsic_cost` of `transactions.py`, fork osaka), and the refund and the calldata
 -- floor at the end of `process_transaction` (`fork.py`).
+pub mod Fees
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
@@ -9,6 +11,11 @@ from RattleGenerated.Prelude use
 from Rattle.tx.types use Access
 from Rattle.u256.types use U256
 from Rattle.u256.specs.Words use M
+
+-- The fee rules (`Fees.antt`).
+pub from Rattle.tx.specs.Fees use
+    blob_gas_fee, can_pay, effective_gas_price, gas_fee, gas_limit_too_low, holds, max_gas_fee,
+    priority_fee, priority_fee_per_gas, total_blob_gas
 
 -- The largest `u64`: where the sums and products of the code stop.
 abbrev pub LIMIT : ℕ

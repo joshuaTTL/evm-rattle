@@ -1,0 +1,65 @@
+-- The fee rules of a transaction over natural numbers: `validate_transaction`
+-- (`transactions.py`, fork osaka), `check_transaction` and `process_transaction` (`fork.py`),
+-- `calculate_total_blob_gas` and `calculate_data_fee` (`vm/gas.py`). The specification computes
+-- them with unbounded numbers; the code holds them in words, and its contracts say where a word
+-- is not enough.
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, cond, eqb, false, leb, ltb, max, min, true, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use M, word
+
+-- `validate_transaction`: `max(intrinsic.regular, intrinsic.calldata_floor) > tx.gas`. The gas
+-- limit has to cover the regular cost and the calldata floor.
+abbrev pub gas_limit_too_low : ℕ → ℕ → ℕ → Bool
+gas_limit_too_low gas_limit regular floor = ltb gas_limit (max regular floor)
+
+-- `priority_fee_per_gas` of `check_transaction`:
+-- `min(tx.max_priority_fee_per_gas, tx.max_fee_per_gas - block_env.base_fee_per_gas)`.
+abbrev pub priority_fee : ℕ → ℕ → ℕ → ℕ
+priority_fee max_fee max_priority_fee base_fee = min max_priority_fee (max_fee - base_fee)
+
+-- `effective_gas_price` of `check_transaction`. A fee-market transaction (types 2, 3 and 4) pays
+-- the base fee and its priority fee; any other pays its gas price. `None` is
+-- `InsufficientMaxFeePerGasError`: the maximum fee, or the gas price, is below the base fee.
+abbrev pub effective_gas_price : Bool → ℕ → ℕ → ℕ → ℕ → Option ℕ
+effective_gas_price fee_market gas_price max_fee max_priority_fee base_fee =
+  cond fee_market
+    (cond (ltb max_fee base_fee) None (Some (priority_fee max_fee max_priority_fee base_fee + base_fee)))
+    (cond (ltb gas_price base_fee) None (Some gas_price))
+
+-- `calculate_total_blob_gas`: GAS_PER_BLOB (2^17 = 131072) a blob, for a transaction of type 3 only.
+abbrev pub total_blob_gas : ℕ → ℕ → ℕ
+total_blob_gas tx_type blobs = cond (eqb tx_type 3) (131072 * blobs) 0
+
+-- `max_gas_fee` of `check_transaction`: `tx.gas * tx.max_fee_per_gas` (the gas price for a
+-- transaction that is not fee-market), and for type 3
+-- `calculate_total_blob_gas(tx) * tx.max_fee_per_blob_gas` more.
+abbrev pub max_gas_fee : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+max_gas_fee tx_type gas price blob_gas max_fee_per_blob_gas =
+  gas * price + cond (eqb tx_type 3) (blob_gas * max_fee_per_blob_gas) 0
+
+-- How the code holds a number that may be too large for a word (`M` is 2^256): the word of it,
+-- or nothing when it is not below 2^256.
+abbrev pub holds : Option U256 → ℕ → Type 0
+holds (Some it) total = (total < M) × (word it ≡ total)
+holds None total = M ≤ total
+
+-- The balance check of `check_transaction`: it raises `InsufficientBalanceError` if
+-- `sender_account.balance < max_gas_fee + tx.value`.
+abbrev pub can_pay : ℕ → ℕ → ℕ → Bool
+can_pay balance max_gas_fee value = leb (max_gas_fee + value) balance
+
+-- `calculate_data_fee`: `calculate_total_blob_gas(tx) * calculate_blob_gas_price(excess_blob_gas)`.
+abbrev pub blob_gas_fee : ℕ → ℕ → ℕ
+blob_gas_fee blob_gas price = blob_gas * price
+
+-- `effective_gas_fee = tx.gas * effective_gas_price`, `gas_refund_amount = tx_gas_left *
+-- effective_gas_price` and `transaction_fee = tx_gas_used_after_refund * priority_fee_per_gas`:
+-- an amount of gas at a price.
+abbrev pub gas_fee : ℕ → ℕ → ℕ
+gas_fee gas price = gas * price
+
+-- `priority_fee_per_gas` of `process_transaction`, which the coinbase gets for each unit of gas:
+-- `effective_gas_price - block_env.base_fee_per_gas`.
+abbrev pub priority_fee_per_gas : ℕ → ℕ → ℕ
+priority_fee_per_gas price base_fee = price - base_fee
