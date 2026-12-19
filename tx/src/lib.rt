@@ -15,6 +15,8 @@ use common::{
 use host::Host;
 use u256::U256;
 
+ghost { use Rattle.u256.specs as u256specs };
+
 const TX_BASE: u64 = 21000;
 const TX_CREATE: u64 = 32000;
 const TX_DATA_TOKEN_STANDARD: u64 = 4;
@@ -149,14 +151,16 @@ const TAYLOR_TERMS: u32 = 4096;
 /// largest word: the specification has no such blob gas price, since it could not push it.
 ///
 /// `None` if the series is still going after `TAYLOR_TERMS` terms, which it can't be.
-fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> Option<U256> {
+fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> Option<U256>
+    ensures value { elim result [ Some it ↦ specs.word_taylor_exponential (u256specs.word factor) (u256specs.word numerator) (u256specs.word denominator) ≡ Some (u256specs.word it) | None ↦ specs.word_taylor_exponential (u256specs.word factor) (u256specs.word numerator) (u256specs.word denominator) ≡ None ] }
+{
     let mut i = U256::ONE;
     let mut output = U256::ZERO;
     let mut accumulated = match factor.checked_mul(denominator) {
         Some(first) => first,
         None => return Some(U256::MAX),
     };
-    for _ in 0..TAYLOR_TERMS {
+    'terms: for _ in 0..TAYLOR_TERMS {
         if accumulated.is_zero() {
             return Some(output.div(denominator));
         }
@@ -179,7 +183,9 @@ fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> Optio
 }
 
 /// `calculate_blob_gas_price`
-pub fn blob_gas_price(excess_blob_gas: U256) -> Option<U256> {
+pub fn blob_gas_price(excess_blob_gas: U256) -> Option<U256>
+    ensures value { elim result [ Some it ↦ specs.blob_gas_price (u256specs.word excess_blob_gas) ≡ Some (u256specs.word it) | None ↦ specs.blob_gas_price (u256specs.word excess_blob_gas) ≡ None ] }
+{
     taylor_exponential(
         U256::from_u64(BLOB_MIN_GASPRICE),
         excess_blob_gas,

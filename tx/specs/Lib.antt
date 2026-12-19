@@ -8,6 +8,7 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from Rattle.tx.types use Access
 from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use M
 
 -- The largest `u64`: where the sums and products of the code stop.
 abbrev pub LIMIT : ℕ
@@ -88,3 +89,55 @@ intrinsic_regular bytes to access_list tx_type authorizations =
 -- The calldata floor of a transaction, from its data.
 abbrev pub intrinsic_floor : List ℕ → ℕ
 intrinsic_floor bytes = floor_cost (zero_bytes bytes) (length bytes - zero_bytes bytes)
+
+-- ---- The blob gas price
+
+-- The loop of `taylor_exponential` (`utils/numeric.py`), for at most `fuel` rounds: `i`,
+-- `output` and `numerator_accumulated` as they are before a round. `None` if the loop is still
+-- going when the fuel is spent.
+unfoldable pub taylor_loop : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Option ℕ
+taylor_loop zero i output accumulated numerator denominator = None
+taylor_loop (suc fuel) i output accumulated numerator denominator =
+  cond (ltb 0 accumulated)
+    (taylor_loop fuel (i + 1) (output + accumulated) (accumulated * numerator / (denominator * i))
+      numerator denominator)
+    (Some (output / denominator))
+
+-- `taylor_exponential factor numerator denominator`, if its loop ends within `fuel` rounds.
+abbrev pub taylor_exponential : ℕ → ℕ → ℕ → ℕ → Option ℕ
+taylor_exponential fuel factor numerator denominator =
+  taylor_loop fuel 1 0 (factor * denominator) numerator denominator
+
+-- The rounds that the code allows the loop.
+abbrev pub TAYLOR_TERMS : ℕ
+TAYLOR_TERMS = 4096
+
+-- One round of the loop over words, where `rest` is what the rounds after it give. The loop
+-- ends when the accumulated numerator is 0. A sum or a product that is not a word (`M` is 2^256)
+-- ends it with the largest word: `output + accumulated`, then `accumulated * numerator`, then
+-- `denominator * i`, in the order of the code.
+abbrev pub word_taylor_round : ℕ → ℕ → ℕ → ℕ → ℕ → Option ℕ → Option ℕ
+word_taylor_round i output accumulated numerator denominator rest =
+  cond (eqb accumulated 0) (Some (output / denominator))
+    (cond (leb M (output + accumulated)) (Some (M - 1))
+      (cond (leb M (accumulated * numerator)) (Some (M - 1))
+        (cond (leb M (denominator * i)) (Some (M - 1)) rest)))
+
+-- The loop as the code runs it, for at most `fuel` rounds.
+unfoldable pub word_taylor_loop : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Option ℕ
+word_taylor_loop zero i output accumulated numerator denominator = None
+word_taylor_loop (suc fuel) i output accumulated numerator denominator =
+  word_taylor_round i output accumulated numerator denominator
+    (word_taylor_loop fuel (i + 1) (output + accumulated) (accumulated * numerator / (denominator * i))
+      numerator denominator)
+
+-- What the code computes for `taylor_exponential`: the largest word if `factor * denominator`
+-- is not a word, else the loop over words for `TAYLOR_TERMS` rounds.
+abbrev pub word_taylor_exponential : ℕ → ℕ → ℕ → Option ℕ
+word_taylor_exponential factor numerator denominator =
+  cond (leb M (factor * denominator)) (Some (M - 1))
+    (word_taylor_loop TAYLOR_TERMS 1 0 (factor * denominator) numerator denominator)
+
+-- `calculate_blob_gas_price`: BLOB_MIN_GASPRICE (1) and BLOB_BASE_FEE_UPDATE_FRACTION (5007716).
+abbrev pub blob_gas_price : ℕ → Option ℕ
+blob_gas_price excess_blob_gas = word_taylor_exponential 1 excess_blob_gas 5007716

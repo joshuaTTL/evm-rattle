@@ -4,8 +4,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use max, min
-from Rattle.tx.crate.given use access_list_cost-given, zero_bytes-given
-from Rattle.tx.specs use LIMIT, access_list_cost as cost_of, zero_bytes as zeros_of
+from Rattle.tx.crate.given use access_list_cost-given, taylor_exponential-given, zero_bytes-given
+from Rattle.tx.specs use LIMIT, access_list_cost as cost_of, word_taylor_exponential, word_taylor_loop, zero_bytes as zeros_of
+from Rattle.u256.specs.Words use M, word
 from native.List use length
 from std.Path use ◌≡◌
 
@@ -24,4 +25,15 @@ abbrev pub access_list_cost {𝓁} : access_list_cost-given {𝓁, _}
 access_list_cost = record {
   loop-access = λ now.
     min (now.access_list_cost + cost_of now.access-iterator) LIMIT ≡ min (cost_of now.list.now) LIMIT;
+}
+
+-- The rounds that are left, from the values that the loop has now, give what the whole function
+-- gives. `i` is one more than the rounds that are done.
+abbrev pub taylor_exponential {𝓁} : taylor_exponential-given {𝓁, _}
+taylor_exponential = record {
+  terms = λ now.
+    (word now.i ≡ now.terms-counter + 1)
+    × (word_taylor_loop (4096 - now.terms-counter) (word now.i) (word now.output) (word now.accumulated)
+         (word now.numerator) (word now.denominator)
+       ≡ word_taylor_exponential (word now.factor) (word now.numerator) (word now.denominator));
 }
