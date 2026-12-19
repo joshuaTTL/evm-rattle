@@ -68,7 +68,7 @@ Read `L3-RECIPE.md` and `L3-LOOP.md` first: this page uses their vocabulary (`Ac
 | `create_operands salted f`, `create child message salted f h` | `system::create_operands`, `system::create` | pops, `saturated_create_gas`, memory, init code; the address; `generic_create`; counter + 1 |
 | `host_step child message op f h : Option Act` | `ops::host_step` | the 21 opcodes that ask the host; any other is `Aborts (Unsupported 10) h` |
 | `after_host rest start before it`, `turns fuel child env message f h` | `run::run` | `run_frame`, then the host instruction, and again; the check on the gas is mirrored: a frame that goes on with no less gas than before the instruction, or than at the start of the turn, is `Aborts (Unsupported 10)` |
-| `is_precompile address`, `precompiled address input f h`, `precompile_ended`, `execute fuel child env message f h` | `lib.rt` | a precompile whose message has precompiles disabled does nothing; SHA-256 (2), RIPEMD-160 (3), the identity (4) and BLAKE2 F (9) leave their gas and output, or halt (10); the ones out of scope halt or end with their reason (`unsupported_run`); **MODEXP (5) is `None` (waiting, see below)**; else `turns` |
+| `is_precompile address`, `precompiled address input f h`, `precompile_ended`, `execute fuel child env message f h` | `lib.rt` | a precompile whose message has precompiles disabled does nothing; SHA-256 (2), RIPEMD-160 (3), the identity (4), MODEXP (5) and BLAKE2 F (9) leave their gas and output, or halt (10); the ones out of scope halt or end with their reason (`unsupported_run`); else `turns` |
 | `entered h m`, `ended mark act : Option Answer` | the start and the end of `process_message` | target found, value moved; success, revert (host rolled back), halt (rolled back, gas 0), out of scope (host as left). `Aborts Revert` is `None`: it never happens |
 | `process_message fuel env h m`, `process_create_message fuel env h m` | the same | above; `process_create_message fuel env h m = created (process_message fuel env) h m` |
 | `delegation_code address` | `lib::delegation_code` | 0xef0100 and the 20 bytes, or nothing for the zero address |
@@ -228,10 +228,8 @@ From `process_message_call(host, env, message)`:
 
 ## What is not said (the specification is `None`, the contract is silent)
 
-1. **MODEXP (address 5) that runs** (`precompiled`): the contract of `precompiles::run` gives its
-   gas only, not its output. When it has `address ≡ 5 → result ≡ specs.modexp_run input.now gas`,
-   replace the `None` of the arm for 5 in `specs.precompiled`, and add the hypothesis to
-   `dispatched` and `precompile_ran` in `proofs/Messages.antt`.
+1. Every precompiled contract has an answer (`precompiled_is` in `proofs/Messages.antt`): nothing
+   is left unsaid there.
 2. **Fuel that runs out.** No statement without fuel is proved. "For every input there are a
    fuel and an answer" needs 1, and a bound on the fuel: each turn of the loop lowers the gas of
    the frame (the specification mirrors the check of the loop, so this holds by its text) and no
