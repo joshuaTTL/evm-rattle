@@ -15,6 +15,8 @@ use common::{
 use host::Host;
 use u256::U256;
 
+ghost { use Rattle.u256.specs as u256specs };
+
 const TX_BASE: u64 = 21000;
 const TX_CREATE: u64 = 32000;
 const TX_DATA_TOKEN_STANDARD: u64 = 4;
@@ -133,7 +135,10 @@ pub enum Failure {
 }
 
 /// `ceil32(len) // 32`
-fn words(len: usize) -> u64 {
+fn words(len: usize) -> u64
+    ensures value { len + 31 ≤ specs.LIMIT → result ≡ specs.words len }
+    ensures saturated { result ≡ min (len + 31) specs.LIMIT / 32 }
+{
     (len as u64).saturating_add(31) / 32
 }
 
@@ -146,14 +151,16 @@ const TAYLOR_TERMS: u32 = 4096;
 /// largest word: the specification has no such blob gas price, since it could not push it.
 ///
 /// `None` if the series is still going after `TAYLOR_TERMS` terms, which it can't be.
-fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> Option<U256> {
+fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> Option<U256>
+    ensures value { elim result [ Some it ↦ specs.word_taylor_exponential (u256specs.word factor) (u256specs.word numerator) (u256specs.word denominator) ≡ Some (u256specs.word it) | None ↦ specs.word_taylor_exponential (u256specs.word factor) (u256specs.word numerator) (u256specs.word denominator) ≡ None ] }
+{
     let mut i = U256::ONE;
     let mut output = U256::ZERO;
     let mut accumulated = match factor.checked_mul(denominator) {
         Some(first) => first,
         None => return Some(U256::MAX),
     };
-    for _ in 0..TAYLOR_TERMS {
+    'terms: for _ in 0..TAYLOR_TERMS {
         if accumulated.is_zero() {
             return Some(output.div(denominator));
         }
@@ -176,7 +183,9 @@ fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> Optio
 }
 
 /// `calculate_blob_gas_price`
-pub fn blob_gas_price(excess_blob_gas: U256) -> Option<U256> {
+pub fn blob_gas_price(excess_blob_gas: U256) -> Option<U256>
+    ensures value { elim result [ Some it ↦ specs.blob_gas_price (u256specs.word excess_blob_gas) ≡ Some (u256specs.word it) | None ↦ specs.blob_gas_price (u256specs.word excess_blob_gas) ≡ None ] }
+{
     taylor_exponential(
         U256::from_u64(BLOB_MIN_GASPRICE),
         excess_blob_gas,
@@ -184,14 +193,38 @@ pub fn blob_gas_price(excess_blob_gas: U256) -> Option<U256> {
     )
 }
 
-/// `calculate_intrinsic_cost`: the regular cost and the calldata floor.
-fn intrinsic_cost(tx: &Transaction) -> (u64, u64) {
+/// `tx.data.count(0)`
+fn zero_bytes(bytes: &[u8]) -> u64
+    ensures count { result ≡ specs.zero_bytes bytes.now }
+{
     let mut zeros = 0u64;
-    for &byte in &tx.data {
+    for &byte in bytes {
         if byte == 0 {
             zeros = zeros.saturating_add(1);
         }
     }
+    zeros
+}
+
+/// The cost of the access list, held at the largest `u64`.
+fn access_list_cost(list: &[Access]) -> u64
+    ensures cost { result ≡ min (specs.access_list_cost list.now) specs.LIMIT }
+{
+    let mut access_list_cost = 0u64;
+    for access in list {
+        let keys = (access.keys.len() as u64).saturating_mul(TX_ACCESS_LIST_STORAGE_KEY);
+        access_list_cost = access_list_cost.saturating_add(TX_ACCESS_LIST_ADDRESS).saturating_add(keys);
+    }
+    access_list_cost
+}
+
+/// `calculate_intrinsic_cost`: the regular cost and the calldata floor. Each is the
+/// specification's number, held at the largest `u64`.
+fn intrinsic_cost(tx: &Transaction) -> (u64, u64)
+    ensures regular { result.0 ≡ min (specs.intrinsic_regular tx.now.«data» tx.now.to tx.now.access_list tx.now.tx_type (length tx.now.authorizations)) specs.LIMIT }
+    ensures floor { result.1 ≡ min (specs.intrinsic_floor tx.now.«data») specs.LIMIT }
+{
+    let zeros = zero_bytes(&tx.data);
     let non_zeros = (tx.data.len() as u64).saturating_sub(zeros);
     let tokens = non_zeros.saturating_mul(4).saturating_add(zeros);
     let floor = tokens.saturating_mul(TX_DATA_TOKEN_FLOOR).saturating_add(TX_BASE);
@@ -200,11 +233,7 @@ fn intrinsic_cost(tx: &Transaction) -> (u64, u64) {
         None => words(tx.data.len()).saturating_mul(2).saturating_add(TX_CREATE),
         Some(_) => 0,
     };
-    let mut access_list_cost = 0u64;
-    for access in &tx.access_list {
-        let keys = (access.keys.len() as u64).saturating_mul(TX_ACCESS_LIST_STORAGE_KEY);
-        access_list_cost = access_list_cost.saturating_add(TX_ACCESS_LIST_ADDRESS).saturating_add(keys);
-    }
+    let access_list_cost = access_list_cost(&tx.access_list);
     let auth_cost =
         if tx.tx_type == 4 { (tx.authorizations.len() as u64).saturating_mul(AUTH_PER_EMPTY_ACCOUNT) } else { 0 };
     let regular = data_cost
@@ -412,6 +441,22 @@ fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32> {
     Ok(Some(Prepared { env, gas, intrinsic_regular: regular, calldata_floor: floor, max_gas_fee, blob_gas_fee }))
 }
 
+/// The gas arithmetic at the end of `process_transaction`: the gas used, after the refund and the
+/// calldata floor, and the gas that the sender gets back. `gas` is the transaction's gas limit,
+/// `gas_left` what the execution left, `counter` the refund counter and `floor` the calldata floor.
+fn settle(gas: u64, gas_left: u64, counter: u64, floor: u64) -> (u64, u64)
+    ensures used { result.0 ≡ specs.gas_used gas gas_left counter floor }
+    ensures left { result.1 ≡ gas - specs.gas_used gas gas_left counter floor }
+{
+    let used_before_refund = gas.saturating_sub(gas_left);
+    let fifth = used_before_refund / 5;
+    let refund = if fifth < counter { fifth } else { counter };
+    let after_refund = used_before_refund.saturating_sub(refund);
+    let used = if after_refund < floor { floor } else { after_refund };
+    let gas_left = gas.saturating_sub(used);
+    (used, gas_left)
+}
+
 /// The rest of `check_transaction`, and `process_transaction`.
 /// On a failure the host is as it was.
 pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Receipt, Failure> {
@@ -521,13 +566,8 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     };
 
     // Refunds and fees
-    let used_before_refund = prepared.gas.saturating_sub(output.gas_left);
     let counter = host.refund();
-    let fifth = used_before_refund / 5;
-    let refund = if fifth < counter { fifth } else { counter };
-    let after_refund = used_before_refund.saturating_sub(refund);
-    let used = if after_refund < prepared.calldata_floor { prepared.calldata_floor } else { after_refund };
-    let gas_left = prepared.gas.saturating_sub(used);
+    let (used, gas_left) = settle(prepared.gas, output.gas_left, counter, prepared.calldata_floor);
     let refund_amount = U256::from_u64(gas_left).mul(env.gas_price);
     let priority_fee_per_gas = env.gas_price.sub(env.base_fee);
     let transaction_fee = U256::from_u64(used).mul(priority_fee_per_gas);

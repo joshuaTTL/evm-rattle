@@ -9,12 +9,17 @@ use common::{Env, HALT_OUT_OF_GAS, HALT_WRITE_IN_STATIC, MAX_INIT_CODE_SIZE, Mes
 use host::Host;
 use u256::U256;
 
+ghost { use Rattle.u256.specs as u256specs };
+
 const NEW_ACCOUNT: u64 = 25000;
 const CALL_VALUE: u64 = 9000;
 const CALL_STIPEND: u64 = 2300;
 
 /// `calculate_message_call_gas`: what the caller pays beside the memory, and what the callee gets.
-fn message_call_gas(value: U256, gas: U256, gas_left: u64, memory_cost: u64, extra: u64) -> Result<(u64, u64), Exit> {
+fn message_call_gas(value: U256, gas: U256, gas_left: u64, memory_cost: u64, extra: u64) -> Result<(u64, u64), Exit>
+    ensures step { elim (specs.saturated_message_call_gas (u256specs.word value) (u256specs.word gas) gas_left memory_cost extra) [ inl it ↦ result ≡ Ok it | inr exit ↦ result ≡ Err exit ] }
+    ensures exact { gas_left < specs.LIMIT → elim (specs.message_call_gas (u256specs.word value) (u256specs.word gas) gas_left memory_cost extra) [ inl it ↦ result ≡ Ok it | inr exit ↦ result ≡ Err exit ] }
+{
     let stipend = if value.is_zero() { 0 } else { CALL_STIPEND };
     let available = match gas_left.checked_sub(extra.saturating_add(memory_cost)) {
         Some(available) => available,
