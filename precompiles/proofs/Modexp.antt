@@ -10,7 +10,9 @@ from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.precompiles.specs.Bigint use number
 from Rattle.precompiles.specs.Lemmas.ModularPowers use
     byte_read, power_of_remainder, power_step, round_first, round_multiply, round_none, round_square
+from Rattle.precompiles.specs.Gas use bit_length
 from Rattle.precompiles.specs.Modexp use modexp_output, modexp_result, modexp_run, modexp_value
+from Rattle.precompiles.types use Halt, Outcome, Success
 from Rattle.u256.specs.Lemmas.Quotients use read, read_start, rest
 from RattleLanguage.Target use address_space
 from native.List use get_or, take_of_length-le
@@ -89,3 +91,37 @@ modexp-power-returns known =
     grind (all, inv.0, b_is, reduced) in
   grind (auto, value, m_is, pos, known.to_be_bytes-2.ensures.value, known.deref-6.ensures.value,
     known.len-3.ensures.value)
+
+-- ---- The specification on known values
+
+-- 3 ^ 5 = 243 = 34 * 7 + 5. A modulus of zero gives zero. Modulo 1 everything is zero, also the
+-- power with the exponent zero, which is 1 modulo anything else. 2 ^ 10 = 1024.
+pub values : (modexp_value 3 5 7 ≡ 5) × (modexp_value 3 5 0 ≡ 0) × (modexp_value 3 0 1 ≡ 0)
+  × (modexp_value 0 0 7 ≡ 1) × (modexp_value 2 10 1000 ≡ 24) × (modexp_value 7 0 0 ≡ 0)
+values = (refl, refl, refl, refl, refl, refl)
+
+-- The output has the length of the modulus, with zeros in front: 1000 is the bytes 3 and 232.
+-- A modulus of zero gives as many zeros as it has bytes, and one of no bytes gives no bytes.
+pub outputs : (modexp_output [ 3 ] [ 5 ] [ 7 ] ≡ [ 5 ]) × (modexp_output [ 2 ] [ 10 ] [ 3, 232 ] ≡ [ 0, 24 ])
+  × (modexp_output [ 3 ] [ 5 ] [ 0, 0 ] ≡ [ 0, 0 ]) × (modexp_output [ 3 ] [ 0 ] [ 1 ] ≡ [ 0 ])
+  × (modexp_output [ 3 ] [ 0 ] [ 0, 7 ] ≡ [ 0, 1 ]) × (modexp_output [ 1, 0 ] [ 2 ] [ 0, 0, 255 ] ≡ [ 0, 0, 1 ])
+  × (modexp_output [ 3 ] [ 5 ] [] ≡ [])
+outputs = (refl, refl, refl, refl, refl, refl, refl)
+
+-- Whole runs. The input is the three lengths, each in 32 bytes, and then the base, the exponent
+-- and the modulus. 3 ^ 5 % 7 with 1000 gas: the cost is the least, 500, and the output is 5.
+-- With 499 gas it halts.
+pub run_small : (modexp_run [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 5, 7 ] 1000 ≡ (500, Success [ 5 ]))
+  × (modexp_run [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 5, 7 ] 499 ≡ (0, Halt))
+unfolding bit_length native.List.replicate
+run_small = (refl, refl)
+
+-- No base and no modulus: the output is empty. A modulus of two bytes of which the input has
+-- none: it is read as zeros, and the output is two zeros. A zero exponent with the modulus 1:
+-- zero. A base length of 1025: a halt, whatever the gas.
+pub run_edges : (modexp_run [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] 500 ≡ (0, Success []))
+  × (modexp_run [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 5 ] 600 ≡ (100, Success [ 0, 0 ]))
+  × (modexp_run [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 0, 1 ] 500 ≡ (0, Success [ 0 ]))
+  × (modexp_run [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 5, 7 ] 1000000 ≡ (0, Halt))
+unfolding bit_length native.List.replicate
+run_edges = (refl, refl, refl, refl)
