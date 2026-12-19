@@ -10,6 +10,8 @@ use host::Host;
 use keccak::keccak256;
 use u256::U256;
 
+ghost { use Rattle.u256.specs as u256specs };
+
 const BASE: u64 = 2;
 const VERY_LOW: u64 = 3;
 const LOW: u64 = 5;
@@ -30,21 +32,27 @@ const REFUND_SET_UNDONE: u64 = STORAGE_SET - WARM_ACCESS;
 const REFUND_RESET_UNDONE: u64 = COLD_STORAGE_WRITE - COLD_STORAGE_ACCESS - WARM_ACCESS;
 
 /// Pushes the result and moves to the next instruction.
-fn done(frame: &mut Frame, value: U256) -> Result<(), Exit> {
+fn done(frame: &mut Frame, value: U256) -> Result<(), Exit>
+    ensures step { elim (specs.finished frame.old value) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.push(value)?;
     frame.advance(1);
     Ok(())
 }
 
 /// Pops one operand, then charges.
-fn one(frame: &mut Frame, cost: u64) -> Result<U256, Exit> {
+fn one(frame: &mut Frame, cost: u64) -> Result<U256, Exit>
+    ensures step { elim (specs.one frame.old cost) [ inl it ↦ (result ≡ Ok it.0) × (frame.new ≡ it.1) | inr exit ↦ result ≡ Err exit ] }
+{
     let a = frame.pop()?;
     frame.charge(cost)?;
     Ok(a)
 }
 
 /// Pops two operands, then charges.
-fn two(frame: &mut Frame, cost: u64) -> Result<(U256, U256), Exit> {
+fn two(frame: &mut Frame, cost: u64) -> Result<(U256, U256), Exit>
+    ensures step { elim (specs.two frame.old cost) [ inl it ↦ (result ≡ Ok (it.0, it.1)) × (frame.new ≡ it.2) | inr exit ↦ result ≡ Err exit ] }
+{
     let a = frame.pop()?;
     let b = frame.pop()?;
     frame.charge(cost)?;
@@ -52,7 +60,9 @@ fn two(frame: &mut Frame, cost: u64) -> Result<(U256, U256), Exit> {
 }
 
 /// Pops three operands, then charges.
-fn three(frame: &mut Frame, cost: u64) -> Result<(U256, U256, U256), Exit> {
+fn three(frame: &mut Frame, cost: u64) -> Result<(U256, U256, U256), Exit>
+    ensures step { elim (specs.three frame.old cost) [ inl it ↦ (result ≡ Ok (it.0, it.1, it.2)) × (frame.new ≡ it.3) | inr exit ↦ result ≡ Err exit ] }
+{
     let a = frame.pop()?;
     let b = frame.pop()?;
     let c = frame.pop()?;
@@ -61,13 +71,17 @@ fn three(frame: &mut Frame, cost: u64) -> Result<(U256, U256, U256), Exit> {
 }
 
 /// Charges, then pushes a value that needs no operand.
-fn constant(frame: &mut Frame, cost: u64, value: U256) -> Result<(), Exit> {
+fn constant(frame: &mut Frame, cost: u64, value: U256) -> Result<(), Exit>
+    ensures step { elim (specs.constant frame.old cost value) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(cost)?;
     done(frame, value)
 }
 
 /// A length as a word.
-fn length(len: usize) -> U256 {
+fn length(len: usize) -> U256
+    ensures { result ≡ u256specs.of_word len }
+{
     U256::from_u64(len as u64)
 }
 
@@ -86,7 +100,9 @@ struct Touch {
     cost: u64,
 }
 
-fn touch(frame: &Frame, start: U256, size: U256) -> Result<Touch, Exit> {
+fn touch(frame: &Frame, start: U256, size: U256) -> Result<Touch, Exit>
+    ensures { elim (specs.touched frame.now start size) [ inl it ↦ result ≡ Ok it | inr exit ↦ result ≡ Err exit ] }
+{
     let (start, size) = range(start, size)?;
     let grown = frame.size_with(frame.memory.len(), start, size);
     Ok(Touch { start, size, grown, cost: frame.extension_cost(grown) })
@@ -100,7 +116,9 @@ fn stop(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn add(frame: &mut Frame) -> Result<(), Exit> {
+fn add(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word ((u256specs.word x + u256specs.word y) % u256specs.M)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.add(y))
 }
@@ -110,7 +128,9 @@ fn mul(frame: &mut Frame) -> Result<(), Exit> {
     done(frame, x.mul(y))
 }
 
-fn sub(frame: &mut Frame) -> Result<(), Exit> {
+fn sub(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word ((u256specs.word x + u256specs.M - u256specs.word y) % u256specs.M)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, x.sub(y))
 }
@@ -178,7 +198,9 @@ fn arithmetic(frame: &mut Frame, op: u8) -> Result<(), Exit> {
 
 // ---- 0x10 to 0x1e: comparisons and bits
 
-fn lt(frame: &mut Frame) -> Result<(), Exit> {
+fn lt(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 3 (λ x y. u256specs.of_word (cond (ltb (u256specs.word x) (u256specs.word y)) 1 0)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.lt(y)))
 }
@@ -203,7 +225,9 @@ fn eq(frame: &mut Frame) -> Result<(), Exit> {
     done(frame, U256::from_bool(x.eq(y)))
 }
 
-fn iszero(frame: &mut Frame) -> Result<(), Exit> {
+fn iszero(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.unary 3 (λ x. u256specs.of_word (cond (eqb (u256specs.word x) 0) 1 0)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let x = one(frame, VERY_LOW)?;
     done(frame, U256::from_bool(x.is_zero()))
 }

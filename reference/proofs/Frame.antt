@@ -1,0 +1,150 @@
+-- The frame primitives whose goals need a case split or a fact about lists.
+from RattleGenerated.Prelude use ThisTarget
+mod Frame {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends, equal_copies
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.engine.crate.needs {𝓁} as goal
+from Rattle.engine.crate.proofs.Lists use filled, no_padding, padded, range_of, small_square, write_next, write_nothing
+from native.List use drop_of_length-le, take-length, take-nil
+
+-- The flag at the position, or no flag past the end of the code.
+pub frame-impl-Frame-is_jump_destination-returns : goal.frame-impl-Frame-is_jump_destination-returns-goal
+frame-impl-Frame-is_jump_destination-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      grind (with_elements, none)
+  ]
+
+-- The last item, and the items before it.
+pub frame-impl-Frame-pop-returns-clause-step : goal.frame-impl-Frame-pop-returns-clause-step-goal
+frame-impl-Frame-pop-returns-clause-step known =
+  elim known.match-pop.branch [
+    inl way ↦ grind (with_elements, at_bound)
+  | inr way ↦ grind (with_elements)
+  ]
+
+-- The position that was checked holds an item, so the fault is never returned.
+pub frame-impl-Frame-peek-returns-clause-step : goal.frame-impl-Frame-peek-returns-clause-step-goal
+frame-impl-Frame-peek-returns-clause-step known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let fits : known.wrapping_sub-2.result < length known.deref.result.now = grind in
+      absurd (none fits)
+  ]
+
+-- The gas sums do not saturate for a memory below 2^37 bytes.
+pub frame-memory_cost-returns-clause-cost : goal.frame-memory_cost-returns-clause-cost-goal
+frame-memory_cost-returns-clause-cost known = λ fits.
+  let square = small_square known.words.result (grind) in
+  grind (square)
+
+-- One byte of code: the data of a PUSH, or an instruction that may be a JUMPDEST or a PUSH.
+pub frame-valid_jump_destinations-loop-op-preserved : goal.frame-valid_jump_destinations-loop-op-preserved-goal
+frame-valid_jump_destinations-loop-op-preserved known =
+  elim known.if-data-gt0.branch [
+    inl way ↦ grind (auto, append_assoc)
+  | inr way ↦
+      elim way.after-if-op-ge96.branch [
+        inl inner ↦ grind (auto, append_assoc)
+      | inr inner ↦ grind (auto, append_assoc)
+      ]
+  ]
+
+pub frame-valid_jump_destinations-returns : goal.frame-valid_jump_destinations-returns-goal
+frame-valid_jump_destinations-returns known = grind (auto, append-nil)
+
+-- The bytes that the buffer has, then zeros.
+pub frame-buffer_read-returns : goal.frame-buffer_read-returns-goal
+frame-buffer_read-returns known =
+  let first : known.after-match-get.bytes ≡ take known.args.size (drop known.args.start known.args.buffer.now) =
+    elim known.after-match-get.branch [
+      inl way ↦
+        let rest = rw way.in-Some.is at known.get.ensures.value in
+        elim way.after-match-get-in-Some.branch [
+          inl inner ↦
+            let part = rw inner.in-Some-get.is at way.get-in-Some.ensures.value in
+            let copied = equal_appends inner.extend_from_slice.ensures.value in
+            elim way.if-size-len.branch [
+              inl c ↦ grind (rest.1, part.1, copied)
+            | inr c ↦ grind (rest.1, part.1, copied, take-length, take_of_length-le)
+            ]
+        | inr inner ↦
+            let none = rw inner.in-None-get.is at way.get-in-Some.ensures.value in
+            let fits : way.if-size-len.count ≤ length way.in-Some.field-0.now =
+              elim way.if-size-len.branch [ inl c ↦ grind | inr c ↦ grind ] in
+            absurd (none fits)
+        ]
+    | inr way ↦
+        let none = rw way.in-None.is at known.get.ensures.value in
+        grind (none, drop_of_length-le, take-nil)
+    ] in
+  padded known.args.buffer.now known.args.start known.args.size known.after-match-get.bytes known.borrow-resize.new
+    first (filled known.resize.ensures.value)
+
+-- The memory with zeros up to the size, or as it was.
+pub frame-impl-Frame-extend-returns-clause-step : goal.frame-impl-Frame-extend-returns-clause-step-goal
+frame-impl-Frame-extend-returns-clause-step known =
+  elim known.if-len-size.branch [
+    inl way ↦
+      let grown = filled way.resize.ensures.value in
+      let whole = take_of_length-le known.args.self.old.memory {i = known.args.size} (grind) in
+      grind (grown, whole)
+  | inr way ↦
+      let none = no_padding (known.args.size - length known.args.self.old.memory) 0 (grind) in
+      grind (none, append-nil)
+  ]
+
+-- A range that the memory holds is there, so the fault is never returned.
+pub frame-impl-Frame-slice-returns : goal.frame-impl-Frame-slice-returns-goal
+frame-impl-Frame-slice-returns known = λ fits.
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      let cut = range_of known.args.start known.args.size known.args.self.now.memory in
+      grind (got.1, cut, fits)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      absurd (none (grind (fits), grind (fits)))
+  ]
+
+-- One byte goes into the memory, at a position that the memory has.
+pub frame-impl-Frame-write-loop-byte-preserved : goal.frame-impl-Frame-write-loop-byte-preserved-goal
+frame-impl-Frame-write-loop-byte-preserved known =
+  let byte = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let memory = known.loop-byte.self-memory in
+  let at = known.loop-byte.at in
+  let first : known.loop-byte.byte-iterator ≡ byte ∷ rest = rw known.in-Some.is at known.next.ensures.value.lower in
+  let got = rw known.in-Some-get_mut.is at known.get_mut.ensures.value in
+  let inside : at < length memory = grind (got.0) in
+  let stored : known.borrow-deref_mut.new ≡ set memory at byte = grind (got.1) in
+  let moved : known.saturating_add-at.result ≡ at + 1 = grind (inside) in
+  let step = write_next memory at byte rest inside in
+  grind (first, inside, stored, moved, step)
+
+-- When no byte is left, the memory is the one that the contract names.
+pub frame-impl-Frame-write-returns-clause-step : goal.frame-impl-Frame-write-returns-clause-step-goal
+frame-impl-Frame-write-returns-clause-step known = λ fits.
+  let empty : known.loop-byte.byte-iterator ≡ [] = grind in
+  let same = write_nothing known.loop-byte.self-memory known.loop-byte.at in
+  grind (empty, same)

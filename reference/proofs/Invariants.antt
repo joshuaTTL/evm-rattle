@@ -10,6 +10,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 use Rattle.engine.crate.given as given
 from Rattle.engine.crate.given use run-run-given
+from Rattle.engine.crate.given use frame-impl-Frame-write-given, frame-valid_jump_destinations-given
+from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten
+from native.List use length
+from std.List use ◌++◌
+from std.Path use ◌≡◌
 
 abbrev pub process_message-size {𝓁} : given.process_message-size-type {𝓁}
 process_message-size host env message = 8 * (1025 - message.now.depth) + 6
@@ -52,3 +57,18 @@ system-generic_create-size frame host env message endowment contract_address ini
 
 abbrev pub run-run {𝓁} : run-run-given {𝓁, _}
 run-run = record { loop-frame = λ _. Unit {0}; loop-frame-measure = λ now. now.frame.gas_left }
+
+-- What is marked so far, and the marks of the code that is left, are the marks of the whole code.
+abbrev pub frame-valid_jump_destinations {𝓁} : frame-valid_jump_destinations-given {𝓁, _}
+frame-valid_jump_destinations = record {
+  loop-op = λ now. now.valid ++ destinations_from now.«data» now.op-iterator ≡ destinations now.code.now;
+}
+
+-- Writing the bytes that are left gives what writing all of them into the first memory gives.
+abbrev pub frame-impl-Frame-write {𝓁} : frame-impl-Frame-write-given {𝓁, _}
+frame-impl-Frame-write = record {
+  loop-byte = λ now.
+    (overwritten now.self.old.memory now.at now.byte-iterator ≡ overwritten now.args.self.old.memory now.args.start now.bytes.now)
+    × (now.at + length now.byte-iterator ≡ now.args.start + length now.bytes.now)
+    × (length now.self.old.memory ≡ length now.args.self.old.memory);
+}
