@@ -95,11 +95,30 @@ Times are UTC, read with `date` on the server.
   design again, v3 is kept as the fallback, and the helper rebases on the main repository and
   shares the reference's contracts, specs and proofs for `frame.rt` and `ops.rt`. Hand-back
   moved to about 19:15.
-- The instructions that ask the host (BALANCE, EXTCODE*, SELFBALANCE, SLOAD, SSTORE, TLOAD,
-  TSTORE, LOG, CREATE*, CALL*, SELFDESTRUCT) get no contract in this plan. Both variants run
-  the same source text for them. A statement about them needs a model of the host (accounts,
-  storage, journal), and for calls a model of the whole recursion, which is L4. Decided to
-  finish the frame-local theorem for both variants first and to look at the host after that.
+- 18:05 **The shape of L3, decided.** A contract can't name another Rattle function, so "the
+  fast interpreter returns what the reference returns" is stated as: both equal one
+  specification function. A specification of the instructions that ask the host (BALANCE,
+  EXTCODE*, SELFBALANCE, SLOAD, SSTORE, TLOAD, TSTORE, LOG, CREATE*, CALL*, SELFDESTRUCT) would
+  need a model of the whole state, of calls and of the precompiled contracts, which is not
+  within reach. My first plan said nothing about a frame that reaches such an instruction;
+  that leaves most real frames out. New plan, which covers every frame and is what "against an
+  abstract host" asks for:
+  - the loop is split. `local::run(frame, env, message)` has **no host parameter**: it runs
+    instructions until the frame finishes, fails, or the next instruction asks the host, and
+    then returns which one (`Stop::Host(op)`) with the frame untouched at that instruction.
+    `run::run` is the outer loop: `local::run`, then `ops::host_step` for that instruction,
+    and again.
+  - `local.rt` is the only file that differs between the variants. Both versions get the same
+    contract: the result and the frame left equal `specs.run` of the frame at the start.
+  - the outer loop, the host instructions, calls, creates and the transaction code are the
+    same source text in both variants and get no contract at this level.
+  So what the build checks at L3 is: from any frame value, up to the next host instruction,
+  both variants leave the same frame (stack, memory, pc, gas, output), stop at the same host
+  instruction or finish with the same result. That the whole frame and the whole transaction
+  then agree follows because the rest is the same code given the same values; that last step
+  is an argument about the language (a function's result depends only on its arguments), not
+  a goal the build checks, and RESULTS.md will say so and will not count it as L4.
+
 
 
 
