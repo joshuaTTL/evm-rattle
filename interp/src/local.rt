@@ -207,14 +207,11 @@ fn store_byte(frame: &mut Frame) -> bool {
     true
 }
 
-/// MCOPY of a range that is not empty, when the stack has the operands, the memory already
-/// holds both ranges and `gas` pays for the words: copies, takes the operands off and gives the
-/// gas that is left. Otherwise changes nothing and gives `None`.
-///
-/// The plain handler reads the source range into a buffer and writes that to the destination;
-/// `copy_within` gives the same bytes, also where the ranges overlap.
+/// MCOPY's gas for a range that is not empty, when the stack has the operands and the memory
+/// already holds both ranges: 3 and 3 for each word (growing the memory costs nothing). `None`
+/// in every other case.
 #[inline(always)]
-fn copy(frame: &mut Frame, gas: u64) -> Option<u64> {
+fn copy_cost(frame: &Frame) -> Option<u64> {
     let len = frame.stack.len();
     if len < 3 {
         return None;
@@ -238,18 +235,41 @@ fn copy(frame: &mut Frame, gas: u64) -> Option<u64> {
     if frame.size_with(have, source, size) != have || frame.size_with(have, destination, size) != have {
         return None;
     }
-    let cost = words_of(size).saturating_mul(3).saturating_add(VERY_LOW);
-    if gas < cost {
-        return None;
+    Some(words_of(size).saturating_mul(3).saturating_add(VERY_LOW))
+}
+
+/// MCOPY without its gas, in the case that `copy_cost` has a cost for: copies and takes the
+/// operands off. Otherwise changes nothing and says `false`.
+///
+/// The plain handler reads the source range into a buffer and writes that to the destination;
+/// `copy_within` gives the same bytes, also where the ranges overlap.
+#[inline(always)]
+fn copy(frame: &mut Frame) -> bool {
+    let len = frame.stack.len();
+    if len < 3 {
+        return false;
     }
+    let destination = match small(frame.stack[len - 1]) {
+        Some(destination) => destination,
+        None => return false,
+    };
+    let source = match small(frame.stack[len - 2]) {
+        Some(source) => source,
+        None => return false,
+    };
+    let size = match small(frame.stack[len - 3]) {
+        Some(size) => size,
+        None => return false,
+    };
     // Both ends are inside a memory that covers both ranges.
+    let have = frame.memory.len();
     let end = source.saturating_add(size);
     if end > have || destination.saturating_add(size) > have {
-        return None;
+        return false;
     }
     frame.memory.copy_within(source..end, destination);
     frame.stack.truncate(len - 3);
-    Some(gas - cost)
+    true
 }
 
 /// The low `count` bytes of the limb: all of it for a count of 8 or more.
@@ -875,13 +895,13 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // MCOPY, when the memory already holds both ranges
             0x5e => {
-                if let Some(left) = copy(frame, gas) {
-                    if left >= gas {
-                        return Err(fault());
+                if let Some(cost) = copy_cost(frame) {
+                    // The cost is at least that of an empty copy: a test that always holds.
+                    if cost >= VERY_LOW && gas >= cost && copy(frame) {
+                        gas -= cost;
+                        pc += 1;
+                        continue;
                     }
-                    gas = left;
-                    pc += 1;
-                    continue;
                 }
             }
             // PUSH0
