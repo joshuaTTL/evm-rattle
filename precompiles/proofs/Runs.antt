@@ -4,7 +4,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Runs {𝓁} ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, cond, false, leb, length, min, refl, true, ℕ, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌
+    Bool, List, None, Option, Some, cond, false, inl, inr, leb, length, min, refl, true, ℕ, ◌++◌, ◌-◌, ◌<◌, ◌^◌,
+    ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.precompiles.specs.Blake2 use output
 from Rattle.precompiles.specs.Gas use LIMIT, blake2f_charged, charged, ripemd160_gas
@@ -12,7 +13,7 @@ from Rattle.precompiles.specs.Ripemd160 use ripemd160
 from Rattle.precompiles.specs.Runs use blake2f_run, finished, ripemd160_run
 from Rattle.precompiles.types use Halt, Outcome, Success
 from native.List use replicate
-from std.Path use ap
+from std.Path use ap, sym, ◌∙◌
 
 -- A run that leaves gas is not an exceptional halt, and one that leaves none is the halt.
 pub finished_gas_left : (left : Option ℕ) (output : List ℕ) (result : ℕ × Outcome)
@@ -53,3 +54,25 @@ pub ripemd160_run_plain : (input : List ℕ) (gas : ℕ) → length input < 2 ^ 
 ripemd160_run_plain input gas short =
   let fits : min (ripemd160_gas (length input)) LIMIT ≡ ripemd160_gas (length input) = grind (auto) in
   ap (λ cost. cond (leb cost gas) (gas - cost, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) fits
+
+-- The same whenever the gas is below the largest `u64`: a cost that is held there is not covered,
+-- and neither is the plain cost. So the two differ only for an input of 2^62 bytes or more that is
+-- run with exactly 2^64 - 1 gas.
+pub ripemd160_run_below_limit : (input : List ℕ) (gas : ℕ) → gas < LIMIT
+  → ripemd160_run input gas
+    ≡ cond (leb (ripemd160_gas (length input)) gas)
+        (gas - ripemd160_gas (length input), Success (replicate 12 0 ++ ripemd160 input))
+        (0, Halt)
+ripemd160_run_below_limit input gas below =
+  let cost = ripemd160_gas (length input) in
+  let cases : (cost ≤ LIMIT) ⊎ (LIMIT < cost) = omega in
+  elim cases [
+    | inl fits ↦
+        let same : min cost LIMIT ≡ cost = grind (auto) in
+        ap (λ c. cond (leb c gas) (gas - c, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) same
+    | inr over ↦
+        let held : leb (min cost LIMIT) gas ≡ false = grind (auto) in
+        let plain : leb cost gas ≡ false = grind (auto) in
+        ap (λ b. cond b (gas - min cost LIMIT, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) held
+        ∙ sym (ap (λ b. cond b (gas - cost, Success (replicate 12 0 ++ ripemd160 input)) (0, Halt)) plain)
+  ]
