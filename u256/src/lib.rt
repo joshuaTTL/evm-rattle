@@ -58,6 +58,7 @@ impl U256 {
     pub fn is_zero(self) -> bool
         ensures when_true { result ≡ true → specs.word self ≡ 0 }
         ensures when_false { result ≡ false → 0 < specs.word self }
+        ensures value { result ≡ eqb (specs.word self) 0 }
     {
         self.w0 == 0 && self.w1 == 0 && self.w2 == 0 && self.w3 == 0
     }
@@ -89,6 +90,7 @@ impl U256 {
     pub fn lt(self, other: U256) -> bool
         ensures when_true { result ≡ true → specs.word self < specs.word other }
         ensures when_false { result ≡ false → specs.word other ≤ specs.word self }
+        ensures value { result ≡ ltb (specs.word self) (specs.word other) }
     {
         if self.w3 != other.w3 {
             return self.w3 < other.w3;

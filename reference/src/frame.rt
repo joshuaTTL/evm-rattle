@@ -38,7 +38,9 @@ pub struct Frame {
 }
 
 /// The specification's `get_valid_jump_destinations`, as one flag for each byte of the code.
-pub fn valid_jump_destinations(code: &[u8]) -> Vec<bool> {
+pub fn valid_jump_destinations(code: &[u8]) -> Vec<bool>
+    ensures { result ≡ specs.destinations code.now }
+{
     let mut valid = Vec::new();
     // How many of the next bytes are the data of a PUSH.
     let mut data: u8 = 0;
@@ -57,23 +59,31 @@ pub fn valid_jump_destinations(code: &[u8]) -> Vec<bool> {
 }
 
 /// `calculate_memory_gas_cost`
-pub fn memory_cost(size_in_bytes: u64) -> u64 {
+pub fn memory_cost(size_in_bytes: u64) -> u64
+    ensures { size_in_bytes + 31 < 2 ^ 37 → result ≡ specs.memory_cost size_in_bytes }
+{
     let words = size_in_bytes.saturating_add(31) / 32;
     words.saturating_mul(3).saturating_add(words.saturating_mul(words) / 512)
 }
 
 /// `ceil32(size) // 32`
-pub fn words_of(size: usize) -> u64 {
+pub fn words_of(size: usize) -> u64
+    ensures { size + 31 < 2 ^ 64 → result ≡ specs.words size }
+{
     (size as u64).saturating_add(31) / 32
 }
 
 /// The number as a size, if it is at most 2^32. A larger one can't be paid for.
-pub fn small(x: U256) -> Option<usize> {
+pub fn small(x: U256) -> Option<usize>
+    ensures { result ≡ specs.small x }
+{
     if x.fits_u64() && x.w0 <= 0x1_0000_0000 { Some(x.w0 as usize) } else { None }
 }
 
 /// The number as a position to read from, where anything from 2^32 on is past every buffer.
-pub fn position(x: U256) -> usize {
+pub fn position(x: U256) -> usize
+    ensures { result ≡ specs.position x }
+{
     match small(x) {
         Some(p) => p,
         None => 0x1_0000_0000,
@@ -82,7 +92,9 @@ pub fn position(x: U256) -> usize {
 
 /// A range of memory that an instruction touches. An empty range touches nothing, wherever it
 /// starts. A range that reaches past 2^33 costs more gas than any transaction has.
-pub fn range(start: U256, size: U256) -> Result<(usize, usize), Exit> {
+pub fn range(start: U256, size: U256) -> Result<(usize, usize), Exit>
+    ensures { elim (specs.range start size) [ inl it ↦ result ≡ Ok it | inr exit ↦ result ≡ Err exit ] }
+{
     if size.is_zero() {
         return Ok((0, 0));
     }
@@ -93,7 +105,9 @@ pub fn range(start: U256, size: U256) -> Result<(usize, usize), Exit> {
 }
 
 /// `buffer_read`: `size` bytes of `buffer` from `start`, padded with zeros on the right.
-pub fn buffer_read(buffer: &[u8], start: usize, size: usize) -> Vec<u8> {
+pub fn buffer_read(buffer: &[u8], start: usize, size: usize) -> Vec<u8>
+    ensures { result ≡ specs.buffer_read buffer.now start size }
+{
     let mut bytes = Vec::new();
     if let Some(rest) = buffer.get(start..) {
         let count = if size < rest.len() { size } else { rest.len() };
@@ -106,7 +120,9 @@ pub fn buffer_read(buffer: &[u8], start: usize, size: usize) -> Vec<u8> {
 }
 
 impl Frame {
-    pub fn new(code: &[u8], gas: u64, target: usize) -> Frame {
+    pub fn new(code: &[u8], gas: u64, target: usize) -> Frame
+        ensures { result ≡ specs.fresh code.now gas target }
+    {
         Frame {
             pc: 0,
             stack: Vec::new(),
@@ -121,7 +137,9 @@ impl Frame {
     }
 
     /// Whether a jump may land on `target`.
-    pub fn is_jump_destination(&self, target: usize) -> bool {
+    pub fn is_jump_destination(&self, target: usize) -> bool
+        ensures { result ≡ specs.is_destination self.now target }
+    {
         match self.jump_destinations.get(target) {
             Some(valid) => *valid,
             None => false,
@@ -129,12 +147,16 @@ impl Frame {
     }
 
     /// Moves the program counter on.
-    pub fn advance(&mut self, count: usize) {
+    pub fn advance(&mut self, count: usize)
+        ensures step { self.new ≡ specs.advanced self.old count }
+    {
         self.pc = self.pc.saturating_add(count);
     }
 
     /// `charge_gas`
-    pub fn charge(&mut self, amount: u64) -> Result<(), Exit> {
+    pub fn charge(&mut self, amount: u64) -> Result<(), Exit>
+        ensures step { elim (specs.charged self.old amount) [ inl next ↦ (result ≡ Ok tt) × (self.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+    {
         match self.gas_left.checked_sub(amount) {
             Some(left) => {
                 self.gas_left = left;
@@ -145,12 +167,16 @@ impl Frame {
     }
 
     /// Gives back gas that was set aside for a frame.
-    pub fn give_back(&mut self, amount: u64) {
+    pub fn give_back(&mut self, amount: u64)
+        ensures step { self.new ≡ specs.gave_back self.old amount }
+    {
         self.gas_left = self.gas_left.saturating_add(amount);
     }
 
     /// `pop`
-    pub fn pop(&mut self) -> Result<U256, Exit> {
+    pub fn pop(&mut self) -> Result<U256, Exit>
+        ensures step { elim (specs.popped self.old) [ inl it ↦ (result ≡ Ok it.0) × (self.new ≡ it.1) | inr exit ↦ result ≡ Err exit ] }
+    {
         match self.stack.pop() {
             Some(value) => Ok(value),
             None => Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
@@ -158,7 +184,9 @@ impl Frame {
     }
 
     /// `push`
-    pub fn push(&mut self, value: U256) -> Result<(), Exit> {
+    pub fn push(&mut self, value: U256) -> Result<(), Exit>
+        ensures step { elim (specs.pushed self.old value) [ inl next ↦ (result ≡ Ok tt) × (self.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+    {
         if self.stack.len() >= 1024 {
             return Err(Exit::Halt(HALT_STACK_OVERFLOW));
         }
@@ -167,7 +195,9 @@ impl Frame {
     }
 
     /// The item that is `depth` below the top of the stack.
-    pub fn peek(&self, depth: usize) -> Result<U256, Exit> {
+    pub fn peek(&self, depth: usize) -> Result<U256, Exit>
+        ensures step { elim (specs.peeked self.now depth) [ inl value ↦ result ≡ Ok value | inr exit ↦ result ≡ Err exit ] }
+    {
         let len = self.stack.len();
         if depth >= len {
             return Err(Exit::Halt(HALT_STACK_UNDERFLOW));
@@ -179,7 +209,9 @@ impl Frame {
     }
 
     /// Replaces the item that is `depth` below the top of the stack.
-    pub fn poke(&mut self, depth: usize, value: U256) -> Result<(), Exit> {
+    pub fn poke(&mut self, depth: usize, value: U256) -> Result<(), Exit>
+        ensures step { elim (specs.poked self.old depth value) [ inl next ↦ (result ≡ Ok tt) × (self.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+    {
         let len = self.stack.len();
         if depth >= len {
             return Err(Exit::Halt(HALT_STACK_UNDERFLOW));
@@ -194,7 +226,9 @@ impl Frame {
     }
 
     /// The memory size, a multiple of 32, that covers the range and what is there already.
-    pub fn size_with(&self, current: usize, start: usize, size: usize) -> usize {
+    pub fn size_with(&self, current: usize, start: usize, size: usize) -> usize
+        ensures { start + size + 31 < 2 ^ 64 → result ≡ specs.size_with current start size }
+    {
         if size == 0 {
             return current;
         }
@@ -203,19 +237,25 @@ impl Frame {
     }
 
     /// `calculate_gas_extend_memory(..).cost`, for growing the memory to `size`.
-    pub fn extension_cost(&self, size: usize) -> u64 {
+    pub fn extension_cost(&self, size: usize) -> u64
+        ensures { size + 31 < 2 ^ 37 → length self.now.memory + 31 < 2 ^ 37 → result ≡ specs.extension_cost self.now size }
+    {
         memory_cost(size as u64).saturating_sub(memory_cost(self.memory.len() as u64))
     }
 
     /// Grows the memory with zeros to `size`.
-    pub fn extend(&mut self, size: usize) {
+    pub fn extend(&mut self, size: usize)
+        ensures step { self.new ≡ specs.extended self.old size }
+    {
         if self.memory.len() < size {
             self.memory.resize(size, 0);
         }
     }
 
     /// The bytes of a range of the memory, which the frame has grown to hold it.
-    pub fn slice(&self, start: usize, size: usize) -> Result<&[u8], Exit> {
+    pub fn slice(&self, start: usize, size: usize) -> Result<&[u8], Exit>
+        ensures { start + size ≤ length self.now.memory → result ≡ Ok (record { now = specs.sliced self.now start size }) }
+    {
         match self.memory.get(start..start.saturating_add(size)) {
             Some(part) => Ok(part),
             None => Err(fault()),
@@ -223,7 +263,9 @@ impl Frame {
     }
 
     /// `memory_read_bytes`
-    pub fn read(&self, start: usize, size: usize) -> Result<Vec<u8>, Exit> {
+    pub fn read(&self, start: usize, size: usize) -> Result<Vec<u8>, Exit>
+        ensures { start + size ≤ length self.now.memory → result ≡ Ok (specs.sliced self.now start size) }
+    {
         let part = self.slice(start, size)?;
         let mut bytes = Vec::new();
         bytes.extend_from_slice(part);
@@ -231,7 +273,9 @@ impl Frame {
     }
 
     /// `memory_write`, into memory that the frame has grown to hold the bytes.
-    pub fn write(&mut self, start: usize, bytes: &[u8]) -> Result<(), Exit> {
+    pub fn write(&mut self, start: usize, bytes: &[u8]) -> Result<(), Exit>
+        ensures step { start + length bytes.now ≤ length self.old.memory → (result ≡ Ok tt) × (self.new ≡ specs.written self.old start bytes.now) }
+    {
         let mut at = start;
         for &byte in bytes {
             match self.memory.get_mut(at) {

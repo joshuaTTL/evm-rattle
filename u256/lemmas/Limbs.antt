@@ -1,0 +1,19 @@
+-- A word is determined by its number.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from Rattle.u256.types use U256
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use W, word
+from std.Path use refl, ◌≡◌
+
+-- A word whose limbs are in range is the word of its number.
+pub of_word_is : (x : U256) (n : ℕ) → x.w0 < W → x.w1 < W → x.w2 < W → x.w3 < W → word x ≡ n → x ≡ of_word n
+of_word_is x n h0 h1 h2 h3 eq =
+  let e0 : x.w0 ≡ n % 18446744073709551616 = omega in
+  let e1 : x.w1 ≡ n / 18446744073709551616 % 18446744073709551616 = omega in
+  let e2 : x.w2 ≡ n / 340282366920938463463374607431768211456 % 18446744073709551616 = omega in
+  let e3 : x.w3 ≡ n / 6277101735386680763835789423207666416102355444464034512896 % 18446744073709551616 = omega in
+  grind only (e0, e1, e2, e3)
+
+-- The number of the word of a number below 2^256 is that number.
+pub word_of_word : (n : ℕ) → n < W * W * W * W → word (of_word n) ≡ n
+word_of_word n lt = omega
