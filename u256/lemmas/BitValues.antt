@@ -87,3 +87,46 @@ clz_is x r most above reached =
       grind only (same, is) in
   let count : zeros_above 256 x ≡ 256 - n = zeros_of_length 256 n x fits above least in
   grind only (count, back)
+
+-- The definitions at some numbers, by computing. `M - 1` is the word of -1, `M - 8` of -8.
+pub slt_minus_one_zero : slt_value (M - 1) 0 ≡ 1
+slt_minus_one_zero = refl
+
+pub slt_zero_minus_one : slt_value 0 (M - 1) ≡ 0
+slt_zero_minus_one = refl
+
+pub slt_least_most : slt_value HALF (HALF - 1) ≡ 1
+slt_least_most = refl
+
+pub byte_first : byte_value 0 (171 * 2 ^ 248 + 205) ≡ 171
+byte_first = refl
+
+pub byte_last : byte_value 31 (171 * 2 ^ 248 + 205) ≡ 205
+byte_last = refl
+
+pub byte_past : byte_value 32 (171 * 2 ^ 248 + 205) ≡ 0
+byte_past = refl
+
+pub sar_minus_eight : sar_value 1 (M - 8) ≡ M - 4
+sar_minus_eight = refl
+
+pub sar_minus_seven : sar_value 1 (M - 7) ≡ M - 4
+sar_minus_seven = refl
+
+pub sar_minus_one_far : sar_value 300 (M - 1) ≡ M - 1
+sar_minus_one_far = refl
+
+pub sar_seven : sar_value 1 7 ≡ 3
+sar_seven = refl
+
+pub clz_zero : clz_value 0 ≡ 256
+clz_zero = refl
+
+pub clz_one : clz_value 1 ≡ 255
+clz_one = refl
+
+pub clz_half : clz_value HALF ≡ 0
+clz_half = refl
+
+pub clz_below_half : clz_value (HALF - 1) ≡ 1
+clz_below_half = refl
