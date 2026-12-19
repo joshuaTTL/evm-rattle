@@ -1,7 +1,8 @@
 //! The loop over the instructions that stay inside the frame, with the common ones done in place.
 //!
-//! This is the one file in which the fast interpreter and the plain one differ. `run` here returns
-//! what the plain `local::run` returns and leaves the same frame.
+//! This is the one file in which the fast interpreter and the plain one differ. `run` here has the
+//! contract of the plain `local::run`: it returns what the specification's run of the frame
+//! returns and leaves the same frame.
 //!
 //! `run` is the plain loop with the program counter and the gas that is left in local variables,
 //! and with an arm for each common instruction. An arm first looks whether the instruction
@@ -14,6 +15,9 @@
 //! error, and whatever stops an instruction is found by `ops::local`, on the frame that the plain
 //! interpreter has at that instruction.
 //!
+//! An arm touches the frame only after its test has held, so on the plain path the frame is the
+//! one that the loop had at the top. The proof rests on that: see `interp/NOTES-fast.md`.
+//!
 //! The arms do not look at `frame.running`, and none of their instructions changes it. `run` looks
 //! at it once at the start: a frame that is not running goes to `plain`, the plain loop.
 //!
@@ -23,7 +27,12 @@
 use crate::frame::{Exit, Frame, fault, position, small, words_of};
 use crate::ops::{self, Stop};
 use common::{Env, Message};
+use core::slice::copy_run;
 use u256::U256;
+
+ghost { use Rattle.u256.specs as u256specs };
+ghost { from native.List use get_or, set };
+ghost { from Rattle.u256.types use U256 };
 
 const BASE: u64 = 2;
 const VERY_LOW: u64 = 3;
@@ -42,74 +51,77 @@ const LIMIT: usize = 1024;
 /// and SWAP1). The addition reads the four limbs one after another, each of which the processor
 /// takes from the store it has just done.
 #[inline(always)]
-fn limbs(word: &U256) -> U256 {
+fn limbs(word: &U256) -> U256
+    ensures { result ≡ word.now }
+{
     let zero = core::hint::black_box(0u64);
     word.add(U256::from_u64(zero))
 }
 
-/// The operand of an instruction that takes one and gives one, when the stack has it (and is
-/// not over its limit, so that the result has room).
+/// The item at a place that the stack has.
 #[inline(always)]
-fn one(stack: &Vec<U256>) -> Option<U256> {
-    let len = stack.len();
-    if len < 1 || len > LIMIT {
-        return None;
-    }
-    Some(stack[len - 1])
+fn item(stack: &Vec<U256>, at: usize) -> U256
+    requires { at < length stack.now }
+    ensures { result ≡ get_or stack.now at specs.zero }
+{
+    stack[at]
 }
 
-/// The operands of an instruction that takes two and gives one, the top one first.
+/// Puts the result where the operand of an instruction that takes one was: on a stack of `len`
+/// items, at the top.
 #[inline(always)]
-fn two(stack: &Vec<U256>) -> Option<(U256, U256)> {
-    let len = stack.len();
-    if len < 2 || len > LIMIT + 1 {
-        return None;
-    }
-    Some((stack[len - 1], stack[len - 2]))
+fn put_1(stack: &mut Vec<U256>, len: usize, value: U256)
+    requires { (len ≡ length stack.old) × (1 ≤ len) }
+    ensures { stack.new ≡ set stack.old (len - 1) value }
+{
+    stack[len - 1] = value;
 }
 
-/// The operands of an instruction that takes three and gives one, the top one first.
+/// Takes the two operands off a stack of `len` items and puts the result on.
 #[inline(always)]
-fn three(stack: &Vec<U256>) -> Option<(U256, U256, U256)> {
-    let len = stack.len();
-    if len < 3 || len > LIMIT + 2 {
-        return None;
-    }
-    Some((stack[len - 1], stack[len - 2], stack[len - 3]))
-}
-
-/// Puts the result where the operand of `one` was.
-#[inline(always)]
-fn put_1(stack: &mut Vec<U256>, value: U256) {
-    if let Some(place) = stack.last_mut() {
-        *place = value;
-    }
-}
-
-/// Takes the operands of `two` off and puts the result on.
-#[inline(always)]
-fn put_2(stack: &mut Vec<U256>, value: U256) {
+fn put_2(stack: &mut Vec<U256>, len: usize, value: U256)
+    requires { (len ≡ length stack.old) × (2 ≤ len) }
+    ensures { stack.new ≡ take (len - 1) (set stack.old (len - 2) value) }
+{
+    stack[len - 2] = value;
     stack.pop();
-    put_1(stack, value);
 }
 
-/// Takes the operands of `three` off and puts the result on.
+/// Takes the three operands off a stack of `len` items and puts the result on.
 #[inline(always)]
-fn put_3(stack: &mut Vec<U256>, value: U256) {
-    stack.pop();
-    stack.pop();
-    put_1(stack, value);
+fn put_3(stack: &mut Vec<U256>, len: usize, value: U256)
+    requires { (len ≡ length stack.old) × (3 ≤ len) }
+    ensures { stack.new ≡ take (len - 2) (set stack.old (len - 3) value) }
+{
+    stack[len - 3] = value;
+    stack.truncate(len - 2);
+}
+
+/// Exchanges the top of a stack of `len` items and the item that is `depth` below it.
+#[inline(always)]
+fn swap_items(stack: &mut Vec<U256>, len: usize, depth: usize)
+    requires { (len ≡ length stack.old) × (depth < len) }
+    ensures { stack.new ≡ set (set stack.old (len - 1) (get_or stack.old (len - 1 - depth) specs.zero)) (len - 1 - depth) (get_or stack.old (len - 1) specs.zero) }
+{
+    let above = limbs(&stack[len - 1]);
+    let below = stack[len - 1 - depth];
+    stack[len - 1] = below;
+    stack[len - 1 - depth] = above;
 }
 
 /// A length as a word.
 #[inline(always)]
-fn length(len: usize) -> U256 {
+fn length(len: usize) -> U256
+    ensures { result ≡ u256specs.of_word len }
+{
     U256::from_u64(len as u64)
 }
 
 /// The word at `start` of `bytes`, if all 32 bytes are inside.
 #[inline(always)]
-fn word_at(bytes: &[u8], start: usize) -> Option<U256> {
+fn word_at(bytes: &[u8], start: usize) -> Option<U256>
+    ensures some { (value : U256) → result ≡ Some value → (start + 32 ≤ length bytes.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take 32 (drop start bytes.now)))) }
+{
     let rest = match bytes.get(start..) {
         Some(rest) => rest,
         None => return None,
@@ -120,167 +132,71 @@ fn word_at(bytes: &[u8], start: usize) -> Option<U256> {
     }
 }
 
-/// CALLDATALOAD's word, when the stack has the operand and the whole word is inside the data.
+/// Whether all 32 bytes from `start` are inside `bytes`.
 #[inline(always)]
-fn data_word(stack: &Vec<U256>, data: &[u8]) -> Option<U256> {
-    match one(stack) {
-        Some(start) => word_at(data, position(start)),
-        None => None,
+fn holds_word(bytes: &[u8], start: usize) -> bool
+    ensures { result ≡ true → start + 32 ≤ length bytes.now }
+{
+    match bytes.get(start..) {
+        Some(rest) => rest.len() >= 32,
+        None => false,
     }
 }
 
-/// MLOAD's word, when the stack has the operand and the memory already holds the word.
-/// `size_with` then gives the size that the memory has, and growing to that costs nothing.
+/// Writes the word as 32 bytes from `start`, the most significant first, into memory that holds
+/// them.
 #[inline(always)]
-fn memory_word(frame: &Frame) -> Option<U256> {
-    let start = match one(&frame.stack) {
-        Some(start) => start,
-        None => return None,
-    };
-    let start = match small(start) {
-        Some(start) => start,
-        None => return None,
-    };
-    let size = frame.memory.len();
-    if frame.size_with(size, start, 32) != size {
-        return None;
-    }
-    word_at(&frame.memory, start)
-}
-
-/// MSTORE without its gas, when the stack has the operands and the memory already has the room:
-/// writes the word and takes the operands off. Otherwise changes nothing and says `false`.
-#[inline(always)]
-fn store_word(frame: &mut Frame) -> bool {
-    let len = frame.stack.len();
-    if len < 2 {
-        return false;
-    }
-    let start = match small(frame.stack[len - 1]) {
-        Some(start) => start,
-        None => return false,
-    };
-    let value = frame.stack[len - 2];
-    let size = frame.memory.len();
-    if frame.size_with(size, start, 32) != size {
-        return false;
-    }
-    let rest = match frame.memory.get_mut(start..) {
+fn write_word(memory: &mut Vec<u8>, start: usize, value: U256)
+    requires { start + 32 ≤ length memory.old }
+    ensures { memory.new ≡ specs.overwritten memory.old start (u256specs.big_endian 32 (u256specs.word value)) }
+{
+    let rest = match memory.get_mut(start..) {
         Some(rest) => rest,
-        None => return false,
+        None => return,
     };
-    let chunk = match rest.first_chunk_mut::<32>() {
+    let chunk = match rest.get_mut(..32) {
         Some(chunk) => chunk,
-        None => return false,
+        None => return,
     };
-    *chunk = value.to_be_bytes();
-    frame.stack.pop();
-    frame.stack.pop();
-    true
+    chunk.copy_from_slice(&value.to_be_bytes());
 }
 
-/// MSTORE8 without its gas, when the stack has the operands and the memory already has the room.
-/// Otherwise changes nothing and says `false`.
+/// Writes one byte into memory that holds it.
 #[inline(always)]
-fn store_byte(frame: &mut Frame) -> bool {
-    let len = frame.stack.len();
-    if len < 2 {
-        return false;
-    }
-    let start = match small(frame.stack[len - 1]) {
-        Some(start) => start,
-        None => return false,
-    };
-    let value = frame.stack[len - 2];
-    let size = frame.memory.len();
-    if frame.size_with(size, start, 1) != size {
-        return false;
-    }
-    let place = match frame.memory.get_mut(start) {
-        Some(place) => place,
-        None => return false,
-    };
-    // The last of the word's 32 big-endian bytes.
-    *place = (value.w0 % 256) as u8;
-    frame.stack.pop();
-    frame.stack.pop();
-    true
+fn write_byte(memory: &mut Vec<u8>, start: usize, byte: u8)
+    requires { start < length memory.old }
+    ensures { memory.new ≡ set memory.old start byte }
+{
+    memory[start] = byte;
 }
 
-/// MCOPY's gas for a range that is not empty, when the stack has the operands and the memory
-/// already holds both ranges: 3 and 3 for each word (growing the memory costs nothing). `None`
-/// in every other case.
+/// MCOPY's gas in memory that needs not grow: 3 and 3 for each word.
 #[inline(always)]
-fn copy_cost(frame: &Frame) -> Option<u64> {
-    let len = frame.stack.len();
-    if len < 3 {
-        return None;
-    }
-    let destination = match small(frame.stack[len - 1]) {
-        Some(destination) => destination,
-        None => return None,
-    };
-    let source = match small(frame.stack[len - 2]) {
-        Some(source) => source,
-        None => return None,
-    };
-    let size = match small(frame.stack[len - 3]) {
-        Some(size) => size,
-        None => return None,
-    };
-    if size == 0 {
-        return None;
-    }
-    let have = frame.memory.len();
-    if frame.size_with(have, source, size) != have || frame.size_with(have, destination, size) != have {
-        return None;
-    }
-    Some(words_of(size).saturating_mul(3).saturating_add(VERY_LOW))
+fn copy_cost(size: usize) -> u64
+    ensures { size ≤ 4294967296 → result ≡ 3 * specs.words size + 3 }
+{
+    words_of(size).saturating_mul(3).saturating_add(VERY_LOW)
 }
 
-/// MCOPY without its gas, in the case that `copy_cost` has a cost for: copies and takes the
-/// operands off. Otherwise changes nothing and says `false`.
-///
-/// The plain handler reads the source range into a buffer and writes that to the destination;
-/// `copy_within` gives the same bytes, also where the ranges overlap.
+/// Copies `size` bytes of the memory from `source` to `destination`, in memory that holds both
+/// ranges. The ranges may overlap: the bytes written are those that the source range had.
 #[inline(always)]
-fn copy(frame: &mut Frame) -> bool {
-    let len = frame.stack.len();
-    if len < 3 {
-        return false;
-    }
-    let destination = match small(frame.stack[len - 1]) {
-        Some(destination) => destination,
-        None => return false,
-    };
-    let source = match small(frame.stack[len - 2]) {
-        Some(source) => source,
-        None => return false,
-    };
-    let size = match small(frame.stack[len - 3]) {
-        Some(size) => size,
-        None => return false,
-    };
-    // Both ends are inside a memory that covers both ranges.
-    let have = frame.memory.len();
-    let end = source.saturating_add(size);
-    if end > have || destination.saturating_add(size) > have {
-        return false;
-    }
-    frame.memory.copy_within(source..end, destination);
-    frame.stack.truncate(len - 3);
-    true
+fn copy_bytes(memory: &mut Vec<u8>, source: usize, destination: usize, size: usize)
+    requires { (source + size ≤ length memory.old) × (destination + size ≤ length memory.old) }
+    ensures { memory.new ≡ specs.overwritten memory.old destination (take size (drop source memory.old)) }
+{
+    copy_run(memory, source, destination, size);
 }
 
 /// The low `count` bytes of the limb: all of it for a count of 8 or more.
 #[inline(always)]
-fn low_bytes(limb: u64, count: usize) -> u64 {
+fn low_bytes(limb: u64, count: usize) -> u64
+    ensures { result ≡ limb % 2 ^ (8 * min count 8) }
+{
     if count >= 8 {
         limb
-    } else if count == 0 {
-        0
     } else {
-        limb & (0xffff_ffff_ffff_ffffu64 >> (8 * (8 - count)))
+        limb % (1u64 << (8 * count))
     }
 }
 
@@ -291,7 +207,10 @@ fn low_bytes(limb: u64, count: usize) -> u64 {
 /// the last `count` are masked off. That takes a few instructions where reading a byte at a time
 /// takes a dozen for each byte. Near the start of the code, the bytes are read one at a time.
 #[inline(always)]
-fn immediate(code: &[u8], end: usize, count: usize) -> Option<U256> {
+fn immediate(code: &[u8], end: usize, count: usize) -> Option<U256>
+    requires { (1 ≤ count) × (count ≤ 32) × (count ≤ end) }
+    ensures some { (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M)) }
+{
     if let Some(from) = end.checked_sub(32) {
         if let Some(part) = code.get(from..end) {
             if let Some(chunk) = part.first_chunk::<32>() {
@@ -311,66 +230,29 @@ fn immediate(code: &[u8], end: usize, count: usize) -> Option<U256> {
 /// The same number, read a byte at a time: for data that end in the first 32 bytes of the code.
 /// Not inlined, so that the arms of the 31 instructions stay small.
 #[inline(never)]
-fn early(code: &[u8], end: usize, count: usize) -> Option<U256> {
-    match code.get(end.saturating_sub(count)..end) {
-        Some(bytes) => Some(U256::from_be_slice(bytes)),
-        None => None,
-    }
+fn early(code: &[u8], end: usize, count: usize) -> Option<U256>
+    requires { count ≤ end }
+    ensures some { (value : U256) → result ≡ Some value → (end ≤ length code.now) × (value ≡ u256specs.of_word (u256specs.of_big_endian (take count (drop (end - count) code.now)) % u256specs.M)) }
+{
+    let bytes = match code.get(end - count..end) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    Some(U256::from_be_slice(bytes))
 }
 
-/// PUSH2 to PUSH32, without the gas: pushes the number in the `count` bytes of the code that end
-/// at `end`, when the code holds them and the stack has room. Otherwise changes nothing and
-/// says `false`.
-#[inline(always)]
-fn push(stack: &mut Vec<U256>, code: &[u8], end: usize, count: usize) -> bool {
-    if stack.len() >= LIMIT {
-        return false;
-    }
-    match immediate(code, end, count) {
-        Some(value) => {
-            stack.push(value);
-            true
-        }
-        None => false,
-    }
-}
-
-/// DUP1 to DUP16, without the gas: pushes a copy of the item that is `depth` below the top, when
-/// it is there and the stack has room. Otherwise changes nothing and says `false`.
-#[inline(always)]
-fn dup(stack: &mut Vec<U256>, depth: usize) -> bool {
-    let len = stack.len();
-    if depth >= len || len >= LIMIT {
-        return false;
-    }
-    let value = stack[len - 1 - depth];
-    stack.push(value);
-    true
-}
-
-/// SWAP1 to SWAP16, without the gas: exchanges the top and the item that is `depth` below it,
-/// when it is there. Otherwise changes nothing and says `false`.
-#[inline(always)]
-fn swap(stack: &mut Vec<U256>, depth: usize) -> bool {
-    let len = stack.len();
-    if depth >= len {
-        return false;
-    }
-    let above = limbs(&stack[len - 1]);
-    let below = stack[len - 1 - depth];
-    stack[len - 1] = below;
-    stack[len - 1 - depth] = above;
-    true
-}
-
-/// The plain interpreter's loop, word for word (its `local::run`, without the contract and the
-/// `prove!`). `run` uses it for a frame that is not running when it comes in.
-fn plain(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit> {
+/// The plain interpreter's loop, word for word (its `local::run`). `run` uses it for a frame that
+/// is not running when it comes in.
+fn plain(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit>
+    ensures meaning { (fuel : ℕ) (outcome : specs.Outcome) → specs.run fuel env.now message.now frame.old ≡ Some outcome → specs.Ends outcome result frame.new }
+    ensures whole { specs.Ends (specs.run_frame env.now message.now frame.old) result frame.new }
+{
     while frame.pc < message.code.len() {
         let op = match message.code.get(frame.pc) {
             Some(op) => *op,
             None => return Err(fault()),
         };
+        prove! { op ≡ specs.opcode message.now.code frame.old };
         if ops::asks_host(op) {
             return Ok(Stop::Host(op));
         }
@@ -391,7 +273,10 @@ fn plain(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit> 
 ///
 /// The loop ends because the gas that is left goes down: every arm takes gas, and for the
 /// instructions that go to `ops::local`, the loop checks that it did, as the plain loop does.
-pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit> {
+pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit>
+    ensures meaning { (fuel : ℕ) (outcome : specs.Outcome) → specs.run fuel env.now message.now frame.old ≡ Some outcome → specs.Ends outcome result frame.new }
+    ensures whole { specs.Ends (specs.run_frame env.now message.now frame.old) result frame.new }
+{
     if !frame.running {
         return plain(frame, env, message);
     }
@@ -403,15 +288,18 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             Some(op) => *op,
             None => break,
         };
+        // The instruction is inside the code, and it is the one that the specification reads.
+        prove! { (pc < length message.now.code) × (op ≡ get_or message.now.code pc 0) × (pc < 9223372036854775808) };
         match op {
             // ADD
             0x01 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.add(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.add(y);
+                    prove! { value ≡ u256specs.of_word ((u256specs.word x + u256specs.word y) % u256specs.M) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -421,10 +309,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x02 => {
                 let len = frame.stack.len();
                 if gas >= LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.mul(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.mul(y);
+                    prove! { value ≡ u256specs.of_word ((u256specs.word x * u256specs.word y) % u256specs.M) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= LOW;
                     pc += 1;
                     continue;
@@ -434,10 +323,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x03 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.sub(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.sub(y);
+                    prove! { value ≡ u256specs.of_word ((u256specs.word x + u256specs.M - u256specs.word y) % u256specs.M) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -447,10 +337,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x04 => {
                 let len = frame.stack.len();
                 if gas >= LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.div(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.div(y);
+                    prove! { value ≡ u256specs.of_word (u256specs.div_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= LOW;
                     pc += 1;
                     continue;
@@ -460,10 +351,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x05 => {
                 let len = frame.stack.len();
                 if gas >= LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.sdiv(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.sdiv(y);
+                    prove! { value ≡ u256specs.of_word (u256specs.sdiv_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= LOW;
                     pc += 1;
                     continue;
@@ -473,10 +365,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x06 => {
                 let len = frame.stack.len();
                 if gas >= LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.rem(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.rem(y);
+                    prove! { value ≡ u256specs.of_word (u256specs.mod_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= LOW;
                     pc += 1;
                     continue;
@@ -486,10 +379,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x07 => {
                 let len = frame.stack.len();
                 if gas >= LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.smod(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.smod(y);
+                    prove! { value ≡ u256specs.of_word (u256specs.smod_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= LOW;
                     pc += 1;
                     continue;
@@ -499,11 +393,12 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x08 => {
                 let len = frame.stack.len();
                 if gas >= MID && len >= 3 && len <= LIMIT + 2 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    let z = frame.stack[len - 3];
-                    frame.stack[len - 3] = U256::addmod(x, y, z);
-                    frame.stack.truncate(len - 2);
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let n = item(&frame.stack, len - 3);
+                    let value = U256::addmod(x, y, n);
+                    prove! { value ≡ u256specs.of_word (u256specs.addmod_value (u256specs.word x) (u256specs.word y) (u256specs.word n)) };
+                    put_3(&mut frame.stack, len, value);
                     gas -= MID;
                     pc += 1;
                     continue;
@@ -513,11 +408,12 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x09 => {
                 let len = frame.stack.len();
                 if gas >= MID && len >= 3 && len <= LIMIT + 2 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    let z = frame.stack[len - 3];
-                    frame.stack[len - 3] = U256::mulmod(x, y, z);
-                    frame.stack.truncate(len - 2);
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let n = item(&frame.stack, len - 3);
+                    let value = U256::mulmod(x, y, n);
+                    prove! { value ≡ u256specs.of_word (u256specs.mulmod_value (u256specs.word x) (u256specs.word y) (u256specs.word n)) };
+                    put_3(&mut frame.stack, len, value);
                     gas -= MID;
                     pc += 1;
                     continue;
@@ -527,10 +423,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x0b => {
                 let len = frame.stack.len();
                 if gas >= LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::signextend(x, y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::signextend(x, y);
+                    prove! { value ≡ u256specs.of_word (u256specs.signextend_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= LOW;
                     pc += 1;
                     continue;
@@ -540,10 +437,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x10 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::from_bool(x.lt(y));
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::from_bool(x.lt(y));
+                    prove! { value ≡ u256specs.of_word (cond (ltb (u256specs.word x) (u256specs.word y)) 1 0) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -553,10 +451,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x11 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::from_bool(x.gt(y));
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::from_bool(x.gt(y));
+                    prove! { value ≡ u256specs.of_word (cond (ltb (u256specs.word y) (u256specs.word x)) 1 0) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -566,10 +465,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x12 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::from_bool(x.slt(y));
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::from_bool(x.slt(y));
+                    prove! { value ≡ u256specs.of_word (u256specs.slt_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -579,10 +479,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x13 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::from_bool(x.sgt(y));
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::from_bool(x.sgt(y));
+                    prove! { value ≡ u256specs.of_word (u256specs.slt_value (u256specs.word y) (u256specs.word x)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -592,10 +493,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x14 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::from_bool(x.eq(y));
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::from_bool(x.eq(y));
+                    prove! { value ≡ u256specs.of_word (cond (eqb (u256specs.word x) (u256specs.word y)) 1 0) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -605,8 +507,10 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x15 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 1 && len <= LIMIT {
-                    let x = frame.stack[len - 1];
-                    frame.stack[len - 1] = U256::from_bool(x.is_zero());
+                    let x = item(&frame.stack, len - 1);
+                    let value = U256::from_bool(x.is_zero());
+                    prove! { value ≡ u256specs.of_word (cond (eqb (u256specs.word x) 0) 1 0) };
+                    put_1(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -616,10 +520,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x16 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.and(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.and(y);
+                    prove! { value ≡ u256specs.of_word (bit_and (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -629,10 +534,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x17 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.or(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.or(y);
+                    prove! { value ≡ u256specs.of_word (bit_or (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -642,10 +548,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x18 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = x.xor(y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = x.xor(y);
+                    prove! { value ≡ u256specs.of_word (bit_xor (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -655,8 +562,10 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x19 => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 1 && len <= LIMIT {
-                    let x = frame.stack[len - 1];
-                    frame.stack[len - 1] = x.not();
+                    let x = item(&frame.stack, len - 1);
+                    let value = x.not();
+                    prove! { value ≡ u256specs.of_word (u256specs.not_value (u256specs.word x)) };
+                    put_1(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -666,10 +575,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x1a => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::byte(x, y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::byte(x, y);
+                    prove! { value ≡ u256specs.of_word (u256specs.byte_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -679,10 +589,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x1b => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::shl(x, y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::shl(x, y);
+                    prove! { value ≡ u256specs.of_word (u256specs.shl_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -692,10 +603,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x1c => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::shr(x, y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::shr(x, y);
+                    prove! { value ≡ u256specs.of_word (u256specs.shr_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -705,10 +617,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x1d => {
                 let len = frame.stack.len();
                 if gas >= VERY_LOW && len >= 2 && len <= LIMIT + 1 {
-                    let x = frame.stack[len - 1];
-                    let y = frame.stack[len - 2];
-                    frame.stack[len - 2] = U256::sar(x, y);
-                    frame.stack.pop();
+                    let x = item(&frame.stack, len - 1);
+                    let y = item(&frame.stack, len - 2);
+                    let value = U256::sar(x, y);
+                    prove! { value ≡ u256specs.of_word (u256specs.sar_value (u256specs.word x) (u256specs.word y)) };
+                    put_2(&mut frame.stack, len, value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -718,8 +631,10 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x1e => {
                 let len = frame.stack.len();
                 if gas >= LOW && len >= 1 && len <= LIMIT {
-                    let x = frame.stack[len - 1];
-                    frame.stack[len - 1] = x.clz();
+                    let x = item(&frame.stack, len - 1);
+                    let value = x.clz();
+                    prove! { value ≡ u256specs.of_word (u256specs.clz_value (u256specs.word x)) };
+                    put_1(&mut frame.stack, len, value);
                     gas -= LOW;
                     pc += 1;
                     continue;
@@ -727,8 +642,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // ADDRESS
             0x30 => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(message.current_target);
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = message.current_target;
+                    prove! { value ≡ message.now.current_target };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -736,8 +654,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // CALLER
             0x33 => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(message.caller);
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = message.caller;
+                    prove! { value ≡ message.now.caller };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -745,8 +666,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // CALLVALUE
             0x34 => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(message.value);
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = message.value;
+                    prove! { value ≡ message.now.value };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -754,9 +678,12 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // CALLDATALOAD, when the whole word is inside the data
             0x35 => {
-                if gas >= VERY_LOW {
-                    if let Some(word) = data_word(&frame.stack, &message.data) {
-                        put_1(&mut frame.stack, word);
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len >= 1 && len <= LIMIT {
+                    let x = item(&frame.stack, len - 1);
+                    let start = position(x);
+                    if let Some(value) = word_at(&message.data, start) {
+                        put_1(&mut frame.stack, len, value);
                         gas -= VERY_LOW;
                         pc += 1;
                         continue;
@@ -765,8 +692,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // CALLDATASIZE
             0x36 => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(length(message.data.len()));
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = length(message.data.len());
+                    prove! { value ≡ u256specs.of_word (length message.now.«data») };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -774,8 +704,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // CODESIZE
             0x38 => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(length(code.len()));
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = length(code.len());
+                    prove! { value ≡ u256specs.of_word (length message.now.code) };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -783,8 +716,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // RETURNDATASIZE
             0x3d => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(length(frame.return_data.len()));
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = length(frame.return_data.len());
+                    prove! { value ≡ u256specs.of_word (length frame.old.return_data) };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -792,7 +728,8 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // POP
             0x50 => {
-                if gas >= BASE && frame.stack.len() >= 1 {
+                let len = frame.stack.len();
+                if gas >= BASE && len >= 1 {
                     frame.stack.pop();
                     gas -= BASE;
                     pc += 1;
@@ -801,36 +738,67 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // MLOAD, when the memory already holds the word
             0x51 => {
-                if gas >= VERY_LOW {
-                    if let Some(word) = memory_word(frame) {
-                        put_1(&mut frame.stack, word);
-                        gas -= VERY_LOW;
-                        pc += 1;
-                        continue;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len >= 1 && len <= LIMIT {
+                    let x = item(&frame.stack, len - 1);
+                    if let Some(start) = small(x) {
+                        let size = frame.memory.len();
+                        if frame.size_with(size, start, 32) == size {
+                            if let Some(value) = word_at(&frame.memory, start) {
+                                put_1(&mut frame.stack, len, value);
+                                gas -= VERY_LOW;
+                                pc += 1;
+                                continue;
+                            }
+                        }
                     }
                 }
             }
             // MSTORE, when the memory already has the room
             0x52 => {
-                if gas >= VERY_LOW && store_word(frame) {
-                    gas -= VERY_LOW;
-                    pc += 1;
-                    continue;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len >= 2 {
+                    let x = item(&frame.stack, len - 1);
+                    if let Some(start) = small(x) {
+                        let size = frame.memory.len();
+                        if frame.size_with(size, start, 32) == size && holds_word(&frame.memory, start) {
+                            let value = item(&frame.stack, len - 2);
+                            write_word(&mut frame.memory, start, value);
+                            frame.stack.pop();
+                            frame.stack.pop();
+                            gas -= VERY_LOW;
+                            pc += 1;
+                            continue;
+                        }
+                    }
                 }
             }
             // MSTORE8, when the memory already has the room
             0x53 => {
-                if gas >= VERY_LOW && store_byte(frame) {
-                    gas -= VERY_LOW;
-                    pc += 1;
-                    continue;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len >= 2 {
+                    let x = item(&frame.stack, len - 1);
+                    if let Some(start) = small(x) {
+                        let size = frame.memory.len();
+                        if frame.size_with(size, start, 1) == size && start < size {
+                            let value = item(&frame.stack, len - 2);
+                            // The last of the word's 32 big-endian bytes.
+                            write_byte(&mut frame.memory, start, (value.w0 % 256) as u8);
+                            frame.stack.pop();
+                            frame.stack.pop();
+                            gas -= VERY_LOW;
+                            pc += 1;
+                            continue;
+                        }
+                    }
                 }
             }
             // JUMP, to a valid destination
             0x56 => {
                 let len = frame.stack.len();
                 if gas >= MID && len >= 1 {
-                    let target = position(frame.stack[len - 1]);
+                    let to = item(&frame.stack, len - 1);
+                    let target = position(to);
                     if frame.is_jump_destination(target) {
                         frame.stack.pop();
                         gas -= MID;
@@ -843,13 +811,15 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             0x57 => {
                 let len = frame.stack.len();
                 if gas >= HIGH && len >= 2 {
-                    if frame.stack[len - 2].is_zero() {
+                    let to = item(&frame.stack, len - 1);
+                    let test = item(&frame.stack, len - 2);
+                    if test.is_zero() {
                         frame.stack.truncate(len - 2);
                         gas -= HIGH;
                         pc += 1;
                         continue;
                     }
-                    let target = position(frame.stack[len - 1]);
+                    let target = position(to);
                     if frame.is_jump_destination(target) {
                         frame.stack.truncate(len - 2);
                         gas -= HIGH;
@@ -860,8 +830,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // PC
             0x58 => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(length(pc));
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = length(pc);
+                    prove! { value ≡ u256specs.of_word pc };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -869,8 +842,11 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // MSIZE
             0x59 => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(length(frame.memory.len()));
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = length(frame.memory.len());
+                    prove! { value ≡ u256specs.of_word (length frame.old.memory) };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -878,9 +854,12 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // GAS: what is left after its own cost
             0x5a => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
                     gas -= BASE;
-                    frame.stack.push(U256::from_u64(gas));
+                    let value = U256::from_u64(gas);
+                    prove! { value ≡ u256specs.of_word gas };
+                    frame.stack.push(value);
                     pc += 1;
                     continue;
                 }
@@ -893,21 +872,44 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
                     continue;
                 }
             }
-            // MCOPY, when the memory already holds both ranges
+            // MCOPY of a range that is not empty, when the memory already holds both ranges
             0x5e => {
-                if let Some(cost) = copy_cost(frame) {
-                    // The cost is at least that of an empty copy: a test that always holds.
-                    if cost >= VERY_LOW && gas >= cost && copy(frame) {
-                        gas -= cost;
-                        pc += 1;
-                        continue;
+                let len = frame.stack.len();
+                if len >= 3 {
+                    let to = item(&frame.stack, len - 1);
+                    let from = item(&frame.stack, len - 2);
+                    let count = item(&frame.stack, len - 3);
+                    if let Some(destination) = small(to) {
+                        if let Some(source) = small(from) {
+                            if let Some(size) = small(count) {
+                                let have = frame.memory.len();
+                                if size >= 1
+                                    && frame.size_with(have, source, size) == have
+                                    && frame.size_with(have, destination, size) == have
+                                    && source + size <= have
+                                    && destination + size <= have
+                                {
+                                    let cost = copy_cost(size);
+                                    if gas >= cost {
+                                        copy_bytes(&mut frame.memory, source, destination, size);
+                                        frame.stack.truncate(len - 3);
+                                        gas -= cost;
+                                        pc += 1;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
             // PUSH0
             0x5f => {
-                if gas >= BASE && frame.stack.len() < LIMIT {
-                    frame.stack.push(U256::ZERO);
+                let len = frame.stack.len();
+                if gas >= BASE && len < LIMIT {
+                    let value = U256::ZERO;
+                    prove! { value ≡ specs.zero };
+                    frame.stack.push(value);
                     gas -= BASE;
                     pc += 1;
                     continue;
@@ -915,9 +917,12 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // PUSH1, when the code holds the byte
             0x60 => {
-                if gas >= VERY_LOW && frame.stack.len() < LIMIT {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
                     if let Some(byte) = code.get(pc + 1) {
-                        frame.stack.push(U256::from_u64(*byte as u64));
+                        let value = U256::from_u64(*byte as u64);
+                        prove! { (pc + 1 < length message.now.code) × (value ≡ u256specs.of_word (get_or message.now.code (pc + 1) 0)) };
+                        frame.stack.push(value);
                         gas -= VERY_LOW;
                         pc += 2;
                         continue;
@@ -926,361 +931,533 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // PUSH2 to PUSH32, when the code holds the data
             0x61 => {
-                let end = pc.saturating_add(3);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 2) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 3;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 2) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x62 => {
-                let end = pc.saturating_add(4);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 3) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 4;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 3) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x63 => {
-                let end = pc.saturating_add(5);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 4) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 5;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 4) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x64 => {
-                let end = pc.saturating_add(6);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 5) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 6;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 5) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x65 => {
-                let end = pc.saturating_add(7);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 6) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 7;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 6) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x66 => {
-                let end = pc.saturating_add(8);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 7) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 8;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 7) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x67 => {
-                let end = pc.saturating_add(9);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 8) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 9;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 8) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x68 => {
-                let end = pc.saturating_add(10);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 9) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 10;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 9) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x69 => {
-                let end = pc.saturating_add(11);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 10) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 11;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 10) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x6a => {
-                let end = pc.saturating_add(12);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 11) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 12;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 11) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x6b => {
-                let end = pc.saturating_add(13);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 12) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 13;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 12) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x6c => {
-                let end = pc.saturating_add(14);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 13) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 14;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 13) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x6d => {
-                let end = pc.saturating_add(15);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 14) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 15;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 14) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x6e => {
-                let end = pc.saturating_add(16);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 15) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 16;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 15) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x6f => {
-                let end = pc.saturating_add(17);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 16) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 17;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 16) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x70 => {
-                let end = pc.saturating_add(18);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 17) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 18;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 17) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x71 => {
-                let end = pc.saturating_add(19);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 18) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 19;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 18) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x72 => {
-                let end = pc.saturating_add(20);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 19) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 20;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 19) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x73 => {
-                let end = pc.saturating_add(21);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 20) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 21;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 20) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x74 => {
-                let end = pc.saturating_add(22);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 21) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 22;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 21) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x75 => {
-                let end = pc.saturating_add(23);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 22) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 23;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 22) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x76 => {
-                let end = pc.saturating_add(24);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 23) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 24;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 23) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x77 => {
-                let end = pc.saturating_add(25);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 24) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 25;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 24) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x78 => {
-                let end = pc.saturating_add(26);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 25) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 26;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 25) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x79 => {
-                let end = pc.saturating_add(27);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 26) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 27;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 26) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x7a => {
-                let end = pc.saturating_add(28);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 27) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 28;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 27) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x7b => {
-                let end = pc.saturating_add(29);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 28) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 29;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 28) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x7c => {
-                let end = pc.saturating_add(30);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 29) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 30;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 29) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x7d => {
-                let end = pc.saturating_add(31);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 30) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 31;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 30) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x7e => {
-                let end = pc.saturating_add(32);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 31) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 32;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 31) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             0x7f => {
-                let end = pc.saturating_add(33);
-                if gas >= VERY_LOW && push(&mut frame.stack, code, end, 32) {
-                    gas -= VERY_LOW;
-                    pc = end;
-                    continue;
+                let end = pc + 33;
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && len < LIMIT {
+                    if let Some(value) = immediate(code, end, 32) {
+                        frame.stack.push(value);
+                        gas -= VERY_LOW;
+                        pc = end;
+                        continue;
+                    }
                 }
             }
             // DUP1 to DUP16
             0x80 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 0) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 0 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 0);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x81 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 1) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 1 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 1);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x82 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 2) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 2 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 2);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x83 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 3) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 3 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 3);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x84 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 4) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 4 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 4);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x85 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 5) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 5 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 5);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x86 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 6) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 6 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 6);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x87 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 7) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 7 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 7);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x88 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 8) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 8 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 8);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x89 => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 9) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 9 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 9);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x8a => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 10) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 10 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 10);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x8b => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 11) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 11 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 11);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x8c => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 12) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 12 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 12);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x8d => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 13) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 13 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 13);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x8e => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 14) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 14 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 14);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x8f => {
-                if gas >= VERY_LOW && dup(&mut frame.stack, 15) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 15 < len && len < LIMIT {
+                    let value = item(&frame.stack, len - 1 - 15);
+                    frame.stack.push(value);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
@@ -1288,112 +1465,144 @@ pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit
             }
             // SWAP1 to SWAP16
             0x90 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 1) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 1 < len {
+                    swap_items(&mut frame.stack, len, 1);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x91 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 2) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 2 < len {
+                    swap_items(&mut frame.stack, len, 2);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x92 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 3) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 3 < len {
+                    swap_items(&mut frame.stack, len, 3);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x93 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 4) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 4 < len {
+                    swap_items(&mut frame.stack, len, 4);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x94 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 5) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 5 < len {
+                    swap_items(&mut frame.stack, len, 5);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x95 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 6) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 6 < len {
+                    swap_items(&mut frame.stack, len, 6);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x96 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 7) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 7 < len {
+                    swap_items(&mut frame.stack, len, 7);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x97 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 8) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 8 < len {
+                    swap_items(&mut frame.stack, len, 8);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x98 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 9) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 9 < len {
+                    swap_items(&mut frame.stack, len, 9);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x99 => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 10) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 10 < len {
+                    swap_items(&mut frame.stack, len, 10);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x9a => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 11) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 11 < len {
+                    swap_items(&mut frame.stack, len, 11);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x9b => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 12) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 12 < len {
+                    swap_items(&mut frame.stack, len, 12);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x9c => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 13) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 13 < len {
+                    swap_items(&mut frame.stack, len, 13);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x9d => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 14) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 14 < len {
+                    swap_items(&mut frame.stack, len, 14);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x9e => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 15) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 15 < len {
+                    swap_items(&mut frame.stack, len, 15);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;
                 }
             }
             0x9f => {
-                if gas >= VERY_LOW && swap(&mut frame.stack, 16) {
+                let len = frame.stack.len();
+                if gas >= VERY_LOW && 16 < len {
+                    swap_items(&mut frame.stack, len, 16);
                     gas -= VERY_LOW;
                     pc += 1;
                     continue;

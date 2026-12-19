@@ -17,9 +17,9 @@ from Rattle.engine.specs.World use topics_from
 from std.List use []
 from Rattle.engine.specs.Rules use minimal_bytes, without_leading_zeros
 from RattleGenerated.Prelude use cond, eqb, ◌≤◌
-from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten
+from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten, with_gas, with_pc
 from Rattle.engine.specs.Run use Outcome, run
-from RattleGenerated.Prelude use Some
+from RattleGenerated.Prelude use Some, true
 from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -63,15 +63,27 @@ system-generic_create-size frame host env message endowment contract_address ini
 abbrev pub run-run {𝓁} : run-run-given {𝓁, _}
 run-run = record { turns = λ _. Unit {0}; turns-measure = λ now. now.frame.gas_left }
 
--- The fast loop inside the frame. It has no contract yet, so its invariant says nothing; it ends
--- because the gas in its local variable goes down. (The plain crate has the invariant for the
--- contract here: see reference/proofs/Invariants.antt and reference/L3-LOOP.md.)
+-- The fast loop inside the frame. The frame that the loop stands for is the frame with the
+-- program counter and the gas of the local variables written back. Whatever the specification
+-- says of the frame at the start, with whatever fuel, it says of that frame with the same fuel.
+-- The arms do not look at `running`: the frame runs.
 abbrev pub local-run {𝓁} : local-run-given {𝓁, _}
-local-run = record { steps = λ _. Unit {0}; steps-measure = λ now. now.gas }
+local-run = record {
+  steps = λ now.
+    ((fuel : ℕ) (outcome : Outcome)
+      → run fuel now.env.now now.message.now now.args.frame.old ≡ Some outcome
+      → run fuel now.env.now now.message.now (with_gas (with_pc now.frame.old now.pc) now.gas) ≡ Some outcome)
+    × (now.frame.old.running ≡ true);
+  steps-measure = λ now. now.gas }
 
--- The plain loop, for a frame that comes in not running.
+-- The plain loop, for a frame that comes in not running: the invariant of the plain crate's loop.
 abbrev pub local-plain {𝓁} : local-plain-given {𝓁, _}
-local-plain = record { loop-frame = λ _. Unit {0}; loop-frame-measure = λ now. now.frame.gas_left }
+local-plain = record {
+  loop-frame = λ now.
+    (fuel : ℕ) (outcome : Outcome)
+      → run fuel now.env.now now.message.now now.args.frame.old ≡ Some outcome
+      → run fuel now.env.now now.message.now now.frame.old ≡ Some outcome;
+  loop-frame-measure = λ now. now.frame.gas_left }
 
 -- What is marked so far, and the marks of the code that is left, are the marks of the whole code.
 abbrev pub frame-valid_jump_destinations {𝓁} : frame-valid_jump_destinations-given {𝓁, _}
