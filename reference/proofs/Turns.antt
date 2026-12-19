@@ -15,7 +15,7 @@ from Rattle.engine.specs.World use Aborts, Act, Acts, Proceeds, Unwinds
 from Rattle.engine.specs.Messages use
     Answer, Child, after_host, ended, entered, execute, host_step, process_message, turns
 from Rattle.engine.crate.proofs.Messages use
-    after_done, after_err, after_next, after_some, after_stuck, ended_halt, ended_ok, ended_revert,
+    after_done, after_err, after_next, after_some, host_spent, ended_halt, ended_ok, ended_revert,
     ended_unsupported, message_some, more_turns, precompile_ran, turns_at_host, turns_done, turns_failed,
     whole_call
 from Rattle.host.types use Host
@@ -52,12 +52,10 @@ run-run-returns-in_err-host_step-clause-meaning known = λ fuel depth act is.
     known.in-Host.field-0 known.borrow-run.new
     (known.turns.invariant fuel depth act is) known.run.ensures.whole
     (grind only (known.in_ok-run.is, known.in-Host.is)) in
-  let found = after_some (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
-    known.borrow-run.new.gas_left (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
+  let found = after_some (λ next world. turns at.0 child env m next world) (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
     act at.2 in
   let acts = known.host_step.ensures.meaning depth found.0 found.1 in
-  after_err (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
-    known.borrow-run.new.gas_left found.0 act known.host_step.result known.in_err-host_step.field-0
+  after_err (λ next world. turns at.0 child env m next world) found.0 act known.host_step.result known.in_err-host_step.field-0
     known.borrow-host_step-in-Host.new known.args.frame.new known.borrow-host_step.new known.args.host.new
     found.2 acts known.in_err-host_step.is known.end-frame known.end-host
 
@@ -71,16 +69,14 @@ run-run-returns-then-not-running-clause-meaning known = λ fuel depth act is.
     known.in-Host.field-0 known.borrow-run.new
     (known.turns.invariant fuel depth act is) known.run.ensures.whole
     (grind only (known.in_ok-run.is, known.in-Host.is)) in
-  let found = after_some (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
-    known.borrow-run.new.gas_left (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
+  let found = after_some (λ next world. turns at.0 child env m next world) (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
     act at.2 in
   let acts = known.host_step.ensures.meaning depth found.0 found.1 in
-  after_done (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
-    known.borrow-run.new.gas_left found.0 act known.host_step.result known.in_ok-host_step.field-0
+  after_done (λ next world. turns at.0 child env m next world) found.0 act known.host_step.result known.in_ok-host_step.field-0
     known.borrow-host_step-in-Host.new known.args.frame.new known.borrow-host_step.new known.args.host.new
     found.2 acts known.in_ok-host_step.is known.if-not-running.is known.end-frame known.end-host
 
--- The instruction that asked the host left no less gas: the fault.
+-- The instruction that asked the host left no less gas: that never happens.
 pub run-run-returns-then-gas_left-start-clause-meaning : goal.run-run-returns-then-gas_left-start-clause-meaning-goal
 run-run-returns-then-gas_left-start-clause-meaning known = λ fuel depth act is.
   let child = process_message depth known.args.env.now in
@@ -90,18 +86,19 @@ run-run-returns-then-gas_left-start-clause-meaning known = λ fuel depth act is.
     known.in-Host.field-0 known.borrow-run.new
     (known.turns.invariant fuel depth act is) known.run.ensures.whole
     (grind only (known.in_ok-run.is, known.in-Host.is)) in
-  let found = after_some (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
-    known.borrow-run.new.gas_left (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
+  let found = after_some (λ next world. turns at.0 child env m next world)
+    (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
     act at.2 in
   let acts = known.host_step.ensures.meaning depth found.0 found.1 in
-  after_stuck (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
-    known.borrow-run.new.gas_left found.0 act known.host_step.result known.in_ok-host_step.field-0 known.fault.result
-    known.borrow-host_step-in-Host.new known.args.frame.new known.borrow-host_step.new known.args.host.new
-    found.2 acts known.in_ok-host_step.is known.if-not-running.is
-    (elim known.after-if-gas_left-before-in-Host.branch [
-      inl way ↦ inl way.if-gas_left-before.is
-    | inr way ↦ inr way.if-gas_left-start.is ])
-    known.fault.ensures.value known.end-host
+  let spent = host_spent depth env m known.in-Host.field-0 known.turns.frame known.borrow-run.new known.turns.host
+    found.0 known.host_step.result known.in_ok-host_step.field-0 known.borrow-host_step-in-Host.new
+    known.borrow-host_step.new known.run.result known.in_ok-run.field-0
+    (grind only (known.ranges-returned-frame.frame-gas_left))
+    known.run.ensures.whole known.in_ok-run.is found.1 acts
+    known.in_ok-host_step.is in
+  absurd (elim known.after-if-gas_left-before-in-Host.branch [
+    inl way ↦ omega (spent.0, way.if-gas_left-before.is)
+  | inr way ↦ omega (spent.0, spent.1, way.if-gas_left-start.is) ])
 
 -- The loop goes round: what the specification says of the start, it says of the frame and the
 -- host now.
@@ -114,15 +111,12 @@ run-run-turns-preserved known = λ fuel depth act is.
     known.in-Host.field-0 known.borrow-run.new
     (known.turns.invariant fuel depth act is) known.run.ensures.whole
     (grind only (known.in_ok-run.is, known.in-Host.is)) in
-  let found = after_some (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
-    known.borrow-run.new.gas_left (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
+  let found = after_some (λ next world. turns at.0 child env m next world) (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
     act at.2 in
   let acts = known.host_step.ensures.meaning depth found.0 found.1 in
-  let next = after_next (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
-    known.borrow-run.new.gas_left found.0 act known.host_step.result known.in_ok-host_step.field-0
+  let next = after_next (λ next world. turns at.0 child env m next world) found.0 act known.host_step.result known.in_ok-host_step.field-0
     known.borrow-host_step-in-Host.new known.borrow-host_step.new
-    found.2 acts known.in_ok-host_step.is known.if-not-running.is known.if-gas_left-before.is
-    known.if-gas_left-start.is in
+    found.2 acts known.in_ok-host_step.is known.if-not-running.is in
   subst (λ n. turns n child env m known.borrow-host_step-in-Host.new known.borrow-host_step.new ≡ Some act)
     (sym at.1)
     (more_turns at.0 child env m known.borrow-host_step-in-Host.new known.borrow-host_step.new act next)
@@ -192,4 +186,4 @@ execute-returns-then-is_precompile-clause-meaning known = λ fuel depth act is.
 pub process_message_call-returns-clause-whole : goal.process_message_call-returns-clause-whole-goal
 process_message_call-returns-clause-whole known =
   whole_call known.args.env.now known.args.host.old known.args.message known.run_message_call.result
-    known.args.host.new known.run_message_call.ensures.meaning
+    known.args.host.new (grind only (known.ranges.message-gas)) known.run_message_call.ensures.meaning

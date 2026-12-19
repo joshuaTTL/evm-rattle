@@ -466,22 +466,18 @@ host_step child message op f h =
 
 -- ---- The loop of a frame
 
--- What the loop makes of an instruction that asked the host: `start` is the gas at the start of
--- the turn and `before` the gas before the instruction. A frame that stopped is done. A frame
--- that goes on with no less gas than before is the fault (the code checks that, so that it
--- ends); else the loop goes round with `rest`.
-abbrev pub after_host : (frame-Frame → Host → Option Act) → ℕ → ℕ → Option Act → Option Act
-after_host rest start before it =
+-- What the loop makes of an instruction that asked the host: a frame that stopped is done, and
+-- for a frame that goes on the loop goes round with `rest`. (The code also checks that such a
+-- frame has less gas than before the instruction and than at the start of the turn, and would
+-- give up with the fault. An instruction that asks the host lowers the gas,
+-- `proofs/Messages.antt`, `host_spends`, so that never happens and is no case here.)
+abbrev pub after_host : (frame-Frame → Host → Option Act) → Option Act → Option Act
+after_host rest it =
   elim it [
     None ↦ None
   | Some act ↦
       elim act [
-        Proceeds next world ↦
-          cond next.running
-            (cond (leb before next.gas_left || leb start next.gas_left)
-              (Some (Aborts (Unsupported 10) world))
-              (rest next world))
-            (Some (Proceeds next world))
+        Proceeds next world ↦ cond next.running (rest next world) (Some (Proceeds next world))
       | Unwinds kept world ↦ Some (Unwinds kept world)
       | Aborts exit world ↦ Some (Aborts exit world) ] ]
 
@@ -495,7 +491,7 @@ turns (suc fuel) child env message f h =
       elim stop [
         Done ↦ Some (Proceeds last h)
       | AtHost op ↦
-          after_host (λ next world. turns fuel child env message next world) f.gas_left last.gas_left
+          after_host (λ next world. turns fuel child env message next world)
             (host_step child message op last h) ]
   | Reverted kept ↦ Some (Unwinds kept h)
   | Failed exit ↦ Some (Aborts exit h) ]
@@ -704,9 +700,10 @@ process_message_call fuel env h m =
 
 -- ---- The message of a transaction, without fuel
 
--- A fuel that is enough for a message with this gas, at any depth: each turn of the loop of a
--- frame lowers its gas; a message below gets at most the gas of its caller and the stipend
--- (2300); and no message runs below depth 1024. (`proofs/Messages.antt`, `whole_answers`.)
+-- A fuel that is enough for a message with this gas (which fits in a `u64`), at any depth: each
+-- turn of the loop of a frame lowers its gas; a message below gets at most the gas of its caller
+-- and the stipend (2300); and no message runs below depth 1024. (`proofs/Messages.antt`,
+-- `whole_answers`.)
 abbrev pub call_fuel : ℕ → ℕ
 call_fuel gas = gas + 2356226
 
