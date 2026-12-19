@@ -1,0 +1,133 @@
+-- DIV and MOD, and the remainder of a double word.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Division {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.u256.crate.needs {𝓁} as goal
+from Rattle.u256.specs.Lemmas.Quotients use
+    checked_wide, long_step, quotient_of, read, read_all, read_all_wide, read_start, remainder_of,
+    remainder_step, rest
+from Rattle.u256.specs.Words use M, W, value, value_lt, word
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, sym, ◌≡◌
+
+pub division-impl-U256-div-returns : goal.division-impl-U256-div-returns-goal
+division-impl-U256-div-returns known =
+  let e = known.div_rem.ensures in
+  quotient_of (word known.args.self) (word known.args.d)
+    (word known.div_rem.result.0) (word known.div_rem.result.1) e.whole e.below e.quotient_by_zero
+
+pub division-impl-U256-rem-returns : goal.division-impl-U256-rem-returns-goal
+division-impl-U256-rem-returns known = λ pos.
+  let e = known.div_rem.ensures in
+  remainder_of (word known.args.self) (word known.args.d)
+    (word known.div_rem.result.0) (word known.div_rem.result.1) (e.whole pos) (e.below pos)
+
+-- The check of a guess for a double word's remainder.
+pub division-checks_wide-returns : goal.division-checks_wide-returns-goal
+division-checks_wide-returns known = λ passed.
+  let low = known.mul_wide-low in
+  let high = known.mul_wide-high in
+  let s_lo = known.overflowing_add-sum_lo in
+  let s_hi = known.carrying_add-sum_hi in
+  let no_high : word high.result.hi ≡ 0 = known.is_zero.ensures.when_true known.if-not-is_zero.is in
+  let same_lo = known.eq.ensures.when_true known.if-not-eq.is in
+  let same_hi = known.eq-2.ensures.when_true known.if-not-eq-2.is in
+  let below = known.lt.ensures.when_true passed in
+  checked_wide (word known.args.n.lo) (word known.args.n.hi) (word known.args.d)
+    (word known.args.q_lo) (word known.args.q_hi) (word known.args.r)
+    (word low.result.lo) (word low.result.hi) (word high.result.lo) (word high.result.hi)
+    (word s_lo.result.0) (word s_hi.result.0) s_lo.result.1 s_hi.result.1
+    low.ensures.product high.ensures.product no_high s_lo.ensures.sum s_hi.ensures.sum
+    known.if-over.is same_lo same_hi below
+
+-- Long division: nothing has been read at the start.
+pub division-long_division-loop-k-init : goal.division-long_division-loop-k-init-goal
+division-long_division-loop-k-init known =
+  let n = known.args.n in
+  let r = known.ranges in
+  let small : word n < M = value_lt n.w0 n.w1 n.w2 n.w3 r.n-w0 r.n-w1 r.n-w2 r.n-w3 in
+  let start = read_start M (word n) small in
+  (omega, sym start.1, grind (start.0), known.requires)
+
+pub division-long_division-loop-k-preserved : goal.division-long_division-loop-k-preserved-goal
+division-long_division-loop-k-preserved known =
+  let n = known.args.n in
+  let r = known.ranges in
+  let inv = known.loop-k.invariant in
+  let dd = known.overflowing_add-doubled in
+  let st = known.step-fits in
+  let gr = known.carrying_add-grown in
+  let doubled = dd.result.0 in
+  let grown = gr.result.0 in
+  let next = known.k.is in
+  let test = known.loop-k-test.is in
+  let small : word n < M = value_lt n.w0 n.w1 n.w2 n.w3 r.n-w0 r.n-w1 r.n-w2 r.n-w3 in
+  let small_d : word doubled < M =
+    value_lt doubled.w0 doubled.w1 doubled.w2 doubled.w3
+      dd.range-field-0-w0 dd.range-field-0-w1 dd.range-field-0-w2 dd.range-field-0-w3 in
+  let small_g : word grown < M =
+    value_lt grown.w0 grown.w1 grown.w2 grown.w3
+      gr.range-field-0-w0 gr.range-field-0-w1 gr.range-field-0-w2 gr.range-field-0-w3 in
+  let both = long_step (word n) (word known.args.d) (word known.loop-k.q) (word known.loop-k.r)
+    known.loop-k.k known.k.result (word known.loop-k.rest) (word doubled) (word grown)
+    (word st.result.1) dd.result.1 st.result.0 gr.result.1
+    next small known.requires test inv.1 inv.2 small_d dd.ensures.sum st.ensures.whole
+    small_g gr.ensures.sum in
+  (omega, both.0, both.1, st.ensures.below)
+
+pub division-long_division-returns-clause-whole : goal.division-long_division-returns-clause-whole-goal
+division-long_division-returns-clause-whole known =
+  let inv = known.loop-k.invariant in
+  let le = inv.0 in
+  let done = known.loop-k-test.is in
+  let all : known.loop-k.k ≡ 256 = omega in
+  grind (all, inv.2, read_all (word known.args.n))
+
+-- The remainder of a double word.
+pub division-long_remainder-loop-k-init : goal.division-long_remainder-loop-k-init-goal
+division-long_remainder-loop-k-init known =
+  let lo = known.args.n.lo in
+  let hi = known.args.n.hi in
+  let r = known.ranges in
+  let small_lo : word lo < M = value_lt lo.w0 lo.w1 lo.w2 lo.w3 r.n-lo-w0 r.n-lo-w1 r.n-lo-w2 r.n-lo-w3 in
+  let small_hi : word hi < M = value_lt hi.w0 hi.w1 hi.w2 hi.w3 r.n-hi-w0 r.n-hi-w1 r.n-hi-w2 r.n-hi-w3 in
+  let small : word lo + M * word hi < M * M = omega in
+  let start = read_start (M * M) (word lo + M * word hi) small in
+  (omega, sym start.1, grind (start.0), known.requires)
+
+pub division-long_remainder-loop-k-preserved : goal.division-long_remainder-loop-k-preserved-goal
+division-long_remainder-loop-k-preserved known =
+  let inv = known.loop-k.invariant in
+  let dl = known.overflowing_add-lo_doubled in
+  let dh = known.carrying_add-hi_doubled in
+  let st = known.step-left in
+  let lo = dl.result.0 in
+  let hi = dh.result.0 in
+  let next = known.k.is in
+  let test = known.loop-k-test.is in
+  let small_lo : word lo < M =
+    value_lt lo.w0 lo.w1 lo.w2 lo.w3
+      dl.range-field-0-w0 dl.range-field-0-w1 dl.range-field-0-w2 dl.range-field-0-w3 in
+  let small_hi : word hi < M =
+    value_lt hi.w0 hi.w1 hi.w2 hi.w3
+      dh.range-field-0-w0 dh.range-field-0-w1 dh.range-field-0-w2 dh.range-field-0-w3 in
+  let small : word lo + M * word hi < M * M = omega in
+  let sum_lo = dl.ensures.sum in
+  let sum_hi = dh.ensures.sum in
+  let sum : (word lo + M * word hi) + cond dh.result.1 (M * M) 0
+      ≡ (word known.loop-k.lo + M * word known.loop-k.hi) + (word known.loop-k.lo + M * word known.loop-k.hi) = grind in
+  let both = remainder_step (M * M) (word known.args.n.lo + M * word known.args.n.hi)
+    (word known.args.d) (word known.loop-k.r) known.loop-k.k known.k.result
+    (word known.loop-k.lo + M * word known.loop-k.hi) (word lo + M * word hi) (word st.result.1)
+    dh.result.1 st.result.0
+    next known.requires inv.1 inv.2 small sum st.ensures.whole st.ensures.below in
+  (omega, both.0, both.1, st.ensures.below)
+
+pub division-long_remainder-returns : goal.division-long_remainder-returns-goal
+division-long_remainder-returns known =
+  let inv = known.loop-k.invariant in
+  let le = inv.0 in
+  let done = known.loop-k-test.is in
+  let all : known.loop-k.k ≡ 512 = omega in
+  grind (all, inv.2, read_all_wide (word known.args.n.lo + M * word known.args.n.hi))

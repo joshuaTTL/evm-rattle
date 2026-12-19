@@ -4,45 +4,77 @@ use crate::{U256, U512};
 
 impl U256 {
     /// ADDMOD: `(x + y) % z` without wrapping, zero when `z` is zero.
-    pub fn addmod(x: U256, y: U256, z: U256) -> U256 {
+    pub fn addmod(x: U256, y: U256, z: U256) -> U256
+        ensures value { 0 < specs.word z → specs.word result ≡ (specs.word x + specs.word y) % specs.word z }
+        ensures by_zero { specs.word z ≡ 0 → specs.word result ≡ 0 }
+    {
         if z.is_zero() {
             return U256::ZERO;
         }
         let (sum, carry) = x.overflowing_add(y);
         if carry {
-            U512 { lo: sum, hi: U256::ONE }.rem(z)
-        } else {
-            sum.rem(z)
+            return U512 { lo: sum, hi: U256::ONE }.rem(z);
         }
+        sum.rem(z)
     }
 
     /// MULMOD: `(x * y) % z` without wrapping, zero when `z` is zero.
-    pub fn mulmod(x: U256, y: U256, z: U256) -> U256 {
+    pub fn mulmod(x: U256, y: U256, z: U256) -> U256
+        ensures value { 0 < specs.word z → specs.word result ≡ (specs.word x * specs.word y) % specs.word z }
+        ensures by_zero { specs.word z ≡ 0 → specs.word result ≡ 0 }
+    {
         if z.is_zero() {
             return U256::ZERO;
         }
         let product = x.mul_wide(y);
-        if product.hi.is_zero() { product.lo.rem(z) } else { product.rem(z) }
+        if product.hi.is_zero() {
+            return product.lo.rem(z);
+        }
+        product.rem(z)
+    }
+
+    /// One round of EXP. `power` is a power of `base`, and `started` says whether its exponent
+    /// has a set bit yet. The round doubles the exponent and adds the bit `top`.
+    fn exp_round(power: U256, base: U256, started: bool, top: bool) -> (U256, bool)
+        ensures power {
+            (h : ℕ) → specs.word power ≡ (specs.word base ^ h) % specs.M → (started ≡ false → h ≡ 0)
+            → specs.word result.0 ≡ (specs.word base ^ (2 * h + cond top 1 0)) % specs.M
+        }
+        ensures still_none { result.1 ≡ false → started ≡ false }
+        ensures no_bit { result.1 ≡ false → top ≡ false }
+    {
+        if !started {
+            // The power is 1 so far.
+            if top {
+                return (base, true);
+            }
+            return (power, false);
+        }
+        let squared = power.mul(power);
+        if top {
+            return (squared.mul(base), true);
+        }
+        (squared, true)
     }
 
     /// EXP: `base ^ exponent` modulo 2^256.
     ///
     /// The exponent's bits are taken from the top, as the carries of doubling it 256 times. Before
     /// the first set bit the result is 1, and squaring it is skipped.
-    pub fn exp(base: U256, exponent: U256) -> U256 {
+    pub fn exp(base: U256, exponent: U256) -> U256
+        ensures value { specs.word result ≡ (specs.word base ^ specs.word exponent) % specs.M }
+    {
         let mut result = U256::ONE;
         let mut rest = exponent;
         let mut started = false;
-        for _ in 0..256 {
+        let mut k: u32 = 0;
+        while k < 256 {
             let (doubled, top) = rest.overflowing_add(rest);
             rest = doubled;
-            if started {
-                result = result.mul(result);
-            }
-            if top {
-                result = result.mul(base);
-                started = true;
-            }
+            let (next, any) = U256::exp_round(result, base, started, top);
+            result = next;
+            started = any;
+            k += 1;
         }
         result
     }

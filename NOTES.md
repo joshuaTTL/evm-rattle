@@ -14,6 +14,18 @@ Times are UTC, read with `date` on the server.
 - 16:19 **step 5, L0**: `bazel build //cli:evm-rattle` exits 0 for the reference variant. Proved
   binary: pass 11,990, fail 0, unsupported 2,674, harness-error 0. Commit `7cf9efb`.
 - 16:22 harness-can-fail: `VERY_LOW` 3 -> 4 in an unproved build gives 8,609 failures.
+- 16:23 **step 6, L1**: `#![total]` on `u256`, `keccak`, `common`, `host`, `precompiles`,
+  `reference` and `tx`; `bazel build //cli:evm-rattle` exits 0. Proved binary: pass 11,990, fail 0,
+  unsupported 2,674, harness-error 0. Commit `660880e`.
+- 16:25 a helper agent starts on the fast variant in a copy, `~/work/evm-rattle-fast` (only
+  `interp/`): first its proved build, then speed. Its notes are `interp/NOTES-fast.md`.
+- 16:31 L2, first part: contracts for ADD, SUB, MUL, the comparisons, AND, OR, XOR, NOT, SHL,
+  SHR and BYTE proved. Commit `0c6b82f`. A false contract (`add` plus one) is refused with the
+  goal `returns-clause-sum`, so the contracts are checked.
+- 16:35 a second helper agent starts on the signed opcodes in a copy, `~/work/evm-rattle-signed`.
+- 16:39 L2, second part: DIV, MOD, ADDMOD, MULMOD, EXP and the 512-bit product and remainder
+  proved. `bazel build //cli:evm-rattle` exits 0. Proved binary: pass 11,990, fail 0,
+  unsupported 2,674, harness-error 0.
 
 ## Decisions made without asking
 
@@ -174,7 +186,27 @@ Written while the compiler was still building, so before any goal had been seen.
 
 ## Settled contracts
 
-(none yet)
+How L2 is stated. `specs.word x` is the natural number of the four limbs, `M` is 2^256.
+
+- A function with a word result says `word result ≡ …` with the definition over ℕ on the right,
+  for example `(word self + word other) % M`, `(word self * word other) % M`,
+  `word self / word d`, `(word base ^ word exponent) % M`.
+- A function with a boolean result has two clauses, one for `true` and one for `false`.
+- A function defined by cases has one clause for each case, with the case as its hypothesis:
+  `0 < word d → word result ≡ word self % word d` and `word d ≡ 0 → word result ≡ 0`.
+- ℕ has no negative numbers and `-` stops at zero, so the signed opcodes are stated by cases on
+  the signs: a word below 2^255 stands for itself and any other word `x` for `x - M`, whose size is
+  `M - x`. `SLT` is the unsigned order after adding 2^255 modulo `M`. This is the same function
+  as the definition over the integers, written without them.
+- In AnTT `n / 0` is 0, so DIV needs one clause. `n % 0` is `n`, so the others need two.
+- `long_division` and `long_remainder` are private and carry `requires { 0 < word d }`. Their
+  callers prove it. No public function has a `requires`.
+- `exp_round` (private) says: for any `h`, if the power so far is `base ^ h` then the result is
+  `base ^ (2 * h + bit)`. The loop of `exp` keeps "the result is the base to the part of the
+  exponent read so far", with `read m k n = (n * 2^k) / m` for that part.
+- `div_rem` returns Knuth's guess only when `checks` passes (it multiplies back and compares),
+  so the contract of `div_rem` holds whatever Knuth's code returns. Knuth's code itself has no
+  contract beyond L1.
 
 ## Open goals
 

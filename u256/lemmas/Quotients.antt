@@ -2,7 +2,8 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
 from std.Bool use Bool, cond, false, true
 from std.Logic use inl, inr, ◌⊎◌
-from native.Nat use pow-suc
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from native.Nat use div-zero, le-mul_of_pos_right, mul-lt-mul_of_pos_right, pow-suc
 from std.Path use refl, sym, ◌≡◌
 from Rattle.u256.specs.Words use W, M, value
 
@@ -66,3 +67,62 @@ step_division h d q r doubled left top spill fits pos small_d is_q is_r small su
   let whole : (2 * q + cond fits 1 0) * d + left ≡ 2 * h + cond top 1 0 = grind in
   let less : left < d = grind in
   div_unique (2 * h + cond top 1 0) d (2 * q + cond fits 1 0) left whole less
+
+-- What has been read after k doublings is below 2^k.
+pub read_small : (m k n : ℕ) → n < m → read m k n < 2 ^ k
+read_small m k n lt =
+  let scaled : n * 2 ^ k < m * 2 ^ k = mul-lt-mul_of_pos_right lt (two-pow-pos k) in
+  grind
+
+-- After 256 doublings a word has been read in full, and after 512 a double word.
+pub read_all : (n : ℕ) → read M 256 n ≡ n
+read_all n = read_end 256 n (two-pow-pos 256)
+
+pub read_all_wide : (n : ℕ) → read (M * M) 512 n ≡ n
+read_all_wide n = read_end 512 n (two-pow-pos 512)
+
+-- One round of long division. Before it, q and r are the quotient and remainder of what has
+-- been read of n, and `now` is what stays. The round reads the bit `top`, takes d off if it
+-- fits, and moves the bit `fits` into the quotient.
+pub long_step : (n d q r k k1 now doubled grown left : ℕ) (top fits c : Bool)
+  → k1 ≡ k + 1 → n < M → 0 < d → k < 256
+  → now ≡ rest M k n → q * d + r ≡ read M k n
+  → doubled < M → doubled + cond top M 0 ≡ now + now
+  → cond fits d 0 + left ≡ 2 * r + cond top 1 0
+  → grown < M → grown + cond c M 0 ≡ q + q + cond fits 1 0
+  → (doubled ≡ rest M k1 n) × (grown * d + left ≡ read M k1 n)
+long_step n d q r k k1 now doubled grown left top fits c next small pos lt is_rest is_read small_d sum stepped small_g sum_g =
+  let same : k1 ≡ suc k = omega in
+  let bit = read_bit M k n now doubled top is_rest small_d sum in
+  let whole : (2 * q + cond fits 1 0) * d + left ≡ read M (suc k) n = grind in
+  let bound : read M (suc k) n < 2 ^ suc k = read_small M (suc k) n small in
+  let fits_word : 2 ^ suc k ≤ M = two-pow-le-two-pow (suc k) 256 omega in
+  let least : 2 * q + cond fits 1 0 ≤ (2 * q + cond fits 1 0) * d = le-mul_of_pos_right (2 * q + cond fits 1 0) pos in
+  let exact : grown ≡ 2 * q + cond fits 1 0 = grind in
+  (grind, grind)
+
+-- One round of long division that keeps only the remainder. The number has the modulus m of
+-- its doubling, which for a double word is 2^512.
+pub remainder_step : (m n d r k k1 now doubled left : ℕ) (top fits : Bool)
+  → k1 ≡ k + 1 → 0 < d
+  → now ≡ rest m k n → r ≡ read m k n % d
+  → doubled < m → doubled + cond top m 0 ≡ now + now
+  → cond fits d 0 + left ≡ 2 * r + cond top 1 0 → left < d
+  → (doubled ≡ rest m k1 n) × (left ≡ read m k1 n % d)
+remainder_step m n d r k k1 now doubled left top fits next pos is_rest is_rem small_d sum stepped below =
+  let same : k1 ≡ suc k = omega in
+  let bit = read_bit m k n now doubled top is_rest small_d sum in
+  let h = read m k n in
+  let split : h ≡ (h / d) * d + h % d = grind in
+  let whole : (2 * (h / d) + cond fits 1 0) * d + left ≡ 2 * h + cond top 1 0 = grind in
+  let both = div_unique (2 * h + cond top 1 0) d (2 * (h / d) + cond fits 1 0) left whole below in
+  (grind, grind)
+
+-- A quotient and a remainder that multiply back when the divisor is not zero, and are zero
+-- when it is, are those of DIV and MOD.
+pub quotient_of : (n d q r : ℕ) → (0 < d → q * d + r ≡ n) → (0 < d → r < d) → (d ≡ 0 → q ≡ 0) → q ≡ n / d
+quotient_of n zero q r whole below by_zero = grind (div-zero n, by_zero refl)
+quotient_of n (suc d) q r whole below by_zero = sym (div_unique n (suc d) q r (whole omega) (below omega)).0
+
+pub remainder_of : (n d q r : ℕ) → q * d + r ≡ n → r < d → r ≡ n % d
+remainder_of n d q r whole below = sym (div_unique n d q r whole below).1

@@ -4,6 +4,7 @@ from native.Nat use pow-add, pow-suc, pow-zero
 from std.Bool use Bool, cond, false, true
 from std.Path use refl, sym, ◌≡◌
 from Rattle.u256.specs.Words use W, M, value
+from Rattle.u256.specs.Lemmas.Quotients use read, read_bit, rest
 from Rattle.u256.specs.Lemmas.Shifts use mod_times
 
 -- A remainder may be taken of both factors before a product.
@@ -34,3 +35,34 @@ multiply_step base k squared final is_power is_product =
 -- Before the first set bit the result is 1, which is base ^ 0.
 pub power_start : (base : ℕ) → 1 ≡ base ^ 0 % M
 power_start base = let none : base ^ 0 ≡ 1 = pow-zero base in grind
+
+-- A round of EXP that squares, for a bit that is not set.
+pub round_square : (b h p squared : ℕ) (top : Bool)
+  → top ≡ false → p ≡ b ^ h % M → squared ≡ (p * p) % M → squared ≡ b ^ (2 * h + cond top 1 0) % M
+round_square b h p squared top no_bit is_power is_square =
+  let done = square_step b h p squared is_power is_square in
+  grind
+
+-- A round of EXP that squares and multiplies, for a bit that is set.
+pub round_multiply : (b h p squared final : ℕ) (top : Bool)
+  → top ≡ true → p ≡ b ^ h % M → squared ≡ (p * p) % M → final ≡ (squared * b) % M
+  → final ≡ b ^ (2 * h + cond top 1 0) % M
+round_multiply b h p squared final top bit is_power is_square is_product =
+  let squared_is = square_step b h p squared is_power is_square in
+  let done = multiply_step b (2 * h) squared final squared_is is_product in
+  grind
+
+-- One round of the loop of EXP. Before it, p is b to the part of e that has been read, and
+-- `started` says whether that part has a set bit.
+pub exp_loop_step : (e b k k1 now doubled p next : ℕ) (top started any : Bool)
+  → k1 ≡ k + 1
+  → now ≡ rest M k e → p ≡ b ^ read M k e % M → (started ≡ false → read M k e ≡ 0)
+  → doubled < M → doubled + cond top M 0 ≡ now + now
+  → ((h : ℕ) → p ≡ b ^ h % M → (started ≡ false → h ≡ 0) → next ≡ b ^ (2 * h + cond top 1 0) % M)
+  → (any ≡ false → started ≡ false) → (any ≡ false → top ≡ false)
+  → (doubled ≡ rest M k1 e) × (next ≡ b ^ read M k1 e % M) × (any ≡ false → read M k1 e ≡ 0)
+exp_loop_step e b k k1 now doubled p next top started any step is_rest is_power none small sum round still no_bit =
+  let same : k1 ≡ suc k = omega in
+  let bit = read_bit M k e now doubled top is_rest small sum in
+  let powered = round (read M k e) is_power none in
+  (grind, grind, λ quiet. grind (none (still quiet), no_bit quiet))
