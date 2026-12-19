@@ -8,7 +8,7 @@ from RattleGenerated.Prelude use
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
     ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.tx.specs use taylor_loop, word_taylor_exponential, word_taylor_loop, word_taylor_round
+from Rattle.tx.specs use TAYLOR_TERMS, taylor_exponential, taylor_loop, word_taylor_exponential, word_taylor_loop, word_taylor_round
 from Rattle.u256.specs.Words use M, word
 from std.Path use ap, subst, sym, ◌∙◌
 use Rattle.tx.crate.needs {𝓁} as goal
@@ -83,3 +83,24 @@ taylor_exponential-returns known =
   let done = loop_done (4096 - k) (word known.terms.i) (word known.terms.output)
     (word known.terms.accumulated) (word known.args.numerator) (word known.args.denominator) fuel in
   grind (auto, done)
+
+-- ---- The loop over words and the loop of the specification
+
+-- A value that the loop over words gives, other than the largest word, is the value that the
+-- loop of the specification (`taylor_loop`, over natural numbers) gives with the same fuel.
+pub word_loop_is_exact : (fuel i output accumulated numerator denominator value : ℕ) →
+  word_taylor_loop fuel i output accumulated numerator denominator ≡ Some value → value ≢ M - 1 →
+  taylor_loop fuel i output accumulated numerator denominator ≡ Some value
+unfolding word_taylor_loop taylor_loop
+word_loop_is_exact zero i output accumulated numerator denominator value same other = grind
+word_loop_is_exact (suc fuel) i output accumulated numerator denominator value same other =
+  grind (word_loop_is_exact fuel (i + 1) (output + accumulated) (accumulated * numerator / (denominator * i))
+    numerator denominator value)
+
+-- So a result of the code other than the largest word is `taylor_exponential` of the
+-- specification, whose loop then ends within `TAYLOR_TERMS` rounds.
+pub word_taylor_is_exact : (factor numerator denominator value : ℕ) →
+  word_taylor_exponential factor numerator denominator ≡ Some value → value ≢ M - 1 →
+  taylor_exponential TAYLOR_TERMS factor numerator denominator ≡ Some value
+word_taylor_is_exact factor numerator denominator value same other =
+  grind (word_loop_is_exact TAYLOR_TERMS 1 0 (factor * denominator) numerator denominator value)
