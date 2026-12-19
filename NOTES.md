@@ -449,6 +449,22 @@ Times are UTC, read with `date` on the server.
   planted bugs refused. Not done (helper's estimate: 6 % more of snailtracer): an index from
   key to place in each account, which would change the host's record types under everything
   that is proved on them.
+- 21:08 Division merged (commit dec8f17; both proved builds exit 0; reference binary c9e56f26…,
+  fast 01dcec82…; suite 11,990 pass on each; 0 of 14,664 jobs differ; fuzz seed 2107, 30,000
+  cases on both: 29,596 match, 0 mismatch, 0 variant mismatch). The multiply-back check is
+  gone: each quotient digit is guessed by an uncontracted function and then used by a proved
+  step (`digit_step`: digit × divisor + what is left = what was there, or it says "not fine"),
+  and the bit-by-bit division stays as the proved fallback. Every `ensures` line of the public
+  functions of `u256` is the same as before (I compared the sorted contract lines of
+  division.rt, lib.rt, wide.rt, modular.rt, signed.rt with 09b93d4: only private helpers'
+  lines differ). My timing of the merged proved fast binary, seconds per 40 runs: loop_divmod
+  1.64 → 1.11, snailtracer 0.40 → 0.38, loop_arith 0.34 → 0.35. 22 bugs planted by the helper:
+  21 refused; the one accepted (`if !under || under`) keeps the contract: it only sends a case
+  to the slow path. Not proved, and said in RESULTS.md: that the fast path is always taken.
+  The helper found `tools/rustcheck.py` (a development aid that turns u256 into Rust for a
+  vector test) no longer handles multi-line contracts; it is not part of any reported result
+  and I leave it as it is, with this note.
+
 
 
 
