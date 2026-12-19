@@ -130,7 +130,9 @@ fn blank(account: &Account) -> bool {
 }
 
 /// Where the key's slot is.
-fn slot_index(storage: &[Slot], key: U256) -> Option<usize> {
+fn slot_index(storage: &[Slot], key: U256) -> Option<usize>
+    ensures { result ≡ specs.slot_index storage.now key }
+{
     let mut i: usize = 0;
     for slot in storage {
         if slot.key.eq(key) {
@@ -142,7 +144,10 @@ fn slot_index(storage: &[Slot], key: U256) -> Option<usize> {
 }
 
 /// Where the key's slot is. It is added, as zero and cold, if it is new.
-fn slot_of(storage: &mut Vec<Slot>, key: U256) -> usize {
+fn slot_of(storage: &mut Vec<Slot>, key: U256) -> usize
+    ensures index { result ≡ specs.slot_position storage.old key }
+    ensures slots { storage.new ≡ specs.with_slot storage.old key }
+{
     match slot_index(storage, key) {
         Some(i) => i,
         None => {
@@ -398,7 +403,10 @@ impl Host {
     }
 
     /// `get_storage`
-    pub fn storage(&mut self, index: usize, key: U256) -> U256 {
+    pub fn storage(&mut self, index: usize, key: U256) -> U256
+        ensures value { result ≡ specs.storage self.old index key }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => {
                 for slot in &account.storage {
@@ -416,7 +424,10 @@ impl Host {
     }
 
     /// `get_storage_original`: the value before the transaction, zero in a created account.
-    pub fn original_storage(&mut self, index: usize, key: U256) -> U256 {
+    pub fn original_storage(&mut self, index: usize, key: U256) -> U256
+        ensures value { result ≡ specs.original_storage self.old index key }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => {
                 if account.created {
@@ -439,7 +450,10 @@ impl Host {
     // ---- The accessed sets
 
     /// Adds the address to the accessed set. Gives whether it was there already.
-    pub fn warm_account(&mut self, index: usize) -> bool {
+    pub fn warm_account(&mut self, index: usize) -> bool
+        ensures was { result ≡ specs.account_warm self.old index }
+        ensures host { self.new ≡ specs.warm_account self.old index }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 if account.warm {
@@ -457,7 +471,10 @@ impl Host {
     }
 
     /// Adds the slot to the accessed set. Gives whether it was there already.
-    pub fn warm_slot(&mut self, index: usize, key: U256) -> bool {
+    pub fn warm_slot(&mut self, index: usize, key: U256) -> bool
+        ensures was { result ≡ specs.slot_warm self.old index key }
+        ensures host { self.new ≡ specs.warm_slot self.old index key }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 let slot = slot_of(&mut account.storage, key);
@@ -544,7 +561,9 @@ impl Host {
     }
 
     /// `set_storage`
-    pub fn set_storage(&mut self, index: usize, key: U256, value: U256) {
+    pub fn set_storage(&mut self, index: usize, key: U256, value: U256)
+        ensures { self.new ≡ specs.set_storage self.old index key value }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 let slot = slot_of(&mut account.storage, key);

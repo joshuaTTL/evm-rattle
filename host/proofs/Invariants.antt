@@ -4,7 +4,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 from RattleGenerated.Prelude use ◌≤◌
 use Rattle.host.crate.given as given
-from Rattle.host.crate.given use impl-Host-revert-given
+from Rattle.host.crate.given use impl-Host-revert-given, slot_index-given, impl-Host-storage-given, impl-Host-original_storage-given
+from Rattle.host.specs use slot_position, stored, stored_original
 from native.List use length, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -17,4 +18,21 @@ impl-Host-revert = record {
     × (now.self.old.journal ≡ take (length now.args.self.old.journal - now.for-counter) now.args.self.old.journal)
     × (now.for-counter ≤ now.for-end)
     × (now.for-end ≡ length now.args.self.old.journal - now.to.journal);
+}
+
+abbrev pub slot_index {𝓁} : slot_index-given {𝓁, _}
+slot_index = record {
+  loop-slot = λ now.
+      (now.i + slot_position now.slot-iterator now.key ≡ slot_position now.storage.now now.key)
+    × (now.i + length now.slot-iterator ≡ length now.storage.now);
+}
+
+abbrev pub impl-Host-storage {𝓁} : impl-Host-storage-given {𝓁, _}
+impl-Host-storage = record {
+  loop-slot = λ now. stored now.slot-iterator now.key ≡ stored now.account.now.storage now.key;
+}
+
+abbrev pub impl-Host-original_storage {𝓁} : impl-Host-original_storage-given {𝓁, _}
+impl-Host-original_storage = record {
+  loop-slot = λ now. stored_original now.slot-iterator now.key ≡ stored_original now.account.now.storage now.key;
 }

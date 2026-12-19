@@ -1,0 +1,112 @@
+-- The accessed set of accounts, the lookups of slots, and reading storage.
+from RattleGenerated.Prelude use ThisTarget
+mod Accounts {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.host.crate.needs {𝓁} as goal
+from Rattle.host.crate.proofs.Lists use absent_at, kept_at, position_within
+
+-- ---- `warm_account`
+
+-- The account was warm already: it is given back as it was.
+pub impl-Host-warm_account-returns-then-warm-clause-host : goal.impl-Host-warm_account-returns-then-warm-clause-host-goal
+impl-Host-warm_account-returns-then-warm-clause-host known =
+  let got = rw known.in-Some.is at known.get_mut.ensures.value in
+  let kept = kept_at known.deref_mut.result.old known.args.index known.in-Some.field-0.old got.1.0 in
+  grind (with_elements, got.0, got.1.0, got.1.1, kept)
+
+-- A cold account, or no account.
+pub impl-Host-warm_account-returns-clause-was : goal.impl-Host-warm_account-returns-clause-was-goal
+impl-Host-warm_account-returns-clause-was known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      grind (with_elements, got.0, got.1.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+pub impl-Host-warm_account-returns-clause-host : goal.impl-Host-warm_account-returns-clause-host-goal
+impl-Host-warm_account-returns-clause-host known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      grind (with_elements, got.0, got.1.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]
+
+-- ---- `slot_of`
+
+-- The place that `slot_index` found, or the end, where the fresh slot goes.
+pub slot_of-returns-clause-index : goal.slot_of-returns-clause-index-goal
+slot_of-returns-clause-index known =
+  let within = position_within known.args.storage.old known.args.key in
+  elim known.match-slot_index.branch [
+    inl way ↦ grind (auto, within)
+  | inr way ↦ grind (auto, within)
+  ]
+
+-- ---- Reading storage
+
+-- No slot has the key, or there is no such account.
+pub impl-Host-storage-returns : goal.impl-Host-storage-returns-goal
+impl-Host-storage-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1, way.loop-slot.invariant)
+  | inr way ↦
+      let none = rw way.in-None-get.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-storage-returns-clause-host : goal.impl-Host-storage-returns-clause-host-goal
+impl-Host-storage-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None-get.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+-- The same for the values before the transaction, which a created account has none of.
+pub impl-Host-original_storage-returns : goal.impl-Host-original_storage-returns-goal
+impl-Host-original_storage-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1, way.loop-slot.invariant)
+  | inr way ↦
+      let none = rw way.in-None-get.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-original_storage-returns-clause-host : goal.impl-Host-original_storage-returns-clause-host-goal
+impl-Host-original_storage-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None-get.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]

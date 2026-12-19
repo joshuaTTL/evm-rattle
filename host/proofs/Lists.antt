@@ -8,6 +8,12 @@ from native.List use
     elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, length-take, lengths, set, take-length,
     take-take, take_of_length-le
 from std.List use append-nil, append_assoc
+from native.List use set-get_or
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.host.specs use changed_slot, fresh_slot, same, slot_position, stored, stored_original, stored_warm, with_slot
+from Rattle.host.types use Slot
+from Rattle.u256.types use U256
 from std.Path use ap, subst, sym, ◌∙◌
 
 -- A list that was cut to all but its last `i` items, and then lost its last item, is the list cut
@@ -24,4 +30,80 @@ back_to list to =
   elim cases [
     inl le ↦ grind
   | inr gt ↦ grind (take-length list, take_of_length-le list {i = to} (grind))
+  ]
+
+-- Writing back what a place holds changes nothing.
+pub kept_at : {A : Type 0} (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ Some x → set list i x ≡ list
+kept_at list i x has = grind (with_elements, at_bound list i has, set-get_or list i x)
+
+-- A place that is not below the length holds nothing.
+pub absent_at : {A : Type 0} (list : List A) (i : ℕ) → (i < length list → ⊥) → get_elem? list i ≡ None
+absent_at list i out = get_elem?-eq-none list {n = i} (grind)
+
+-- ---- The slots of an account
+
+-- The place of a key is at most the number of slots.
+pub position_within : (slots : List Slot) (key : U256) → slot_position slots key ≤ length slots
+position_within [] key = grind
+position_within (slot ∷ rest) key = grind (position_within rest key)
+
+-- After `slot_of`, the place of the key holds a slot.
+pub position_found : (slots : List Slot) (key : U256) → slot_position slots key < length (with_slot slots key)
+position_found slots key = grind (lengths, position_within slots key)
+
+-- With one more slot in front that has another key, `slot_of` leaves that slot in front.
+pub with_slot_next : (slot : Slot) (rest : List Slot) (key : U256) → same slot.key key ≡ false →
+  with_slot (slot ∷ rest) key ≡ slot ∷ with_slot rest key
+with_slot_next slot rest key other = grind
+
+-- Changing the slot at the place of the key, after `slot_of`, is `changed_slot`.
+pub changed_at : (change : Slot → Slot) (slots : List Slot) (key : U256) (found : Slot) →
+  get_elem? (with_slot slots key) (slot_position slots key) ≡ Some found →
+  set (with_slot slots key) (slot_position slots key) (change found) ≡ changed_slot change slots key
+changed_at change [] key found has = grind
+changed_at change (slot ∷ rest) key found has =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, changed_at change rest key found (grind (next)))
+  ]
+
+-- The slot at the place of the key, after `slot_of`, has the value that `stored` reads.
+pub value_at : (slots : List Slot) (key : U256) (found : Slot) →
+  get_elem? (with_slot slots key) (slot_position slots key) ≡ Some found → found.value ≡ stored slots key
+value_at [] key found has = grind
+value_at (slot ∷ rest) key found has =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, value_at rest key found (grind (next)))
+  ]
+
+-- The same for its place in the accessed set.
+pub warm_at : (slots : List Slot) (key : U256) (found : Slot) →
+  get_elem? (with_slot slots key) (slot_position slots key) ≡ Some found → found.warm ≡ stored_warm slots key
+warm_at [] key found has = grind
+warm_at (slot ∷ rest) key found has =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, warm_at rest key found (grind (next)))
+  ]
+
+-- A key whose slot is warm has a slot, so `slot_of` adds nothing.
+pub warm_is_there : (slots : List Slot) (key : U256) → stored_warm slots key ≡ true → with_slot slots key ≡ slots
+warm_is_there [] key warm = grind
+warm_is_there (slot ∷ rest) key warm =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, warm_is_there rest key (grind))
   ]

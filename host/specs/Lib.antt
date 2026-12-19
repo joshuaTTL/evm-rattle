@@ -2,7 +2,7 @@
 -- whose vectors are lists.
 --
 -- A function named like a method gives what the method returns, or the host that it leaves.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌
 from RattleGenerated.Prelude use None, Option, Some, max, min
 from Rattle.host.types use Account, Checkpoint, Entry, Host, Log, Slot, Storage, WarmAccount, WarmSlot
 from Rattle.u256.types use U256
@@ -137,7 +137,7 @@ fresh_slot key = record { key = key; value = zero; original = zero; warm = false
 -- Where the first slot with the key is, and the number of slots when there is none.
 abbrev pub slot_position : List Slot → U256 → ℕ
 slot_position [] _ = 0
-slot_position (slot ∷ rest) key = cond (same slot.key key) 0 (slot_position rest key + 1)
+slot_position (slot ∷ rest) key = cond (same slot.key key) 0 (suc (slot_position rest key))
 
 -- `slot_index`: the place of the first slot with the key, if there is one.
 abbrev pub slot_index : List Slot → U256 → Option ℕ
