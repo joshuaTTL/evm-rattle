@@ -220,7 +220,10 @@ fn settle(index: usize, account: &mut Account, journal: &mut Vec<Entry>)
 }
 
 /// Puts back the values that `zero_all` gave.
-fn restore(storage: &mut [Slot], values: &[U256]) -> bool {
+fn restore(storage: &mut [Slot], values: &[U256]) -> bool
+    ensures slots { storage.new ≡ specs.restored storage.old values.now }
+    ensures complete { result ≡ leb (length values.now) (length storage.old) }
+{
     let mut complete = true;
     let mut i: usize = 0;
     for value in values {
@@ -777,6 +780,7 @@ impl Host {
         ensures refund_added { self.new.refund_added ≡ self.old.refund_added }
         ensures refund_removed { self.new.refund_removed ≡ self.old.refund_removed }
         ensures journal { self.new.journal ≡ self.old.journal }
+        ensures host { self.new ≡ specs.undone self.old entry }
     {
         match entry {
             Entry::Header(index, exists, nonce, balance) => match self.accounts.get_mut(index) {
@@ -869,6 +873,7 @@ impl Host {
         ensures logs { self.new.logs ≡ take to.logs self.old.logs }
         ensures doomed { self.new.doomed ≡ take to.doomed self.old.doomed }
         ensures journal { self.new.journal ≡ take to.journal self.old.journal }
+        ensures host { self.new ≡ specs.reverted self.old to }
     {
         let count = self.journal.len().saturating_sub(to.journal);
         for _ in 0..count {

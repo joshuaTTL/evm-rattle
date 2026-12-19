@@ -4,13 +4,15 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 from RattleGenerated.Prelude use ◌≤◌
 use Rattle.host.crate.given as given
-from Rattle.host.crate.given use impl-Host-find_transient-given
+from Rattle.host.crate.given use impl-Host-find_transient-given, restore-given
+from Rattle.host.specs.Journal use restored, unwound
 from Rattle.host.specs.State use transient_position
 from Rattle.host.crate.given use any_set-given, zero_all-given, impl-Host-transient-given
 from Rattle.host.specs.State use any_set as spec_any_set, transient_value, values, zeroed
 from Rattle.host.crate.given use impl-Host-revert-given, slot_index-given, impl-Host-storage-given, impl-Host-original_storage-given
 from Rattle.host.specs.State use slot_position, stored, stored_original
 from native.List use drop, length, take
+from native.Bool use leb
 from std.List use ◌++◌
 from std.Path use ◌≡◌
 
@@ -21,7 +23,8 @@ impl-Host-revert = record {
     × (now.self.old.doomed ≡ now.args.self.old.doomed)
     × (now.self.old.journal ≡ take (length now.args.self.old.journal - now.for-counter) now.args.self.old.journal)
     × (now.for-counter ≤ now.for-end)
-    × (now.for-end ≡ length now.args.self.old.journal - now.to.journal);
+    × (now.for-end ≡ length now.args.self.old.journal - now.to.journal)
+    × (unwound (now.for-end - now.for-counter) now.self.old ≡ unwound now.for-end now.args.self.old);
 }
 
 abbrev pub slot_index {𝓁} : slot_index-given {𝓁, _}
@@ -66,4 +69,13 @@ impl-Host-find_transient = record {
   loop-entry = λ now.
       (now.i + transient_position now.entry-iterator now.address now.key ≡ transient_position now.self.now.transient now.address now.key)
     × (now.i + length now.entry-iterator ≡ length now.self.now.transient);
+}
+
+abbrev pub restore {𝓁} : restore-given {𝓁, _}
+restore = record {
+  loop-value = λ now.
+      (restored now.args.storage.old now.values.now ≡ take now.i now.storage.old ++ restored (drop now.i now.storage.old) now.value-iterator)
+    × (length now.storage.old ≡ length now.args.storage.old)
+    × (now.i + length now.value-iterator ≡ length now.values.now)
+    × (now.complete ≡ leb now.i (length now.args.storage.old));
 }

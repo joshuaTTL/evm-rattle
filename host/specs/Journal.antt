@@ -1,0 +1,123 @@
+-- What undoing means: one journal entry, and everything back to a checkpoint.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from RattleGenerated.Prelude use None, Option, Some
+from Rattle.host.types use
+    Account, Checkpoint, Cleared, Code, Created, Entry, Header, Host, Slot, Storage, Transient, WarmAccount, WarmSlot
+from Rattle.host.specs.State use
+    with_accounts, with_fault, with_journal, with_slot_warm, with_storage, with_transient, with_transient_value,
+    with_value, with_warm
+from Rattle.u256.types use U256
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, length, set, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- An account with fields replaced
+
+-- The fields that a `Header` entry holds.
+abbrev pub with_header : Account → Bool → ℕ → U256 → Account
+with_header a exists nonce balance = record {
+  address = a.address; exists = exists; nonce = nonce; balance = balance; code = a.code;
+  storage = a.storage; warm = a.warm; created = a.created; code_hash = a.code_hash; hashed = a.hashed }
+
+-- New code, whose hash is not known yet.
+abbrev pub with_code : Account → List ℕ → Account
+with_code a code = record {
+  address = a.address; exists = a.exists; nonce = a.nonce; balance = a.balance; code = code;
+  storage = a.storage; warm = a.warm; created = a.created; code_hash = a.code_hash; hashed = false }
+
+abbrev pub with_created : Account → Bool → Account
+with_created a created = record {
+  address = a.address; exists = a.exists; nonce = a.nonce; balance = a.balance; code = a.code;
+  storage = a.storage; warm = a.warm; created = created; code_hash = a.code_hash; hashed = a.hashed }
+
+-- ---- The parts of `undo`
+
+-- The host after the account at `index` was changed. An index that is out of range sets `fault`
+-- and changes nothing else.
+abbrev pub account_changed : (Account → Account) → Host → ℕ → Host
+account_changed change h index =
+  elim (get_elem? h.accounts index) [
+    Some account ↦ with_accounts h (set h.accounts index (change account))
+  | None ↦ with_fault h true
+  ]
+
+-- The host after the slot at `place` of the account at `index` was changed. An index or a place
+-- that is out of range sets `fault` and changes nothing else.
+abbrev pub slot_changed : (Slot → Slot) → Host → ℕ → ℕ → Host
+slot_changed change h index place =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      elim (get_elem? account.storage place) [
+        Some slot ↦ with_accounts h (set h.accounts index (with_storage account (set account.storage place (change slot))))
+      | None ↦ with_fault h true
+      ]
+  | None ↦ with_fault h true
+  ]
+
+-- `restore`: the first slots get the values, in order. Values past the last slot are dropped.
+abbrev pub restored : List Slot → List U256 → List Slot
+restored [] _ = []
+restored (slot ∷ rest) [] = slot ∷ rest
+restored (slot ∷ rest) (value ∷ more) = with_value slot value ∷ restored rest more
+
+-- The host after the first slots of the account at `index` got the values back. More values than
+-- slots, or an index that is out of range, set `fault`.
+abbrev pub storage_restored : Host → ℕ → List U256 → Host
+storage_restored h index values =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      with_fault
+        (with_accounts h (set h.accounts index (with_storage account (restored account.storage values))))
+        (cond (leb (length values) (length account.storage)) h.fault true)
+  | None ↦ with_fault h true
+  ]
+
+-- The host after the transient entry at `place` got the value back. A place that is out of range
+-- sets `fault`.
+abbrev pub transient_restored : Host → ℕ → U256 → Host
+transient_restored h place value =
+  elim (get_elem? h.transient place) [
+    Some entry ↦ with_transient h (set h.transient place (with_transient_value entry value))
+  | None ↦ with_fault h true
+  ]
+
+-- ---- `undo`
+
+-- The host after one entry was undone: what each kind of entry writes.
+abbrev pub undone : Host → Entry → Host
+undone h (Header index exists nonce balance) = account_changed (λ account. with_header account exists nonce balance) h index
+undone h (Code index code) = account_changed (λ account. with_code account code) h index
+undone h (Storage index place value) = slot_changed (λ slot. with_value slot value) h index place
+undone h (Cleared index values) = storage_restored h index values
+undone h (Created index) = account_changed (λ account. with_created account false) h index
+undone h (WarmAccount index) = account_changed (λ account. with_warm account false) h index
+undone h (WarmSlot index place) = slot_changed (λ slot. with_slot_warm slot false) h index place
+undone h (Transient place value) = transient_restored h place value
+
+-- ---- `revert`
+
+-- The last entry is taken off the journal and undone. An empty journal is left alone.
+abbrev pub unwound_once : Host → Host
+unwound_once h =
+  elim (get_elem? h.journal (length h.journal - 1)) [
+    Some entry ↦ undone (with_journal h (take (length h.journal - 1) h.journal)) entry
+  | None ↦ h
+  ]
+
+-- That, `count` times.
+abbrev pub unwound : ℕ → Host → Host
+unwound zero h = h
+unwound (suc count) h = unwound count (unwound_once h)
+
+-- The end of `revert`: the logs and the pending deletions are cut to the lengths of the
+-- checkpoint, and the two counters are those of the checkpoint.
+abbrev pub closed : Host → Checkpoint → Host
+closed h to = record {
+  accounts = h.accounts; logs = take to.logs h.logs; doomed = take to.doomed h.doomed; fault = h.fault;
+  refund_added = to.refund_added; refund_removed = to.refund_removed; journal = h.journal; transient = h.transient }
+
+-- `revert`: the entries past the checkpoint are undone, the last one first, and then the rest is
+-- put back.
+abbrev pub reverted : Host → Checkpoint → Host
+reverted h to = closed (unwound (length h.journal - to.journal) h) to

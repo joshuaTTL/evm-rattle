@@ -11,7 +11,9 @@ from native.List use elements, get_elem?, get_or, lengths, set, take-length
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 use Rattle.host.crate.needs {𝓁} as goal
-from Rattle.host.crate.proofs.Lists use back_to, one_less
+from Rattle.host.crate.proofs.Lists use absent_at, back_to, kept_at, one_less, restore_done, restore_none, restore_some, unwound_next
+from Rattle.host.specs.Journal use restored, unwound, unwound_once
+from native.List use take_of_length-le
 
 -- Nothing is undone yet: the journal is whole.
 pub impl-Host-revert-loop-self-init : goal.impl-Host-revert-loop-self-init-goal
@@ -21,12 +23,159 @@ impl-Host-revert-loop-self-init known = grind (auto, take-length known.args.self
 pub impl-Host-revert-loop-self-preserved : goal.impl-Host-revert-loop-self-preserved-goal
 impl-Host-revert-loop-self-preserved known =
   let step = one_less known.args.self.old.journal known.loop-self.for-counter (grind) in
+  let left = known.saturating_sub-count.result - known.loop-self.for-counter in
+  let next = unwound_next left known.loop-self.self (grind) in
+  let once : known.match-pop.self ≡ unwound_once known.loop-self.self =
+    elim known.match-pop.branch [
+      inl way ↦ grind (auto)
+    | inr way ↦
+        let empty = take_of_length-le known.loop-self.self.journal {i = length known.loop-self.self.journal - 1} (grind) in
+        grind (auto, empty)
+    ] in
   elim known.match-pop.branch [
-    inl way ↦ grind (auto, step)
-  | inr way ↦ grind (auto, step)
+    inl way ↦ grind (auto, step, next, once)
+  | inr way ↦ grind (auto, step, next, once)
   ]
 
 -- All the entries past the checkpoint are gone.
 pub impl-Host-revert-returns-clause-journal : goal.impl-Host-revert-returns-clause-journal-goal
 impl-Host-revert-returns-clause-journal known =
   grind (auto, back_to known.args.self.old.journal known.args.to.journal)
+
+-- The entries are undone as `unwound` says, and then the rest is put back.
+pub impl-Host-revert-returns-clause-host : goal.impl-Host-revert-returns-clause-host-goal
+impl-Host-revert-returns-clause-host known = grind (auto)
+
+-- ---- `undo`: one kind of entry at a time
+
+pub impl-Host-undo-returns-clause-host : goal.impl-Host-undo-returns-clause-host-goal
+impl-Host-undo-returns-clause-host known =
+  elim known.match-entry.branch [
+    inl arm ↦
+      elim arm.match-get_mut.branch [
+        inl way ↦
+          let got = rw way.in-Some.is at arm.get_mut.ensures.value in
+          grind (with_elements, got.0, got.1.0, got.1.1)
+      | inr way ↦
+          let none = rw way.in-None.is at arm.get_mut.ensures.value in
+          let gone = absent_at arm.deref_mut.result.old arm.in-Header.field-0 none.0 in
+          grind (with_elements, gone, none.1)
+      ]
+  | inr (inl arm) ↦
+      elim arm.match-get_mut-in-Code.branch [
+        inl way ↦
+          let got = rw way.in-Some-get_mut.is at arm.get_mut-in-Code.ensures.value in
+          grind (with_elements, got.0, got.1.0, got.1.1)
+      | inr way ↦
+          let none = rw way.in-None-get_mut.is at arm.get_mut-in-Code.ensures.value in
+          let gone = absent_at arm.deref_mut-in-Code.result.old arm.in-Code.field-0 none.0 in
+          grind (with_elements, gone, none.1)
+      ]
+  | inr (inr (inl arm)) ↦
+      elim arm.match-get_mut-in-Storage.branch [
+        inl way ↦
+          let got = rw way.in-Some-get_mut-2.is at arm.get_mut-in-Storage.ensures.value in
+          elim way.match-get_mut-in-Some.branch [
+            inl inner ↦
+              let picked = rw inner.in-Some-get_mut-3.is at way.get_mut-in-Some.ensures.value in
+              grind (with_elements, got.0, got.1.0, got.1.1, picked.0, picked.1.0, picked.1.1)
+          | inr inner ↦
+              let none = rw inner.in-None-get_mut-2.is at way.get_mut-in-Some.ensures.value in
+              let gone = absent_at way.deref_mut-in-Some.result.old arm.in-Storage.field-1 none.0 in
+              let same : way.in-Some-get_mut-2.field-0.new ≡ way.in-Some-get_mut-2.field-0.old = grind (with_elements, none.1) in
+              let kept = kept_at arm.deref_mut-in-Storage.result.old arm.in-Storage.field-0 way.in-Some-get_mut-2.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, gone, same, kept)
+          ]
+      | inr way ↦
+          let none = rw way.in-None-get_mut-3.is at arm.get_mut-in-Storage.ensures.value in
+          let gone = absent_at arm.deref_mut-in-Storage.result.old arm.in-Storage.field-0 none.0 in
+          grind (with_elements, gone, none.1)
+      ]
+  | inr (inr (inr (inl arm))) ↦
+      elim arm.match-get_mut-in-Cleared.branch [
+        inl way ↦
+          let got = rw way.in-Some-get_mut-4.is at arm.get_mut-in-Cleared.ensures.value in
+          elim way.if-not-restore.branch [
+            inl inner ↦ grind (with_elements, got.0, got.1.0, got.1.1)
+          | inr inner ↦ grind (with_elements, got.0, got.1.0, got.1.1)
+          ]
+      | inr way ↦
+          let none = rw way.in-None-get_mut-4.is at arm.get_mut-in-Cleared.ensures.value in
+          let gone = absent_at arm.deref_mut-in-Cleared.result.old arm.in-Cleared.field-0 none.0 in
+          grind (with_elements, gone, none.1)
+      ]
+  | inr (inr (inr (inr (inl arm)))) ↦
+      elim arm.match-get_mut-in-Created.branch [
+        inl way ↦
+          let got = rw way.in-Some-get_mut-5.is at arm.get_mut-in-Created.ensures.value in
+          grind (with_elements, got.0, got.1.0, got.1.1)
+      | inr way ↦
+          let none = rw way.in-None-get_mut-5.is at arm.get_mut-in-Created.ensures.value in
+          let gone = absent_at arm.deref_mut-in-Created.result.old arm.in-Created.field-0 none.0 in
+          grind (with_elements, gone, none.1)
+      ]
+  | inr (inr (inr (inr (inr (inl arm))))) ↦
+      elim arm.match-get_mut-in-WarmAccount.branch [
+        inl way ↦
+          let got = rw way.in-Some-get_mut-6.is at arm.get_mut-in-WarmAccount.ensures.value in
+          grind (with_elements, got.0, got.1.0, got.1.1)
+      | inr way ↦
+          let none = rw way.in-None-get_mut-6.is at arm.get_mut-in-WarmAccount.ensures.value in
+          let gone = absent_at arm.deref_mut-in-WarmAccount.result.old arm.in-WarmAccount.field-0 none.0 in
+          grind (with_elements, gone, none.1)
+      ]
+  | inr (inr (inr (inr (inr (inr (inl arm)))))) ↦
+      elim arm.match-get_mut-in-WarmSlot.branch [
+        inl way ↦
+          let got = rw way.in-Some-get_mut-7.is at arm.get_mut-in-WarmSlot.ensures.value in
+          elim way.match-get_mut-in-Some-2.branch [
+            inl inner ↦
+              let picked = rw inner.in-Some-get_mut-8.is at way.get_mut-in-Some-2.ensures.value in
+              grind (with_elements, got.0, got.1.0, got.1.1, picked.0, picked.1.0, picked.1.1)
+          | inr inner ↦
+              let none = rw inner.in-None-get_mut-7.is at way.get_mut-in-Some-2.ensures.value in
+              let gone = absent_at way.deref_mut-in-Some-3.result.old arm.in-WarmSlot.field-1 none.0 in
+              let same : way.in-Some-get_mut-7.field-0.new ≡ way.in-Some-get_mut-7.field-0.old = grind (with_elements, none.1) in
+              let kept = kept_at arm.deref_mut-in-WarmSlot.result.old arm.in-WarmSlot.field-0 way.in-Some-get_mut-7.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, gone, same, kept)
+          ]
+      | inr way ↦
+          let none = rw way.in-None-get_mut-8.is at arm.get_mut-in-WarmSlot.ensures.value in
+          let gone = absent_at arm.deref_mut-in-WarmSlot.result.old arm.in-WarmSlot.field-0 none.0 in
+          grind (with_elements, gone, none.1)
+      ]
+  | inr (inr (inr (inr (inr (inr (inr arm)))))) ↦
+      elim arm.match-get_mut-in-Transient.branch [
+        inl way ↦
+          let got = rw way.in-Some-get_mut-9.is at arm.get_mut-in-Transient.ensures.value in
+          grind (with_elements, got.0, got.1.0, got.1.1)
+      | inr way ↦
+          let none = rw way.in-None-get_mut-9.is at arm.get_mut-in-Transient.ensures.value in
+          let gone = absent_at arm.deref_mut-in-Transient.result.old arm.in-Transient.field-0 none.0 in
+          grind (with_elements, gone, none.1)
+      ]
+  ]
+
+-- ---- `restore`
+
+-- The next value goes to the slot at `i`, or is dropped when there is none.
+pub restore-loop-value-preserved : goal.restore-loop-value-preserved-goal
+restore-loop-value-preserved known =
+  let slots = known.loop-value.storage in
+  let i = known.loop-value.i in
+  let value = known.in-Some.field-0.now in
+  let more = known.borrow-next.new in
+  let left : known.loop-value.value-iterator ≡ value ∷ more = grind (auto) in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some-get_mut.is at known.get_mut.ensures.value in
+      let step = restore_some slots i way.in-Some-get_mut.field-0.old value more got.1.0 in
+      grind (auto, left, step, got.0, got.1.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get_mut.ensures.value in
+      let step = restore_none slots i value more (grind (none.0)) in
+      grind (auto, left, step, none.1)
+  ]
+
+pub restore-returns-clause-slots : goal.restore-returns-clause-slots-goal
+restore-returns-clause-slots known = grind (auto, restore_done known.loop-value.storage known.loop-value.i)
