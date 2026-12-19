@@ -11,24 +11,6 @@ from Rattle.u256.specs.Words use W, M, value
 pub div_unique : (n d q r : ℕ) → q * d + r ≡ n → r < d → (n / d ≡ q) × (n % d ≡ r)
 div_unique n d q r eq lt = grind
 
--- The check of a 256-bit guess: the product has no upper half, adding the remainder does not
--- carry, and the sum is the dividend.
-pub checked : (n d q r lo hi sum : ℕ) (carry : Bool)
-  → lo + M * hi ≡ q * d → hi ≡ 0 → sum + cond carry M 0 ≡ lo + r → carry ≡ false → sum ≡ n → r < d
-  → (n / d ≡ q) × (n % d ≡ r)
-checked n d q r lo hi sum carry product no_high added no_carry same below = grind
-
--- The check of a 512-bit guess, whose quotient has a lower and an upper word.
-pub checked_wide : (n_lo n_hi d q_lo q_hi r a_lo a_hi b_lo b_hi s_lo s_hi : ℕ) (carry over : Bool)
-  → a_lo + M * a_hi ≡ q_lo * d → b_lo + M * b_hi ≡ q_hi * d → b_hi ≡ 0
-  → s_lo + cond carry M 0 ≡ a_lo + r
-  → s_hi + cond over M 0 ≡ a_hi + b_lo + cond carry 1 0
-  → over ≡ false → s_lo ≡ n_lo → s_hi ≡ n_hi → r < d
-  → (n_lo + M * n_hi) % d ≡ r
-checked_wide n_lo n_hi d q_lo q_hi r a_lo a_hi b_lo b_hi s_lo s_hi carry over low high no_high sum_lo sum_hi no_over same_lo same_hi below =
-  let whole : (q_lo + M * q_hi) * d + r ≡ n_lo + M * n_hi = grind in
-  (div_unique (n_lo + M * n_hi) d (q_lo + M * q_hi) r whole below).1
-
 -- Reading a number from the top by doubling. After k doublings of n modulo m, read k is the part
 -- that has left the top, and rest k is what stays.
 abbrev pub read : (m k n : ℕ) → ℕ
