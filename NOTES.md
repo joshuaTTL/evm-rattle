@@ -178,6 +178,12 @@ Times are UTC, read with `date` on the server.
   with `gas_left` exactly 2^64 - 1 and a sum of 2^64 or more it would not report out of gas.
   It can't happen: a transaction's gas is capped at 2^24 (`TX_MAX_GAS_LIMIT`, checked in
   `tx`). The clause `exact` gives the plain rule for every `gas_left` below 2^64 - 1.
+- 18:34 Two more helpers on rules toward L4, each rule as a small pure function equal to a
+  plain definition from the Osaka specification: in `~/work/evm-rattle-sys` the SSTORE gas
+  and refund rule, the gas of LOG, SELFDESTRUCT, CREATE and the calls' extra cost, and the
+  CREATE/CREATE2 address formulas; in `~/work/evm-rattle-pre` the gas of the precompiled
+  contracts (MODEXP included) and the fee rules of the transaction.
+
 
 
 
