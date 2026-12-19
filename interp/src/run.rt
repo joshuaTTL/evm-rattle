@@ -14,7 +14,7 @@
 //! Nothing here can fail at run time: every position is looked up with a check, or comes after a
 //! test that the tactic uses to prove that it is inside.
 
-use crate::frame::{Exit, Frame, fault, position, small};
+use crate::frame::{Exit, Frame, fault, position, small, words_of};
 use crate::ops;
 use common::{Env, Message};
 use host::Host;
@@ -28,6 +28,19 @@ const HIGH: u64 = 10;
 const JUMPDEST: u64 = 1;
 /// The most items that the stack holds.
 const LIMIT: usize = 1024;
+
+/// A copy of the word, read a limb at a time: the word plus a zero that the compiler can't see.
+///
+/// An arithmetic instruction leaves its result as four stores of 8 bytes. A plain copy of a
+/// `U256` reads all 32 bytes at once, and when it comes just after those stores, the processor
+/// has to wait for all four to reach the cache (a quarter of the time of a loop of arithmetic
+/// and SWAP1). The addition reads the four limbs one after another, each of which the processor
+/// takes from the store it has just done.
+#[inline(always)]
+fn limbs(word: &U256) -> U256 {
+    let zero = core::hint::black_box(0u64);
+    word.add(U256::from_u64(zero))
+}
 
 /// `Frame::advance(1)`: moves to the next instruction. The counter stays where it is at its last
 /// value, as there.
@@ -283,6 +296,50 @@ fn jumpi(frame: &mut Frame) -> bool {
     true
 }
 
+/// MCOPY of a range that is not empty, when the memory already holds both ranges. The plain
+/// handler reads the source range into a buffer and writes that to the destination;
+/// `copy_within` gives the same bytes, also where the ranges overlap.
+#[inline(always)]
+fn mcopy(frame: &mut Frame) -> bool {
+    let len = frame.stack.len();
+    if len < 3 {
+        return false;
+    }
+    let destination = match small(frame.stack[len - 1]) {
+        Some(destination) => destination,
+        None => return false,
+    };
+    let source = match small(frame.stack[len - 2]) {
+        Some(source) => source,
+        None => return false,
+    };
+    let size = match small(frame.stack[len - 3]) {
+        Some(size) => size,
+        None => return false,
+    };
+    if size == 0 {
+        return false;
+    }
+    let have = frame.memory.len();
+    if frame.size_with(have, source, size) != have || frame.size_with(have, destination, size) != have {
+        return false;
+    }
+    let cost = words_of(size).saturating_mul(3).saturating_add(VERY_LOW);
+    if frame.gas_left < cost {
+        return false;
+    }
+    // Both ends are inside a memory that covers both ranges.
+    let end = source.saturating_add(size);
+    if end > have || destination.saturating_add(size) > have {
+        return false;
+    }
+    frame.memory.copy_within(source..end, destination);
+    frame.gas_left -= cost;
+    frame.stack.truncate(len - 3);
+    next(frame);
+    true
+}
+
 /// JUMPDEST
 #[inline(always)]
 fn jumpdest(frame: &mut Frame) -> bool {
@@ -392,7 +449,7 @@ fn swap_n(frame: &mut Frame, depth: usize) -> bool {
     if frame.gas_left < VERY_LOW || depth >= len {
         return false;
     }
-    let above = frame.stack[len - 1];
+    let above = limbs(&frame.stack[len - 1]);
     let below = frame.stack[len - 1 - depth];
     frame.gas_left -= VERY_LOW;
     frame.stack[len - 1] = below;
@@ -557,6 +614,7 @@ fn quick(frame: &mut Frame, message: &Message, op: u8) -> bool {
         }
         0x5a => return gas(frame),
         0x5b => return jumpdest(frame),
+        0x5e => return mcopy(frame),
         // PUSH0
         0x5f => return fresh(frame, BASE, U256::ZERO),
         0x60 => return push_1(frame, &message.code),
