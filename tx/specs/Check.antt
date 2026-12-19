@@ -13,9 +13,11 @@ from Rattle.tx.types use
     MAX_FEE_PER_BLOB_GAS_TOO_LOW, NONCE_IS_MAX, PRIORITY_FEE_ABOVE_MAX_FEE, Prepared, Rejected,
     SET_CODE_TX_CREATION, Transaction, UNKNOWN_TYPE, Unsupported, WRONG_CHAIN_ID
 from Rattle.tx.specs.Fees use
-    effective_gas_price, gas_limit_too_low, is_fee_market, prepared_fees, total_blob_gas
+    blob_gas_fee, effective_gas_price, gas_limit_too_low, is_fee_market, max_gas_fee, prepared_fees, price_limit,
+    total_blob_gas
 from Rattle.tx.specs use LIMIT, blob_gas_price, intrinsic_floor, intrinsic_regular, is_creation
 from Rattle.u256.types use U256
+from Rattle.u256.specs.OfWord use of_word
 from Rattle.u256.specs.Words use M, W, word
 
 -- ---- The signature (`recover_sender`, up to the recovery itself)
@@ -173,6 +175,45 @@ prepared block tx it =
   × (it.env.blob_hashes ≡ tx.blob_hashes)
   × (it.env.authorizations ≡ tx.authorizations)
 
+-- The number that an optional number holds, and 0 for nothing.
+abbrev pub held : Option ℕ → ℕ
+held (Some n) = n
+held None = 0
+
+-- The number as a word, or nothing when it is not below 2^256.
+abbrev pub as_word : ℕ → Option U256
+as_word n = cond (ltb n M) (Some (of_word n)) None
+
+-- The prepared transaction that `check` returns for a transaction that it accepts, field by
+-- field: the environment of the block, with the blob gas price, the sender as the origin, the
+-- effective gas price, and the blob hashes and the authorizations as they are; the gas limit;
+-- the intrinsic cost and the calldata floor; the maximum gas fee as a word or nothing; and the
+-- blob gas fee modulo 2^256.
+abbrev pub built : Block → Transaction → Prepared
+built block tx = record {
+  env = record {
+    chain_id = block.chain_id; coinbase = block.coinbase; number = block.number; timestamp = block.timestamp;
+    block_gas_limit = block.gas_limit; base_fee = block.base_fee; prev_randao = block.prev_randao;
+    excess_blob_gas = block.excess_blob_gas;
+    blob_gas_price = of_word (held (blob_gas_price (word block.excess_blob_gas)));
+    block_hashes = block.block_hashes; origin = tx.sender;
+    gas_price = of_word (held (effective_gas_price (is_fee_market tx.tx_type) (word tx.gas_price)
+      (word tx.max_fee_per_gas) (word tx.max_priority_fee_per_gas) (word block.base_fee)));
+    blob_hashes = tx.blob_hashes; authorizations = tx.authorizations };
+  gas = word tx.gas_limit;
+  intrinsic_regular = regular_of tx;
+  calldata_floor = floor_of tx;
+  max_gas_fee = as_word (max_gas_fee tx.tx_type (word tx.gas_limit)
+    (price_limit tx.tx_type (word tx.gas_price) (word tx.max_fee_per_gas))
+    (total_blob_gas tx.tx_type (length tx.blob_hashes)) (word tx.max_fee_per_blob_gas));
+  blob_gas_fee = of_word (blob_gas_fee (total_blob_gas tx.tx_type (length tx.blob_hashes))
+    (held (blob_gas_price (word block.excess_blob_gas))) % M) }
+
+-- What `check` returns, as a function of the block and the transaction.
+abbrev pub checked : Block → Transaction → Result (Option Prepared) ℕ
+checked block tx =
+  elim (check block tx) [ Invalid reason ↦ Err reason | Faulty ↦ Ok None | Accepted ↦ Ok (Some (built block tx)) ]
+
 -- That `check` returned what the verdict says: the reason, the fault, or a prepared transaction
 -- with every field as above.
 abbrev pub Checks : Verdict → Block → Transaction → Result (Option Prepared) ℕ → Type 0
@@ -204,3 +245,7 @@ Prepares outcome block tx result =
     Some failure ↦ result ≡ Err failure
   | None ↦ elim result [ Ok it ↦ prepared block tx it | Err failure ↦ ⊥ ]
   ]
+
+-- What `prepare` returns, as a function of the block and the transaction.
+abbrev pub prepared_of : Block → Transaction → Result Prepared Failure
+prepared_of block tx = elim (prepare block tx) [ Some failure ↦ Err failure | None ↦ Ok (built block tx) ]

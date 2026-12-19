@@ -479,6 +479,7 @@ fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization>
 pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure>
     ensures fees { elim result [ Ok it ↦ specs.prepared_fees block.now tx.now it | Err failure ↦ ⊤ ] }
     ensures rule { checks.Prepares (checks.prepare block.now tx.now) block.now tx.now result }
+    ensures exact { result ≡ checks.prepared_of block.now tx.now }
 {
     let prepared = match check(block, tx) {
         Ok(Some(prepared)) => prepared,
@@ -496,6 +497,7 @@ pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure>
 fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32>
     ensures fees { elim result [ Ok found ↦ elim found [ Some it ↦ specs.prepared_fees block.now tx.now it | None ↦ ⊤ ] | Err reason ↦ ⊤ ] }
     ensures rule { checks.Checks (checks.check block.now tx.now) block.now tx.now result }
+    ensures exact { result ≡ checks.checked block.now tx.now }
 {
     if tx.tx_type > 4 {
         return Err(UNKNOWN_TYPE);
