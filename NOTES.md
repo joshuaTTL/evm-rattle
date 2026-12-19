@@ -263,6 +263,16 @@ Times are UTC, read with `date` on the server.
   (`base ^ exponent % modulus`, with the checked-guess design of `u256` for the long division;
   fallback: specification functions that follow the code); the `tx` crate's `check`,
   `prepare` and `run` as functions (L4 step 5).
+- 19:11 SSTORE and LOG merged as whole instructions (commit 51b1e7e; both proved builds exit 0,
+  binaries unchanged; suite 11,990 pass on each; 0 of 14,664 jobs differ): the frame and the host
+  left are `specs.sstore` and `specs.log_n` of the frame and host before, in code order, in
+  every case (out of gas, static frame, success). 16 planted bugs refused; one planted change
+  that alters nothing (the two reads of SSTORE swapped) was accepted, as it should be. After a
+  merge that touches the reference, `tools/sync_interp.sh` copies the shared files to `interp/`,
+  `~/sync_inv.py` (server, outside the repository) rebuilds `interp/proofs/Invariants.antt`
+  around its own paragraphs, and `~/both.sh` builds both proved variants, runs the suite on
+  each and compares them on every fixture entry.
+
 
 
 
