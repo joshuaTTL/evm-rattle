@@ -207,6 +207,12 @@ Times are UTC, read with `date` on the server.
      the receipt and the host left equal `specs…` of the inputs, for both variants, since
      everything but `local::run` is shared and `local::run` has one contract.
   If time runs out inside it, RESULTS.md lists what is proved and what is open.
+- 18:53 L4 step 2, first batch merged (commit f4f6454; proved build exit 0, binary unchanged,
+  suite 11,990 pass): `reference/specs/World.antt` has the outcome type `Act` (`Proceeds`
+  frame host, `Unwinds` frame host, `Aborts` exit host) and SLOAD, TLOAD, TSTORE, SELFBALANCE
+  and `access_cost` equal their specification functions of the old frame and host. 14 planted
+  bugs refused, among them a cold slot and a cold account charged as warm.
+
 
 
 
