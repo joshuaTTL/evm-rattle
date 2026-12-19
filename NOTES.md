@@ -35,6 +35,19 @@ Times are UTC, read with `date` on the server.
   contract in place. Proved binary (sha256 `00a0b135e560639f…`): pass 11,990, fail 0,
   unsupported 2,674, harness-error 0. The helper broke nine bodies on purpose and the build
   refused each.
+- 16:52 the byte conversions (`from_be_bytes`, `from_be_slice`, `low_160`) are proved too. Every
+  public function of `u256` but `saturating_u64` and `new` now has an L2 contract. Commit `c30b854`.
+- 16:56 **L3 plan.** A clause can't call a Rattle function, so "interp returns what reference
+  returns" needs a specification in AnTT that both meet. The plan, in stages that each stand
+  alone: (1) the frame primitives (gas, stack, memory, jump destinations) get functional
+  contracts, `next frame or exit = specs.f old frame`; (2) the handlers of the instructions that
+  stay inside the frame get contracts built from those; (3) the fast paths of `interp` get the
+  same contracts; (4) the two loops, for frames that reach no host instruction. Instructions
+  that touch the host (storage, calls, logs, creates) are the same source text in both variants
+  and get no contract: an abstract host would need a model of the whole state, which is L4's
+  work. A fourth helper agent starts on stage 1 in `~/work/evm-rattle-frame`. The fast variant's
+  helper is told to keep its `Frame` the same as the reference's and to hand back by 18:30.
+
 
 
 ## Decisions made without asking

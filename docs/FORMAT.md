@@ -168,7 +168,9 @@ post_account:
 | 4 | `UNSUPPORTED` | Execution reached something out of scope (reason says what) | 2 |
 | 5 | `MALFORMED` | The job could not be parsed | 3 |
 
-Exit code 1 means that reading the job or writing the result failed.
+Exit code 1 means that reading the job or writing the result failed. It is also the exit code
+when a result has a field longer than 2^32 - 1 bytes, which the format can't hold: nothing is
+written then. A harness counts exit code 1 as a harness error.
 
 - **output.** The specification's `MessageCallOutput.return_data`: for a call, the data returned or
   reverted with; for a successful creation, the deployed code; empty after an exceptional halt.
