@@ -3,7 +3,9 @@
 use crate::U256;
 
 impl U256 {
-    pub fn to_be_bytes(self) -> [u8; 32] {
+    pub fn to_be_bytes(self) -> [u8; 32]
+        ensures bytes { result ≡ specs.big_endian 32 (specs.word self) }
+    {
         let [a0, a1, a2, a3, a4, a5, a6, a7] = self.w3.to_be_bytes();
         let [b0, b1, b2, b3, b4, b5, b6, b7] = self.w2.to_be_bytes();
         let [c0, c1, c2, c3, c4, c5, c6, c7] = self.w1.to_be_bytes();
@@ -49,7 +51,9 @@ impl U256 {
     }
 
     /// The last 20 of the 32 big-endian bytes.
-    pub fn to_address_bytes(self) -> [u8; 20] {
+    pub fn to_address_bytes(self) -> [u8; 20]
+        ensures bytes { result ≡ specs.big_endian 20 (specs.word self) }
+    {
         let [_, _, _, _, b0, b1, b2, b3] = self.w2.to_be_bytes();
         let [c0, c1, c2, c3, c4, c5, c6, c7] = self.w1.to_be_bytes();
         let [d0, d1, d2, d3, d4, d5, d6, d7] = self.w0.to_be_bytes();

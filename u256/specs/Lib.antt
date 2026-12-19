@@ -3,3 +3,4 @@ pub mod Words
 pub mod Lemmas
 
 pub from Rattle.u256.specs.Words use HALF, M, W, value, word
+pub from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
