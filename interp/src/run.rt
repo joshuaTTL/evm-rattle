@@ -29,19 +29,6 @@ const JUMPDEST: u64 = 1;
 /// The most items that the stack holds.
 const LIMIT: usize = 1024;
 
-/// A copy of the word, read a limb at a time.
-///
-/// A word on the stack was mostly written a moment ago, limb by limb, by the instruction before.
-/// The processor passes such a write on to a read of the same limb, but a wider read has to wait
-/// until all four writes have reached the cache, which costs more than the instruction itself.
-/// The compiler makes one wide read of a plain copy. Adding a zero that it can't see through to
-/// each limb keeps the reads apart.
-#[inline(always)]
-fn limbs(word: &U256) -> U256 {
-    let zero = core::hint::black_box(0u64);
-    word.add(U256::from_u64(zero))
-}
-
 /// `Frame::advance(1)`: moves to the next instruction. The counter stays where it is at its last
 /// value, as there.
 #[inline(always)]
@@ -391,7 +378,7 @@ fn dup_n(frame: &mut Frame, depth: usize) -> bool {
     if frame.gas_left < VERY_LOW || depth >= len || len >= LIMIT {
         return false;
     }
-    let value = limbs(&frame.stack[len - 1 - depth]);
+    let value = frame.stack[len - 1 - depth];
     frame.gas_left -= VERY_LOW;
     next(frame);
     frame.stack.push(value);
@@ -405,8 +392,8 @@ fn swap_n(frame: &mut Frame, depth: usize) -> bool {
     if frame.gas_left < VERY_LOW || depth >= len {
         return false;
     }
-    let above = limbs(&frame.stack[len - 1]);
-    let below = limbs(&frame.stack[len - 1 - depth]);
+    let above = frame.stack[len - 1];
+    let below = frame.stack[len - 1 - depth];
     frame.gas_left -= VERY_LOW;
     frame.stack[len - 1] = below;
     frame.stack[len - 1 - depth] = above;
