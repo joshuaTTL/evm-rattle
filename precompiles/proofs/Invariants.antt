@@ -15,9 +15,9 @@ from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.precompiles.crate.given use
     bigint-add-given, bigint-from_be_bytes-given, bigint-is_one-given, bigint-is_zero-given,
     bigint-long_remainder-given, bigint-mul-given, bigint-same-given, bigint-sub-given,
-    bigint-to_be_bytes-given, bigint-trim-given
+    bigint-to_be_bytes-given, bigint-trim-given, modexp-power-given
 from Rattle.u256.specs.Lemmas.Quotients use read, rest
-from std.Bool use cond
+from std.Bool use cond, false
 from Rattle.precompiles.specs.Bigint use number
 from Rattle.u256.specs.Words use W
 from native.List use get_or, length
@@ -142,4 +142,24 @@ bigint-long_remainder = record {
     × (now.rest ≡ rest W now.bit now.x)
     × (number now.r
         ≡ (number (drop (length now.u.now - now.k) now.u.now) * 2 ^ now.bit + read W now.bit now.x) % number now.v.now);
+}
+
+-- ---- MODEXP (`modexp.rt`)
+
+-- The result is the base to the bytes of the exponent that have been read, modulo the modulus;
+-- and within a byte, to those bytes and the bits of it that have been read. Before the first set
+-- bit that part of the exponent is zero.
+abbrev pub modexp-power {𝓁} : modexp-power-given {𝓁, _}
+modexp-power = record {
+  loop-i = λ now.
+    (number now.result ≡ number now.b ^ of_big_endian (take now.i now.exponent.now) % number now.m)
+    × (now.started ≡ false → of_big_endian (take now.i now.exponent.now) ≡ 0);
+  loop-bit = λ now.
+    (now.bit ≤ 8)
+    × (now.rest ≡ rest 256 now.bit now.byte)
+    × (number now.result
+        ≡ number now.b ^ (of_big_endian (take now.i now.exponent.now) * 2 ^ now.bit + read 256 now.bit now.byte)
+          % number now.m)
+    × (now.started ≡ false
+        → of_big_endian (take now.i now.exponent.now) * 2 ^ now.bit + read 256 now.bit now.byte ≡ 0);
 }

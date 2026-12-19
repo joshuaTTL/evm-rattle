@@ -1,0 +1,91 @@
+-- MODEXP: the goals of the exponentiation in `modexp.rt`, and the specification on known values.
+from RattleGenerated.Prelude use ThisTarget
+mod Modexp {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, max, min, refl, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.specs.Bigint use number
+from Rattle.precompiles.specs.Lemmas.ModularPowers use
+    byte_read, power_of_remainder, power_step, round_first, round_multiply, round_none, round_square
+from Rattle.precompiles.specs.Modexp use modexp_output, modexp_result, modexp_run, modexp_value
+from Rattle.u256.specs.Lemmas.Quotients use read, read_start, rest
+from RattleLanguage.Target use address_space
+from native.List use get_or, take_of_length-le
+from std.List use ◌∷◌
+from std.Path use ap, sym, ◌∙◌
+use Rattle.precompiles.crate.needs {𝓁} as goal
+
+-- ---- One round
+
+-- The first set bit: the power is 1, and the result is the base.
+pub modexp-round-returns-then-set-clause-power : goal.modexp-round-returns-then-set-clause-power-goal
+modexp-round-returns-then-set-clause-power known = λ h is_power none.
+  let nb = number known.args.b.now in
+  let nm = number known.args.m.now in
+  let product : number known.rem.result ≡ (number known.args.power * nb) % nm =
+    grind (auto, known.requires, known.rem.ensures.value, known.mul.ensures.value, known.deref.ensures.value,
+      known.deref-then-set.ensures.value) in
+  round_first nb nm h (number known.args.power) (number known.rem.result) known.args.set known.requires
+    known.if-set.is (none known.if-not-started.is) is_power product
+
+-- A set bit after the first: square and multiply.
+pub modexp-round-returns-then-set-2-clause-power : goal.modexp-round-returns-then-set-2-clause-power-goal
+modexp-round-returns-then-set-2-clause-power known = λ h is_power none.
+  let nb = number known.args.b.now in
+  let nm = number known.args.m.now in
+  let squared : number known.rem-squared.result ≡ (number known.args.power * number known.args.power) % nm =
+    grind (auto, known.requires, known.rem-squared.ensures.value, known.mul-2.ensures.value,
+      known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value) in
+  let final : number known.rem-then-set.result ≡ (number known.rem-squared.result * nb) % nm =
+    grind (auto, known.requires, known.rem-then-set.ensures.value, known.mul-then-set.ensures.value,
+      known.deref-then-set-2.ensures.value, known.deref-then-set-3.ensures.value) in
+  round_multiply nb nm h (number known.args.power) (number known.rem-squared.result)
+    (number known.rem-then-set.result) known.args.set known.requires known.if-set-2.is is_power squared final
+
+-- A bit that is not set, after the first set bit: square.
+pub modexp-round-returns-clause-power : goal.modexp-round-returns-clause-power-goal
+modexp-round-returns-clause-power known = λ h is_power none.
+  let nm = number known.args.m.now in
+  let squared : number known.rem-squared.result ≡ (number known.args.power * number known.args.power) % nm =
+    grind (auto, known.requires, known.rem-squared.ensures.value, known.mul-2.ensures.value,
+      known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value) in
+  round_square (number known.args.b.now) nm h (number known.args.power) (number known.rem-squared.result)
+    known.args.set known.requires known.if-set-2.is is_power squared
+
+-- ---- The loops of the exponentiation
+
+-- A byte that has been read in full joins the bytes before it.
+pub modexp-power-loop-i-preserved : goal.modexp-power-loop-i-preserved-goal
+modexp-power-loop-i-preserved known =
+  let inv = known.loop-bit.invariant in
+  let e = known.args.exponent.now in
+  let i = known.loop-i.i in
+  let inside : i < length e = grind (auto, known.loop-i-test.is, known.len-2.ensures.value) in
+  let done : known.loop-bit.bit ≡ 8 = grind (auto, inv.0, known.loop-bit-test.is) in
+  let joined = byte_read e i known.byte_at-byte.result inside known.byte_at-byte.ensures.value in
+  let next : (i + 1) % address_space known.target ≡ i + 1 = grind (auto, inside, known.ranges.exponent-length) in
+  (grind (next, done, joined, inv.2), λ quiet. grind (next, done, joined, inv.3 quiet))
+
+-- All of the exponent has been read. The base was reduced first, which changes nothing, and the
+-- modulus is not zero here.
+pub modexp-power-returns : goal.modexp-power-returns-goal
+modexp-power-returns known =
+  let inv = known.loop-i.invariant in
+  let e = known.args.exponent.now in
+  let read_all : length e ≤ known.loop-i.i = grind (auto, known.loop-i-test.is, known.len-2.ensures.value) in
+  let all : take known.loop-i.i e ≡ e = take_of_length-le e read_all in
+  let nm = number known.borrow-trim.new in
+  let m_is : nm ≡ of_big_endian known.args.modulus.now =
+    grind (known.trim.ensures.value, known.from_be_bytes-m.ensures.value) in
+  let pos : 0 < nm = grind (auto, known.trim.ensures.trimmed, known.len.ensures.value, known.if-len-eq0.is) in
+  let b_is : number known.rem-b.result ≡ of_big_endian known.args.base.now % nm =
+    grind (auto, pos, known.rem-b.ensures.value, known.from_be_bytes.ensures.value, known.deref-2.ensures.value,
+      known.deref-3.ensures.value) in
+  let reduced = power_of_remainder (of_big_endian known.args.base.now) nm (of_big_endian e) in
+  let value : number known.loop-i.result ≡ of_big_endian known.args.base.now ^ of_big_endian e % nm =
+    grind (all, inv.0, b_is, reduced) in
+  grind (auto, value, m_is, pos, known.to_be_bytes-2.ensures.value, known.deref-6.ensures.value,
+    known.len-3.ensures.value)

@@ -18,3 +18,8 @@ pub from Rattle.precompiles.specs.Gas use
 pub mod Bigint
 
 pub from Rattle.precompiles.specs.Bigint use number
+
+-- MODEXP as a function of the input.
+pub mod Modexp
+
+pub from Rattle.precompiles.specs.Modexp use modexp_output, modexp_result, modexp_run, modexp_value

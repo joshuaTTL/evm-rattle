@@ -39,7 +39,7 @@ fn zeros(count: usize) -> Vec<u64>
 
 /// The byte at `i`, or zero past the end.
 #[inline]
-fn byte_at(bytes: &[u8], i: usize) -> u8
+pub fn byte_at(bytes: &[u8], i: usize) -> u8
     ensures value { result ≡ get_or bytes.now i 0 }
 {
     if i < bytes.len() { bytes[i] } else { 0 }
