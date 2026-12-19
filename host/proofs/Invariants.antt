@@ -4,6 +4,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 from RattleGenerated.Prelude use ◌≤◌
 use Rattle.host.crate.given as given
+from Rattle.host.crate.given use impl-Host-find_transient-given
+from Rattle.host.specs.State use transient_position
 from Rattle.host.crate.given use any_set-given, zero_all-given, impl-Host-transient-given
 from Rattle.host.specs.State use any_set as spec_any_set, transient_value, values, zeroed
 from Rattle.host.crate.given use impl-Host-revert-given, slot_index-given, impl-Host-storage-given, impl-Host-original_storage-given
@@ -57,4 +59,11 @@ zero_all = record {
 abbrev pub impl-Host-transient {𝓁} : impl-Host-transient-given {𝓁, _}
 impl-Host-transient = record {
   loop-entry = λ now. transient_value now.entry-iterator now.address now.key ≡ transient_value now.self.now.transient now.address now.key;
+}
+
+abbrev pub impl-Host-find_transient {𝓁} : impl-Host-find_transient-given {𝓁, _}
+impl-Host-find_transient = record {
+  loop-entry = λ now.
+      (now.i + transient_position now.entry-iterator now.address now.key ≡ transient_position now.self.now.transient now.address now.key)
+    × (now.i + length now.entry-iterator ≡ length now.self.now.transient);
 }

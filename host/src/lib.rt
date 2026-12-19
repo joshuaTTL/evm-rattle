@@ -672,7 +672,9 @@ impl Host {
 
     // ---- Transient storage
 
-    fn find_transient(&self, address: U256, key: U256) -> Option<usize> {
+    fn find_transient(&self, address: U256, key: U256) -> Option<usize>
+        ensures { result ≡ specs.find_transient self.now address key }
+    {
         let mut i: usize = 0;
         for entry in &self.transient {
             if entry.key.eq(key) && entry.address.eq(address) {
@@ -696,7 +698,9 @@ impl Host {
     }
 
     /// `set_transient_storage`
-    pub fn set_transient(&mut self, address: U256, key: U256, value: U256) {
+    pub fn set_transient(&mut self, address: U256, key: U256, value: U256)
+        ensures { self.new ≡ specs.set_transient self.old address key value }
+    {
         let slot = match self.find_transient(address, key) {
             Some(i) => i,
             None => {

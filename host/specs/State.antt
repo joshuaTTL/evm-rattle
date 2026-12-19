@@ -4,7 +4,7 @@
 -- A function named like a method gives what the method returns, or the host that it leaves.
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌*◌, ◌/◌, ◌-◌
 from RattleGenerated.Prelude use None, Option, Some, max, min
-from Rattle.host.types use Account, Checkpoint, Cleared, Entry, Header, Host, Log, Slot, Storage, Transient-Type, WarmAccount, WarmSlot
+from Rattle.host.types use Account, Checkpoint, Cleared, Entry, Header, Host, Log, Slot, Storage, Transient, Transient-Type, WarmAccount, WarmSlot
 from Rattle.u256.types use U256
 from Rattle.u256.specs.Words use M, word
 from Rattle.u256.specs.OfWord use of_word
@@ -328,3 +328,50 @@ transient_value (entry ∷ rest) address key =
 -- `transient`
 abbrev pub transient : Host → U256 → U256 → U256
 transient h address key = transient_value h.transient address key
+
+abbrev pub with_transient : Host → List Transient-Type → Host
+with_transient h transient = record {
+  accounts = h.accounts; logs = h.logs; doomed = h.doomed; fault = h.fault;
+  refund_added = h.refund_added; refund_removed = h.refund_removed; journal = h.journal; transient = transient }
+
+abbrev pub with_transient_value : Transient-Type → U256 → Transient-Type
+with_transient_value entry value = record { address = entry.address; key = entry.key; value = value }
+
+-- The entry that `set_transient` adds for a key that the address has none for: zero.
+abbrev pub fresh_transient : U256 → U256 → Transient-Type
+fresh_transient address key = record { address = address; key = key; value = zero }
+
+-- Where the first entry with the key and the address is, and the number of entries when there is
+-- none.
+abbrev pub transient_position : List Transient-Type → U256 → U256 → ℕ
+transient_position [] _ _ = 0
+transient_position (entry ∷ rest) address key =
+  cond (same entry.key key && same entry.address address) 0 (suc (transient_position rest address key))
+
+-- `find_transient`: the place of the first entry with the key and the address, if there is one.
+abbrev pub find_transient : Host → U256 → U256 → Option ℕ
+find_transient h address key =
+  cond (ltb (transient_position h.transient address key) (length h.transient))
+    (Some (transient_position h.transient address key)) None
+
+-- The entries with a fresh one at the end when none has the key and the address.
+abbrev pub with_transient_entry : List Transient-Type → U256 → U256 → List Transient-Type
+with_transient_entry entries address key =
+  cond (ltb (transient_position entries address key) (length entries)) entries (entries ++ fresh_transient address key ∷ [])
+
+-- The entries after the first one with the key and the address got the value. When there is
+-- none, one is added at the end.
+abbrev pub written_transient : List Transient-Type → U256 → U256 → U256 → List Transient-Type
+written_transient [] address key value = with_transient_value (fresh_transient address key) value ∷ []
+written_transient (entry ∷ rest) address key value =
+  cond (same entry.key key && same entry.address address)
+    (with_transient_value entry value ∷ rest)
+    (entry ∷ written_transient rest address key value)
+
+-- `set_transient`: the entry of the key and the address gets the value (it is added first when
+-- there is none), and the journal gets the entry that puts the old value back.
+abbrev pub set_transient : Host → U256 → U256 → U256 → Host
+set_transient h address key value =
+  with_journal
+    (with_transient h (written_transient h.transient address key value))
+    (h.journal ++ Transient (transient_position h.transient address key) (transient_value h.transient address key) ∷ [])

@@ -15,7 +15,8 @@ from Rattle.host.specs.State use values, with_value, zero as zero_word, zeroed
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop, drop_next, take_next
 from native.List use drop_of_length-le
 from Rattle.host.specs.State use changed_slot, fresh_slot, same, slot_position, stored, stored_original, stored_warm, with_slot
-from Rattle.host.types use Slot
+from Rattle.host.types use Slot, Transient-Type
+from Rattle.host.specs.State use transient_position, transient_value, with_transient_entry, with_transient_value, written_transient
 from Rattle.u256.types use U256
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -160,3 +161,46 @@ zero_done slots n past = grind (take_of_length-le slots {i = n} past, drop_of_le
 
 pub values_done : (slots : List Slot) (n : ℕ) → length slots ≤ n → values (take n slots) ≡ values slots
 values_done slots n past = grind (take_of_length-le slots {i = n} past)
+
+-- ---- Transient storage: the same facts as for the slots of an account
+
+pub entry_within : (entries : List Transient-Type) (address key : U256) →
+  transient_position entries address key ≤ length entries
+entry_within [] address key = grind
+entry_within (entry ∷ rest) address key = grind (entry_within rest address key)
+
+pub entry_found : (entries : List Transient-Type) (address key : U256) →
+  transient_position entries address key < length (with_transient_entry entries address key)
+entry_found entries address key = grind (lengths, entry_within entries address key)
+
+pub with_entry_next : (entry : Transient-Type) (rest : List Transient-Type) (address key : U256) →
+  (same entry.key key && same entry.address address) ≡ false →
+  with_transient_entry (entry ∷ rest) address key ≡ entry ∷ with_transient_entry rest address key
+with_entry_next entry rest address key other = grind
+
+pub written_at : (entries : List Transient-Type) (address key value : U256) (found : Transient-Type) →
+  get_elem? (with_transient_entry entries address key) (transient_position entries address key) ≡ Some found →
+  set (with_transient_entry entries address key) (transient_position entries address key) (with_transient_value found value)
+    ≡ written_transient entries address key value
+written_at [] address key value found has = grind
+written_at (entry ∷ rest) address key value found has =
+  let cases : ((same entry.key key && same entry.address address) ≡ true) ⊎ ((same entry.key key && same entry.address address) ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_entry_next entry rest address key miss in
+      grind (next, written_at rest address key value found (grind (next)))
+  ]
+
+pub entry_value_at : (entries : List Transient-Type) (address key : U256) (found : Transient-Type) →
+  get_elem? (with_transient_entry entries address key) (transient_position entries address key) ≡ Some found →
+  found.value ≡ transient_value entries address key
+entry_value_at [] address key found has = grind
+entry_value_at (entry ∷ rest) address key found has =
+  let cases : ((same entry.key key && same entry.address address) ≡ true) ⊎ ((same entry.key key && same entry.address address) ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_entry_next entry rest address key miss in
+      grind (next, entry_value_at rest address key found (grind (next)))
+  ]
