@@ -169,6 +169,16 @@ Times are UTC, read with `date` on the server.
   specifications went from `Option` to plain; `step` and `log` are gone (`ops::local` and
   `ops::host_step` replace them); two size entries of removed functions left
   `proofs/Invariants.antt`.
+- 18:31 Gas arithmetic merged (commit 1291afc; proved build exit 0, binary ecf64832…, suite
+  11,990 pass). Proved against plain definitions over ℕ taken from the Osaka specification:
+  `message_call_gas` (the 63/64 rule and the stipend), `settle` (refund capped at a fifth of
+  the gas used, then the calldata floor), `intrinsic_cost`, `words`, `taylor_exponential` and
+  `blob_gas_price`. 19 planted bugs refused. One corner the proof brought out, stated in the
+  contract as it is: `message_call_gas` adds `extra` and the memory cost with saturation, so
+  with `gas_left` exactly 2^64 - 1 and a sum of 2^64 or more it would not report out of gas.
+  It can't happen: a transaction's gas is capped at 2^24 (`TX_MAX_GAS_LIMIT`, checked in
+  `tx`). The clause `exact` gives the plain rule for every `gas_left` below 2^64 - 1.
+
 
 
 
