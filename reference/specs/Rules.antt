@@ -8,7 +8,10 @@
 from RattleGenerated.Prelude use
     Bool, List, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, max, min, not, take, true, ℕ,
     ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌||◌, ◌∷◌, ◌⊎◌
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.engine.specs.Machine use LIMIT, words
+from Rattle.keccak.specs.Keccak use keccak256
+from native.List use get_or
 
 -- ---- The constants of `GasCosts` (`vm/gas.py`) and of `vm/interpreter.py`
 
@@ -206,3 +209,52 @@ code_deposit code gas_left =
   cond (invalid_prefix code) (inr 8)
     (cond (ltb gas_left (code_deposit_gas (length code))) (inr 1)
       (cond (code_fits (length code)) (inl (gas_left - code_deposit_gas (length code))) (inr 1)))
+
+-- ---- The addresses of new contracts
+
+-- A list of bytes without the zeros in front.
+abbrev pub without_leading_zeros : List ℕ → List ℕ
+without_leading_zeros [] = []
+without_leading_zeros (byte ∷ rest) = cond (eqb byte 0) (without_leading_zeros rest) (byte ∷ rest)
+
+-- BE of the Yellow Paper (`Uint.to_be_bytes`), for a number below 2^64: its big-endian bytes
+-- with no zero in front. The number 0 has no bytes.
+abbrev pub minimal_bytes : ℕ → List ℕ
+minimal_bytes n = without_leading_zeros (big_endian 8 n)
+
+-- The RLP of a string of fewer than 56 bytes (`encode_bytes`): one byte below 0x80 is itself,
+-- and any other string comes after 0x80 plus its length.
+abbrev pub rlp_bytes : List ℕ → List ℕ
+rlp_bytes string =
+  cond (eqb (length string) 1 && ltb (get_or string 0 0) 128)
+    string
+    ((128 + length string) ∷ string)
+
+-- The RLP of a number below 2^64 (`encode` of a `Uint`): that of its bytes.
+abbrev pub rlp_number : ℕ → List ℕ
+rlp_number n = rlp_bytes (minimal_bytes n)
+
+-- The RLP of a list whose items, encoded and joined, are fewer than 56 bytes
+-- (`encode_sequence`): they come after 0xc0 plus their length.
+abbrev pub rlp_list : List ℕ → List ℕ
+rlp_list payload = (192 + length payload) ∷ payload
+
+-- `rlp.encode([address, nonce])`: the address is the string of its 20 bytes.
+abbrev pub rlp_address_nonce : ℕ → ℕ → List ℕ
+rlp_address_nonce address nonce = rlp_list (rlp_bytes (big_endian 20 address) ++ rlp_number nonce)
+
+-- `compute_contract_address`: the last 20 bytes of the hash, as a number: the low 160 bits of
+-- the number that the 32 bytes of the hash stand for.
+abbrev pub create_address : ℕ → ℕ → ℕ
+create_address address nonce = of_big_endian (keccak256 (rlp_address_nonce address nonce)) % 2 ^ 160
+
+-- `b"\xff" + address + salt + keccak256(call_data)`: the address as its 20 bytes, the salt as
+-- its 32 bytes.
+abbrev pub create2_preimage : ℕ → ℕ → List ℕ → List ℕ
+create2_preimage address salt init_code =
+  (255 ∷ big_endian 20 address) ++ big_endian 32 salt ++ keccak256 init_code
+
+-- `compute_create2_contract_address`
+abbrev pub create2_address : ℕ → ℕ → List ℕ → ℕ
+create2_address address salt init_code =
+  of_big_endian (keccak256 (create2_preimage address salt init_code)) % 2 ^ 160

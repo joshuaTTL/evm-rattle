@@ -1,0 +1,108 @@
+-- The pure rules of the instructions that ask the host. The default tactic proves the clauses of
+-- the gas rules, of the limits and of the two address formulas alone; here are the one answer
+-- that it leaves (the loop that drops the zeros in front of the nonce), and the rules on known
+-- values.
+from RattleGenerated.Prelude use ThisTarget
+mod Rules {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.engine.specs.Rules use
+    call_extra_gas, callcode_extra_gas, code_deposit, create2_address, create_address, create_gas, log_gas,
+    minimal_bytes, plain_call_extra_gas, rlp_address_nonce, rlp_number, selfdestruct_gas, sstore_gas,
+    sstore_refund_added, sstore_refund_removed, without_leading_zeros
+from native.List use lengths
+from std.List use append-nil, append_assoc
+use Rattle.engine.crate.needs {𝓁} as goal
+
+-- One byte of the nonce: a digit once there is one or the byte is not zero, and else a zero in
+-- front, which is dropped.
+pub address-minimal_bytes-loop-byte-preserved : goal.address-minimal_bytes-loop-byte-preserved-goal
+address-minimal_bytes-loop-byte-preserved known =
+  let byte = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let first : known.loop-byte.byte-iterator ≡ byte ∷ rest = rw known.in-Some.is at known.next.ensures.value.lower in
+  elim known.after-if-len-gt0.branch [
+    inl way ↦
+      elim way.after-if-len-gt0-2.branch [
+        inl inner ↦ grind (auto, lengths, append_assoc, first)
+      | inr inner ↦ grind (auto, lengths, append_assoc, first)
+      ]
+  | inr way ↦ grind (auto, lengths, append_assoc, first)
+  ]
+
+-- SSTORE on known values. A cold slot that goes from zero to a value: 2100 + 20000. A warm slot
+-- that keeps a value which is not zero and gets another: 5000 - 2100. A slot that was written
+-- before in the transaction: 100. Writing the value that is there, to a cold slot: 2100 + 100.
+pub sstore_gas_examples :
+  (sstore_gas 0 0 1 false ≡ 22100)
+  × (sstore_gas 1 1 2 true ≡ 2900)
+  × (sstore_gas 1 2 3 true ≡ 100)
+  × (sstore_gas 0 0 0 false ≡ 2200)
+sstore_gas_examples = (refl, refl, refl, refl)
+
+-- The refund: clearing a slot adds 4800; writing a cleared slot again takes them back, and adds
+-- 2800 if the value is the original one; undoing a set adds 19900, undoing a change 2800; the
+-- same value changes nothing.
+pub sstore_refund_examples :
+  (sstore_refund_added 1 1 0 ≡ 4800) × (sstore_refund_removed 1 1 0 ≡ 0)
+  × (sstore_refund_added 1 0 2 ≡ 0) × (sstore_refund_removed 1 0 2 ≡ 4800)
+  × (sstore_refund_added 1 0 1 ≡ 2800) × (sstore_refund_removed 1 0 1 ≡ 4800)
+  × (sstore_refund_added 0 1 0 ≡ 19900) × (sstore_refund_removed 0 1 0 ≡ 0)
+  × (sstore_refund_added 1 2 1 ≡ 2800) × (sstore_refund_removed 1 2 1 ≡ 0)
+  × (sstore_refund_added 1 0 0 ≡ 0) × (sstore_refund_removed 1 0 0 ≡ 0)
+sstore_refund_examples = (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- LOG2 of 32 bytes with 3 gas of memory; SELFDESTRUCT to a cold account that is not alive, with
+-- a balance, and to a warm one that is alive; CALL with a value to a cold account that is not
+-- alive, and with no value to a warm one; CALLCODE and DELEGATECALL of a cold address; CREATE2
+-- of 33 bytes and CREATE of 32 bytes with 5 gas of memory.
+pub gas_examples :
+  (log_gas 2 32 3 ≡ 1384)
+  × (selfdestruct_gas false false false ≡ 32600)
+  × (selfdestruct_gas true true false ≡ 5000)
+  × (selfdestruct_gas true false true ≡ 5000)
+  × (call_extra_gas false 0 1 false ≡ 36600)
+  × (call_extra_gas true 0 0 false ≡ 100)
+  × (call_extra_gas true 2600 1 true ≡ 11700)
+  × (callcode_extra_gas false 0 1 ≡ 11600)
+  × (plain_call_extra_gas false 100 ≡ 2700)
+  × (create_gas true 33 0 ≡ 32016)
+  × (create_gas false 32 5 ≡ 32007)
+gas_examples = (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- The deposit of new code: no code costs nothing; code that starts with 0xef is refused first;
+-- two bytes cost 400.
+pub code_deposit_examples :
+  (code_deposit [] 0 ≡ inl 0)
+  × (code_deposit (239 ∷ []) 1000 ≡ inr 8)
+  × (code_deposit (1 ∷ 2 ∷ []) 399 ≡ inr 1)
+  × (code_deposit (1 ∷ 2 ∷ []) 1000 ≡ inl 600)
+code_deposit_examples = (refl, refl, refl, refl)
+
+-- The RLP of a number: 0 is the empty string, a number below 128 is itself, and a larger one
+-- comes after 0x80 plus the count of its bytes.
+pub rlp_number_examples :
+  (rlp_number 0 ≡ 128 ∷ [])
+  × (rlp_number 127 ≡ 127 ∷ [])
+  × (rlp_number 128 ≡ 129 ∷ 128 ∷ [])
+  × (rlp_number 1024 ≡ 130 ∷ 4 ∷ 0 ∷ [])
+  × (rlp_address_nonce 1 1024 ≡
+      216 ∷ 148 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 1 ∷ 130 ∷ 4 ∷ 0 ∷ [])
+rlp_number_examples = (refl, refl, refl, refl, refl)
+
+-- The addresses that the specification computes (`compute_contract_address` and
+-- `compute_create2_contract_address` of `utils/address.py`, run on these values) for the
+-- account 0x6ac7ea33f8831ea9dcc53393aaa88b25a785dbf0: with the nonces 0, 127, 128, 1024 and
+-- 2^64 - 2, and with the salt 5 and the init code 0x6000.
+pub address_examples :
+  (create_address 609611271961472684212755683079518185154666683376 0 ≡ 1171130104606527529911522494683031891718414716301)
+  × (create_address 609611271961472684212755683079518185154666683376 127 ≡ 39107797425973235186911385673988308144751659680)
+  × (create_address 609611271961472684212755683079518185154666683376 128 ≡ 50702213111755201418573715024795683705553790829)
+  × (create_address 609611271961472684212755683079518185154666683376 1024 ≡ 412858692046227635281197125839561912429950340492)
+  × (create_address 609611271961472684212755683079518185154666683376 18446744073709551614 ≡ 883189085505587506153205801011055425345713064949)
+  × (create2_address 609611271961472684212755683079518185154666683376 5 (96 ∷ 0 ∷ []) ≡ 680223203167960328399903864203514571565460794004)
+unfolding native.List.replicate
+address_examples = (refl, refl, refl, refl, refl, refl)

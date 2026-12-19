@@ -11,6 +11,9 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 use Rattle.engine.crate.given as given
 from Rattle.engine.crate.given use local-run-given, run-run-given
 from Rattle.engine.crate.given use frame-impl-Frame-write-given, frame-valid_jump_destinations-given
+from Rattle.engine.crate.given use address-minimal_bytes-given
+from Rattle.engine.specs.Rules use minimal_bytes, without_leading_zeros
+from RattleGenerated.Prelude use cond, eqb, ◌≤◌
 from Rattle.engine.specs.Machine use destinations, destinations_from, overwritten
 from Rattle.engine.specs.Run use Outcome, run
 from RattleGenerated.Prelude use Some
@@ -81,4 +84,14 @@ frame-impl-Frame-write = record {
     (overwritten now.self.old.memory now.at now.byte-iterator ≡ overwritten now.args.self.old.memory now.args.start now.bytes.now)
     × (now.at + length now.byte-iterator ≡ now.args.start + length now.bytes.now)
     × (length now.self.old.memory ≡ length now.args.self.old.memory);
+}
+
+-- The digits so far, and what is left without its zeros in front while there is no digit yet,
+-- are the bytes of the nonce without the zeros in front.
+abbrev pub address-minimal_bytes {𝓁} : address-minimal_bytes-given {𝓁, _}
+address-minimal_bytes = record {
+  loop-byte = λ now.
+    (now.digits ++ cond (eqb (length now.digits) 0) (without_leading_zeros now.byte-iterator) now.byte-iterator
+      ≡ minimal_bytes now.nonce)
+    × (length now.digits + length now.byte-iterator ≤ 8);
 }
