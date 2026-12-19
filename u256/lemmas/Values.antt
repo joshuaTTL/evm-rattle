@@ -2,7 +2,7 @@
 -- a number in bytes from its size in bits.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
 from native.Bits use two-pow-le-two-pow, two-pow-pos
-from native.Nat use pow-add, pow-zero
+from native.Nat use pow-add, pow-succ', pow-zero
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use refl, sym, ◌≡◌
 from Rattle.u256.specs.Words use W, M, HALF
@@ -134,3 +134,56 @@ bytes_within_is (suc fuel) e n fits above reached =
 -- The gas of EXP counts the bytes of the exponent from its bit length: `bit_length` gives n.
 pub byte_length_is : (e n : ℕ) → e < 2 ^ n → (0 < n → 2 ^ (n - 1) ≤ e) → byte_length e ≡ (n + 7) / 8
 byte_length_is e n above reached = bytes_within_is e e n omega above reached
+
+-- ---- What the size in bytes means: `byte_length e` is the least k with e < 256 ^ k.
+
+-- A number is below 256 to the count of its bytes.
+pub bytes_within_above : (fuel e : ℕ) → e ≤ fuel → e < 256 ^ bytes_within fuel e
+bytes_within_above zero e fits =
+  let one : 256 ^ 0 ≡ 1 = pow-zero 256 in
+  let none : bytes_within zero e ≡ 0 = refl in
+  grind
+bytes_within_above (suc fuel) e fits =
+  let one : 256 ^ 0 ≡ 1 = pow-zero 256 in
+  let cases : (e ≡ 0) ⊎ (0 < e) = omega in
+  elim cases [
+    inl none ↦ grind
+  | inr some ↦
+      let k = bytes_within fuel (e / 256) in
+      let fits_rest : e / 256 ≤ fuel = omega in
+      let rest : e / 256 < 256 ^ k = bytes_within_above fuel (e / 256) fits_rest in
+      let next : 256 ^ suc k ≡ 256 * 256 ^ k = pow-succ' 256 k in
+      let same : 1 + k ≡ suc k = omega in
+      let step : bytes_within (suc fuel) e ≡ 1 + k = grind in
+      let whole : e < 256 ^ suc k = omega in
+      grind
+  ]
+
+-- No smaller count will do.
+pub bytes_within_least : (fuel e k : ℕ) → e ≤ fuel → e < 256 ^ k → bytes_within fuel e ≤ k
+bytes_within_least zero e k fits below =
+  let none : bytes_within zero e ≡ 0 = refl in
+  grind
+bytes_within_least (suc fuel) e k fits below =
+  let one : 256 ^ 0 ≡ 1 = pow-zero 256 in
+  let cases : (e ≡ 0) ⊎ (0 < e) = omega in
+  elim cases [
+    inl none ↦ grind
+  | inr some ↦
+      let has : 0 < k = let empty : (k ≡ 0) ⊎ (0 < k) = omega in
+        elim empty [ inl flat ↦ let small : e < 256 ^ 0 = grind in absurd omega | inr positive ↦ positive ] in
+      let same : suc (k - 1) ≡ k = omega in
+      let next : 256 ^ suc (k - 1) ≡ 256 * 256 ^ (k - 1) = pow-succ' 256 (k - 1) in
+      let split : 256 ^ k ≡ 256 * 256 ^ (k - 1) = grind in
+      let below_rest : e / 256 < 256 ^ (k - 1) = omega in
+      let fits_rest : e / 256 ≤ fuel = omega in
+      let rest : bytes_within fuel (e / 256) ≤ k - 1 = bytes_within_least fuel (e / 256) (k - 1) fits_rest below_rest in
+      let step : bytes_within (suc fuel) e ≡ 1 + bytes_within fuel (e / 256) = grind in
+      omega
+  ]
+
+pub byte_length_above : (e : ℕ) → e < 256 ^ byte_length e
+byte_length_above e = bytes_within_above e e omega
+
+pub byte_length_least : (e k : ℕ) → e < 256 ^ k → byte_length e ≤ k
+byte_length_least e k below = bytes_within_least e e k omega below
