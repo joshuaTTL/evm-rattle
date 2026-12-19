@@ -1,7 +1,7 @@
 # evm-rattle results
 
 Commit: e663f2e (the commit that was built and measured; later commits add only this report, the notes and the measurement outputs) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
-Wall-clock used: 7.1 hours of 24 (compiler built 2026-12-19 16:06:37 UTC, final commit 23:10 UTC) · Level reached: reference L5, fast L5
+Wall-clock used: 7.0 hours of 24 (compiler built 2026-12-19 16:06:37 UTC, final measurements committed 23:07 UTC) · Level reached: reference L5, fast L5
 
 ## Headline
 - Conformance (proved fast | proved reference): fast 11,990/11,990 pass, 0 fail, 2,674 unsupported | reference 11,990/11,990 pass, 0 fail, 2,674 unsupported

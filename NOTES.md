@@ -537,8 +537,8 @@ Times are UTC, read with `date` on the server.
 - 23:06 The repeat of the eleven workloads: the same geometric means (fast 0.76 of revm, 0.89
   of evmone advanced; reference 1.49) and the same fast / revm ratio to two decimals on every
   workload. The first run stays the headline, as decided.
-- 23:10 RESULTS.md written in the spec's format from the outputs in `bench/results/final/`.
-  Final commit. 7.1 hours of the 24 used.
+- 23:07 RESULTS.md written in the spec's format from the outputs in `bench/results/final/`.
+  Final measurements committed (0d558de). 7.0 hours of the 24 used.
 
 
 
