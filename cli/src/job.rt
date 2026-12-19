@@ -1,0 +1,252 @@
+//! Reads a job, as docs/FORMAT.md lays it out.
+
+use common::Authorization;
+use host::Host;
+use tx::{Access, Block, Transaction};
+use u256::U256;
+
+pub struct Job {
+    pub repeat: u32,
+    pub block: Block,
+    pub transaction: Transaction,
+    pub host: Host,
+}
+
+/// The input, and how far it has been read.
+struct Reader {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl Reader {
+    fn left(&self) -> usize {
+        self.bytes.len() - self.at
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        if self.left() < 1 {
+            return None;
+        }
+        let byte = self.bytes[self.at];
+        self.at += 1;
+        Some(byte)
+    }
+
+    /// A byte that is 0 or 1.
+    fn flag(&mut self) -> Option<bool> {
+        match self.u8()? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        if self.left() < 4 {
+            return None;
+        }
+        let at = self.at;
+        let b = &self.bytes;
+        let value = (b[at] as u32) | (b[at + 1] as u32) << 8 | (b[at + 2] as u32) << 16 | (b[at + 3] as u32) << 24;
+        self.at += 4;
+        Some(value)
+    }
+
+    /// A count of items that each take at least `least` bytes, so no more than what is left holds.
+    fn count(&mut self, least: usize) -> Option<usize> {
+        let count = self.u32()? as usize;
+        if count > self.left() / least { None } else { Some(count) }
+    }
+
+    fn u256(&mut self) -> Option<U256> {
+        if self.left() < 32 {
+            return None;
+        }
+        let value = U256::from_be_slice(&self.bytes[self.at..self.at + 32]);
+        self.at += 32;
+        Some(value)
+    }
+
+    fn address(&mut self) -> Option<U256> {
+        if self.left() < 20 {
+            return None;
+        }
+        let value = U256::from_be_slice(&self.bytes[self.at..self.at + 20]);
+        self.at += 20;
+        Some(value)
+    }
+
+    fn bytes(&mut self) -> Option<Vec<u8>> {
+        let count = self.count(1)?;
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&self.bytes[self.at..self.at + count]);
+        self.at += count;
+        Some(bytes)
+    }
+
+    fn words(&mut self) -> Option<Vec<U256>> {
+        let count = self.count(32)?;
+        let mut words = Vec::new();
+        let mut i = 0;
+        while i < count {
+            words.push(self.u256()?);
+            i += 1;
+        }
+        Some(words)
+    }
+}
+
+fn block(reader: &mut Reader) -> Option<Block> {
+    let chain_id = reader.u256()?;
+    let coinbase = reader.address()?;
+    let number = reader.u256()?;
+    let timestamp = reader.u256()?;
+    let gas_limit = reader.u256()?;
+    let base_fee = reader.u256()?;
+    let prev_randao = reader.u256()?;
+    let excess_blob_gas = reader.u256()?;
+    let block_hashes = reader.words()?;
+    if !number.fits_u64() || block_hashes.len() > 256 {
+        return None;
+    }
+    Some(Block {
+        chain_id,
+        coinbase,
+        number: number.w0,
+        timestamp,
+        gas_limit,
+        base_fee,
+        prev_randao,
+        excess_blob_gas,
+        block_hashes,
+    })
+}
+
+fn transaction(reader: &mut Reader) -> Option<Transaction> {
+    let tx_type = reader.u8()?;
+    let sender = reader.address()?;
+    let has_to = reader.flag()?;
+    let to = reader.address()?;
+    let nonce = reader.u256()?;
+    let gas_limit = reader.u256()?;
+    let value = reader.u256()?;
+    let gas_price = reader.u256()?;
+    let max_fee_per_gas = reader.u256()?;
+    let max_priority_fee_per_gas = reader.u256()?;
+    let max_fee_per_blob_gas = reader.u256()?;
+    let data = reader.bytes()?;
+
+    let count = reader.count(24)?;
+    let mut access_list = Vec::new();
+    let mut i = 0;
+    while i < count {
+        let address = reader.address()?;
+        let keys = reader.words()?;
+        access_list.push(Access { address, keys });
+        i += 1;
+    }
+
+    let blob_hashes = reader.words()?;
+
+    let count = reader.count(181)?;
+    let mut authorizations = Vec::new();
+    let mut i = 0;
+    while i < count {
+        let chain_id = reader.u256()?;
+        let address = reader.address()?;
+        let nonce = reader.u256()?;
+        let y_parity = reader.u256()?;
+        let r = reader.u256()?;
+        let s = reader.u256()?;
+        let has_signer = reader.flag()?;
+        let signer = reader.address()?;
+        authorizations.push(Authorization {
+            chain_id,
+            address,
+            nonce,
+            y_parity,
+            r,
+            s,
+            signer: if has_signer { Some(signer) } else { None },
+        });
+        i += 1;
+    }
+
+    let has_signature = reader.flag()?;
+    let sig_v = reader.u256()?;
+    let sig_r = reader.u256()?;
+    let sig_s = reader.u256()?;
+    let chain_id = reader.u256()?;
+    Some(Transaction {
+        tx_type,
+        sender,
+        to: if has_to { Some(to) } else { None },
+        nonce,
+        gas_limit,
+        value,
+        gas_price,
+        max_fee_per_gas,
+        max_priority_fee_per_gas,
+        max_fee_per_blob_gas,
+        data,
+        access_list,
+        blob_hashes,
+        authorizations,
+        has_signature,
+        sig_v,
+        sig_r,
+        sig_s,
+        chain_id,
+    })
+}
+
+fn pre_state(reader: &mut Reader) -> Option<Host> {
+    let mut host = Host::new();
+    let count = reader.count(88)?;
+    let mut i = 0;
+    while i < count {
+        let address = reader.address()?;
+        let nonce = reader.u256()?;
+        let balance = reader.u256()?;
+        let code = reader.bytes()?;
+        if !nonce.fits_u64() || host.find(address).is_some() {
+            return None;
+        }
+        let index = host.load_account(address, nonce.w0, balance, code);
+        let slots = reader.count(64)?;
+        let mut k = 0;
+        while k < slots {
+            let key = reader.u256()?;
+            let value = reader.u256()?;
+            if host.find_slot(index, key).is_some() {
+                return None;
+            }
+            host.load_slot(index, key, value);
+            k += 1;
+        }
+        i += 1;
+    }
+    Some(host)
+}
+
+/// The job that the bytes hold, if they are exactly one.
+pub fn parse(input: Vec<u8>) -> Option<Job> {
+    let mut reader = Reader { bytes: input, at: 0 };
+    if reader.u8()? != 0x45 || reader.u8()? != 0x56 || reader.u8()? != 0x4d || reader.u8()? != 0x4a {
+        return None;
+    }
+    if reader.u32()? != 1 {
+        return None;
+    }
+    let repeat = reader.u32()?;
+    if repeat == 0 {
+        return None;
+    }
+    let block = block(&mut reader)?;
+    let transaction = transaction(&mut reader)?;
+    let host = pre_state(&mut reader)?;
+    if reader.left() != 0 {
+        return None;
+    }
+    Some(Job { repeat, block, transaction, host })
+}

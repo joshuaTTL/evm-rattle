@@ -1,0 +1,170 @@
+//! 256-bit unsigned integers on four 64-bit limbs, and the function behind each arithmetic opcode.
+//!
+//! `w0` is the least significant limb. The value of a `U256` is
+//! `w0 + 2^64 * w1 + 2^128 * w2 + 2^192 * w3`.
+
+#![targets("x86_64-linux")]
+
+mod bits;
+mod bytes;
+mod division;
+mod modular;
+mod signed;
+mod wide;
+
+pub use wide::U512;
+
+#[derive(Clone, Copy)]
+pub struct U256 {
+    pub w0: u64,
+    pub w1: u64,
+    pub w2: u64,
+    pub w3: u64,
+}
+
+impl U256 {
+    pub const ZERO: U256 = U256 { w0: 0, w1: 0, w2: 0, w3: 0 };
+    pub const ONE: U256 = U256 { w0: 1, w1: 0, w2: 0, w3: 0 };
+    pub const MAX: U256 = U256 {
+        w0: 0xffff_ffff_ffff_ffff,
+        w1: 0xffff_ffff_ffff_ffff,
+        w2: 0xffff_ffff_ffff_ffff,
+        w3: 0xffff_ffff_ffff_ffff,
+    };
+
+    #[inline]
+    pub fn new(w0: u64, w1: u64, w2: u64, w3: u64) -> U256 {
+        U256 { w0, w1, w2, w3 }
+    }
+
+    #[inline]
+    pub fn from_u64(x: u64) -> U256 {
+        U256 { w0: x, w1: 0, w2: 0, w3: 0 }
+    }
+
+    #[inline]
+    pub fn from_bool(b: bool) -> U256 {
+        if b { U256::ONE } else { U256::ZERO }
+    }
+
+    #[inline]
+    pub fn is_zero(self) -> bool {
+        (self.w0 | self.w1 | self.w2 | self.w3) == 0
+    }
+
+    /// Whether the value is below 2^64.
+    #[inline]
+    pub fn fits_u64(self) -> bool {
+        (self.w1 | self.w2 | self.w3) == 0
+    }
+
+    /// The low limb, or `u64::MAX` when the value does not fit in one.
+    #[inline]
+    pub fn saturating_u64(self) -> u64 {
+        if self.fits_u64() { self.w0 } else { 0xffff_ffff_ffff_ffff }
+    }
+
+    #[inline]
+    pub fn eq(self, other: U256) -> bool {
+        self.w0 == other.w0 && self.w1 == other.w1 && self.w2 == other.w2 && self.w3 == other.w3
+    }
+
+    #[inline]
+    pub fn lt(self, other: U256) -> bool {
+        if self.w3 != other.w3 {
+            return self.w3 < other.w3;
+        }
+        if self.w2 != other.w2 {
+            return self.w2 < other.w2;
+        }
+        if self.w1 != other.w1 {
+            return self.w1 < other.w1;
+        }
+        self.w0 < other.w0
+    }
+
+    #[inline]
+    pub fn gt(self, other: U256) -> bool {
+        other.lt(self)
+    }
+
+    #[inline]
+    pub fn le(self, other: U256) -> bool {
+        !other.lt(self)
+    }
+
+    #[inline]
+    pub fn ge(self, other: U256) -> bool {
+        !self.lt(other)
+    }
+
+    /// The sum modulo 2^256, and whether it wrapped.
+    #[inline]
+    pub fn overflowing_add(self, other: U256) -> (U256, bool) {
+        let (w0, c0) = self.w0.carrying_add(other.w0, false);
+        let (w1, c1) = self.w1.carrying_add(other.w1, c0);
+        let (w2, c2) = self.w2.carrying_add(other.w2, c1);
+        let (w3, c3) = self.w3.carrying_add(other.w3, c2);
+        (U256 { w0, w1, w2, w3 }, c3)
+    }
+
+    /// ADD: the sum modulo 2^256.
+    #[inline]
+    pub fn add(self, other: U256) -> U256 {
+        self.overflowing_add(other).0
+    }
+
+    /// The difference modulo 2^256, and whether it borrowed.
+    #[inline]
+    pub fn overflowing_sub(self, other: U256) -> (U256, bool) {
+        let (w0, b0) = self.w0.borrowing_sub(other.w0, false);
+        let (w1, b1) = self.w1.borrowing_sub(other.w1, b0);
+        let (w2, b2) = self.w2.borrowing_sub(other.w2, b1);
+        let (w3, b3) = self.w3.borrowing_sub(other.w3, b2);
+        (U256 { w0, w1, w2, w3 }, b3)
+    }
+
+    /// SUB: the difference modulo 2^256.
+    #[inline]
+    pub fn sub(self, other: U256) -> U256 {
+        self.overflowing_sub(other).0
+    }
+
+    /// The sum, or `None` when it does not fit.
+    #[inline]
+    pub fn checked_add(self, other: U256) -> Option<U256> {
+        let (sum, carry) = self.overflowing_add(other);
+        if carry { None } else { Some(sum) }
+    }
+
+    /// The difference, or `None` when `other` is larger.
+    #[inline]
+    pub fn checked_sub(self, other: U256) -> Option<U256> {
+        let (difference, borrow) = self.overflowing_sub(other);
+        if borrow { None } else { Some(difference) }
+    }
+
+    /// MUL: the product modulo 2^256.
+    pub fn mul(self, other: U256) -> U256 {
+        let (r0, c) = self.w0.carrying_mul_add(other.w0, 0, 0);
+        let (r1, c) = self.w0.carrying_mul_add(other.w1, c, 0);
+        let (r2, c) = self.w0.carrying_mul_add(other.w2, c, 0);
+        let r3 = self.w0.wrapping_mul(other.w3).wrapping_add(c);
+
+        let (r1, c) = self.w1.carrying_mul_add(other.w0, r1, 0);
+        let (r2, c) = self.w1.carrying_mul_add(other.w1, r2, c);
+        let r3 = r3.wrapping_add(self.w1.wrapping_mul(other.w2)).wrapping_add(c);
+
+        let (r2, c) = self.w2.carrying_mul_add(other.w0, r2, 0);
+        let r3 = r3.wrapping_add(self.w2.wrapping_mul(other.w1)).wrapping_add(c);
+
+        let r3 = r3.wrapping_add(self.w3.wrapping_mul(other.w0));
+        U256 { w0: r0, w1: r1, w2: r2, w3: r3 }
+    }
+
+    /// The product, or `None` when it does not fit.
+    pub fn checked_mul(self, other: U256) -> Option<U256> {
+        let product = self.mul_wide(other);
+        if product.hi.is_zero() { Some(product.lo) } else { None }
+    }
+}

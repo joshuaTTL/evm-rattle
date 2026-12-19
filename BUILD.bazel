@@ -1,0 +1,24 @@
+load("@rattle//bazel:choice.bzl", "choice")
+
+# `--define=variant=NAME` chooses the interpreter that `evm-rattle` is built over.
+choice(
+    name = "variant",
+    values = [
+        "reference",
+        "fast",
+    ],
+)
+
+config_setting(
+    name = "fast",
+    flag_values = {":variant": "fast"},
+)
+
+alias(
+    name = "engine",
+    actual = select({
+        ":fast": "//interp:engine",
+        "//conditions:default": "//reference:engine",
+    }),
+    visibility = ["//visibility:public"],
+)

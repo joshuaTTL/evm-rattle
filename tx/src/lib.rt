@@ -1,0 +1,521 @@
+//! One transaction, end to end: the specification's `validate_transaction`, `check_transaction`
+//! and `process_transaction`, for a block that holds nothing else.
+//!
+//! The checks that need no state are in `prepare`, and those that read the sender's account are in
+//! `run`. The specification interleaves them, which only changes which reason a transaction with
+//! two faults is rejected for.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use common::{Authorization, Env, MAX_INIT_CODE_SIZE, Message, SECP256K1N, SECP256K1N_HALF, Status};
+use host::Host;
+use u256::U256;
+
+const TX_BASE: u64 = 21000;
+const TX_CREATE: u64 = 32000;
+const TX_DATA_TOKEN_STANDARD: u64 = 4;
+const TX_DATA_TOKEN_FLOOR: u64 = 10;
+const TX_ACCESS_LIST_ADDRESS: u64 = 2400;
+const TX_ACCESS_LIST_STORAGE_KEY: u64 = 1900;
+const TX_MAX_GAS_LIMIT: u64 = 16777216;
+const AUTH_PER_EMPTY_ACCOUNT: u64 = 25000;
+const GAS_PER_BLOB: u64 = 131072;
+const BLOB_SCHEDULE_MAX: u64 = 9;
+const MAX_BLOB_GAS_PER_BLOCK: u64 = BLOB_SCHEDULE_MAX * GAS_PER_BLOB;
+const BLOB_COUNT_LIMIT: usize = 6;
+const BLOB_MIN_GASPRICE: u64 = 1;
+const BLOB_BASE_FEE_UPDATE_FRACTION: u64 = 5007716;
+
+/// Why a transaction is rejected.
+pub const INTRINSIC_GAS_TOO_LOW: u32 = 1;
+pub const INITCODE_TOO_LARGE: u32 = 2;
+pub const GAS_LIMIT_EXCEEDS_MAXIMUM: u32 = 3;
+pub const NONCE_IS_MAX: u32 = 4;
+pub const PRIORITY_FEE_ABOVE_MAX_FEE: u32 = 5;
+pub const GAS_LIMIT_EXCEEDS_BLOCK: u32 = 6;
+pub const BLOB_GAS_EXCEEDED: u32 = 7;
+pub const WRONG_CHAIN_ID: u32 = 8;
+pub const INVALID_SIGNATURE: u32 = 9;
+pub const MAX_FEE_BELOW_BASE_FEE: u32 = 10;
+pub const BLOB_COUNT_ZERO: u32 = 11;
+pub const BLOB_COUNT_EXCEEDED: u32 = 12;
+pub const BLOB_HASH_VERSION: u32 = 13;
+pub const MAX_FEE_PER_BLOB_GAS_TOO_LOW: u32 = 14;
+pub const BLOB_TX_CREATION: u32 = 15;
+pub const SET_CODE_TX_CREATION: u32 = 16;
+pub const EMPTY_AUTHORIZATION_LIST: u32 = 17;
+pub const NONCE_TOO_LOW: u32 = 18;
+pub const NONCE_TOO_HIGH: u32 = 19;
+pub const INSUFFICIENT_FUNDS: u32 = 20;
+pub const SENDER_NOT_EOA: u32 = 21;
+pub const AUTHORIZATION_UNDECODABLE: u32 = 22;
+pub const UNKNOWN_TYPE: u32 = 23;
+
+pub struct Access {
+    pub address: U256,
+    pub keys: Vec<U256>,
+}
+
+/// A transaction as the job gives it. Fields that its type lacks are zero or empty.
+pub struct Transaction {
+    pub tx_type: u8,
+    pub sender: U256,
+    pub to: Option<U256>,
+    pub nonce: U256,
+    pub gas_limit: U256,
+    pub value: U256,
+    pub gas_price: U256,
+    pub max_fee_per_gas: U256,
+    pub max_priority_fee_per_gas: U256,
+    pub max_fee_per_blob_gas: U256,
+    pub data: Vec<u8>,
+    pub access_list: Vec<Access>,
+    pub blob_hashes: Vec<U256>,
+    pub authorizations: Vec<Authorization>,
+    pub has_signature: bool,
+    pub sig_v: U256,
+    pub sig_r: U256,
+    pub sig_s: U256,
+    pub chain_id: U256,
+}
+
+/// The block that the transaction is in.
+pub struct Block {
+    pub chain_id: U256,
+    pub coinbase: U256,
+    pub number: u64,
+    pub timestamp: U256,
+    pub gas_limit: U256,
+    pub base_fee: U256,
+    pub prev_randao: U256,
+    pub excess_blob_gas: U256,
+    pub block_hashes: Vec<U256>,
+}
+
+/// A transaction that passed the checks that need no state.
+pub struct Prepared {
+    pub env: Env,
+    /// The transaction's gas limit.
+    gas: u64,
+    intrinsic_regular: u64,
+    calldata_floor: u64,
+    /// The most that the sender can be charged for gas, if that fits in a word.
+    max_gas_fee: Option<U256>,
+    /// What the sender is charged for blobs.
+    blob_gas_fee: U256,
+}
+
+/// What an included transaction leaves, beside the state in the host.
+pub struct Receipt {
+    pub status: Status,
+    /// The gas used, after refunds and the calldata floor.
+    pub gas_used: u64,
+    pub output: Vec<u8>,
+}
+
+pub enum Failure {
+    /// The transaction is invalid, with one of the reasons above. The state is untouched.
+    Rejected(u32),
+    /// Execution reached something out of scope.
+    Unsupported(u32),
+}
+
+/// `ceil32(len) // 32`
+fn words(len: usize) -> u64 {
+    ((len as u64) + 31) / 32
+}
+
+/// `taylor_exponential(factor, numerator, denominator)`: an approximation of
+/// `factor * e ** (numerator / denominator)`. A value that does not fit in a word gives the
+/// largest word: the specification has no such blob gas price, since it could not push it.
+fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> U256 {
+    let mut i = U256::ONE;
+    let mut output = U256::ZERO;
+    let Some(mut accumulated) = factor.checked_mul(denominator) else {
+        return U256::MAX;
+    };
+    while !accumulated.is_zero() {
+        let Some(sum) = output.checked_add(accumulated) else {
+            return U256::MAX;
+        };
+        output = sum;
+        let Some(scaled) = accumulated.checked_mul(numerator) else {
+            return U256::MAX;
+        };
+        let Some(divisor) = denominator.checked_mul(i) else {
+            return U256::MAX;
+        };
+        accumulated = scaled.div(divisor);
+        i = i.add(U256::ONE);
+    }
+    output.div(denominator)
+}
+
+/// `calculate_blob_gas_price`
+pub fn blob_gas_price(excess_blob_gas: U256) -> U256 {
+    taylor_exponential(
+        U256::from_u64(BLOB_MIN_GASPRICE),
+        excess_blob_gas,
+        U256::from_u64(BLOB_BASE_FEE_UPDATE_FRACTION),
+    )
+}
+
+/// `calculate_intrinsic_cost`: the regular cost and the calldata floor.
+fn intrinsic_cost(tx: &Transaction) -> (u64, u64) {
+    let mut zeros = 0u64;
+    let mut i = 0;
+    while i < tx.data.len() {
+        if tx.data[i] == 0 {
+            zeros += 1;
+        }
+        i += 1;
+    }
+    let non_zeros = (tx.data.len() as u64) - zeros;
+    let tokens = zeros + non_zeros * 4;
+    let floor = tokens * TX_DATA_TOKEN_FLOOR + TX_BASE;
+    let data_cost = tokens * TX_DATA_TOKEN_STANDARD;
+    let create_cost = match tx.to {
+        None => TX_CREATE + 2 * words(tx.data.len()),
+        Some(_) => 0,
+    };
+    let mut access_list_cost = 0u64;
+    let mut i = 0;
+    while i < tx.access_list.len() {
+        access_list_cost += TX_ACCESS_LIST_ADDRESS;
+        access_list_cost += (tx.access_list[i].keys.len() as u64) * TX_ACCESS_LIST_STORAGE_KEY;
+        i += 1;
+    }
+    let auth_cost = if tx.tx_type == 4 { AUTH_PER_EMPTY_ACCOUNT * (tx.authorizations.len() as u64) } else { 0 };
+    (TX_BASE + data_cost + create_cost + access_list_cost + auth_cost, floor)
+}
+
+/// The checks of `chain_id` and `recover_sender` that come before the recovery itself.
+fn check_signature(block: &Block, tx: &Transaction) -> Result<(), u32> {
+    if tx.tx_type == 0 {
+        let v = tx.sig_v;
+        let pre_155 = v.eq(U256::from_u64(27)) || v.eq(U256::from_u64(28));
+        if !pre_155 {
+            if v.lt(U256::from_u64(35)) {
+                return Err(INVALID_SIGNATURE);
+            }
+            let chain_id = U256::shr(U256::ONE, v.sub(U256::from_u64(35)));
+            if !chain_id.fits_u64() {
+                return Err(INVALID_SIGNATURE);
+            }
+            if !chain_id.eq(block.chain_id) {
+                return Err(WRONG_CHAIN_ID);
+            }
+        }
+    } else if !(tx.sig_v.is_zero() || tx.sig_v.eq(U256::ONE)) {
+        return Err(INVALID_SIGNATURE);
+    }
+    if tx.sig_r.is_zero() || tx.sig_r.ge(SECP256K1N) {
+        return Err(INVALID_SIGNATURE);
+    }
+    if tx.sig_s.is_zero() || tx.sig_s.gt(SECP256K1N_HALF) {
+        return Err(INVALID_SIGNATURE);
+    }
+    Ok(())
+}
+
+fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
+    let mut copy = Vec::new();
+    let mut i = 0;
+    while i < list.len() {
+        let a = &list[i];
+        copy.push(Authorization {
+            chain_id: a.chain_id,
+            address: a.address,
+            nonce: a.nonce,
+            y_parity: a.y_parity,
+            r: a.r,
+            s: a.s,
+            signer: a.signer,
+        });
+        i += 1;
+    }
+    copy
+}
+
+/// `validate_transaction`, and the part of `check_transaction` that reads no account.
+pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
+    if tx.tx_type > 4 {
+        return Err(UNKNOWN_TYPE);
+    }
+    // A tuple whose nonce or y_parity is out of its type's range can't be decoded.
+    let mut i = 0;
+    while i < tx.authorizations.len() {
+        let a = &tx.authorizations[i];
+        if !a.nonce.fits_u64() || !(a.y_parity.fits_u64() && a.y_parity.w0 < 256) {
+            return Err(AUTHORIZATION_UNDECODABLE);
+        }
+        i += 1;
+    }
+
+    // validate_transaction
+    let (regular, floor) = intrinsic_cost(tx);
+    let needed = if regular > floor { regular } else { floor };
+    if tx.gas_limit.lt(U256::from_u64(needed)) {
+        return Err(INTRINSIC_GAS_TOO_LOW);
+    }
+    if tx.to.is_none() && tx.data.len() > MAX_INIT_CODE_SIZE {
+        return Err(INITCODE_TOO_LARGE);
+    }
+    if tx.gas_limit.gt(U256::from_u64(TX_MAX_GAS_LIMIT)) {
+        return Err(GAS_LIMIT_EXCEEDS_MAXIMUM);
+    }
+    let gas = tx.gas_limit.w0;
+    if !tx.nonce.fits_u64() || tx.nonce.w0 == 0xffff_ffff_ffff_ffff {
+        return Err(NONCE_IS_MAX);
+    }
+    let fee_market = tx.tx_type >= 2;
+    if fee_market && tx.max_fee_per_gas.lt(tx.max_priority_fee_per_gas) {
+        return Err(PRIORITY_FEE_ABOVE_MAX_FEE);
+    }
+
+    // check_transaction
+    if tx.gas_limit.gt(block.gas_limit) {
+        return Err(GAS_LIMIT_EXCEEDS_BLOCK);
+    }
+    let blob_gas_used = if tx.tx_type == 3 { GAS_PER_BLOB * (tx.blob_hashes.len() as u64) } else { 0 };
+    if blob_gas_used > MAX_BLOB_GAS_PER_BLOCK {
+        return Err(BLOB_GAS_EXCEEDED);
+    }
+    if tx.tx_type != 0 && !tx.chain_id.eq(block.chain_id) {
+        return Err(WRONG_CHAIN_ID);
+    }
+    if tx.has_signature {
+        check_signature(block, tx)?;
+    }
+
+    let gas_word = U256::from_u64(gas);
+    let effective_gas_price;
+    let mut max_gas_fee;
+    if fee_market {
+        if tx.max_fee_per_gas.lt(block.base_fee) {
+            return Err(MAX_FEE_BELOW_BASE_FEE);
+        }
+        let room = tx.max_fee_per_gas.sub(block.base_fee);
+        let priority = if tx.max_priority_fee_per_gas.lt(room) { tx.max_priority_fee_per_gas } else { room };
+        effective_gas_price = priority.add(block.base_fee);
+        max_gas_fee = gas_word.checked_mul(tx.max_fee_per_gas);
+    } else {
+        if tx.gas_price.lt(block.base_fee) {
+            return Err(MAX_FEE_BELOW_BASE_FEE);
+        }
+        effective_gas_price = tx.gas_price;
+        max_gas_fee = gas_word.checked_mul(tx.gas_price);
+    }
+
+    let price_of_blob_gas = blob_gas_price(block.excess_blob_gas);
+    let mut blob_gas_fee = U256::ZERO;
+    if tx.tx_type == 3 {
+        if tx.blob_hashes.len() == 0 {
+            return Err(BLOB_COUNT_ZERO);
+        }
+        if tx.blob_hashes.len() > BLOB_COUNT_LIMIT {
+            return Err(BLOB_COUNT_EXCEEDED);
+        }
+        let mut i = 0;
+        while i < tx.blob_hashes.len() {
+            // The version is the first byte, which has to be 0x01.
+            if tx.blob_hashes[i].w3 >> 56 != 1 {
+                return Err(BLOB_HASH_VERSION);
+            }
+            i += 1;
+        }
+        if tx.max_fee_per_blob_gas.lt(price_of_blob_gas) {
+            return Err(MAX_FEE_PER_BLOB_GAS_TOO_LOW);
+        }
+        let blob_gas = U256::from_u64(blob_gas_used);
+        max_gas_fee = match (max_gas_fee, blob_gas.checked_mul(tx.max_fee_per_blob_gas)) {
+            (Some(fee), Some(more)) => fee.checked_add(more),
+            _ => None,
+        };
+        // No more than the product above, which fits.
+        blob_gas_fee = blob_gas.mul(price_of_blob_gas);
+    }
+    if tx.to.is_none() {
+        if tx.tx_type == 3 {
+            return Err(BLOB_TX_CREATION);
+        }
+        if tx.tx_type == 4 {
+            return Err(SET_CODE_TX_CREATION);
+        }
+    }
+    if tx.tx_type == 4 && tx.authorizations.len() == 0 {
+        return Err(EMPTY_AUTHORIZATION_LIST);
+    }
+
+    let mut blob_hashes = Vec::new();
+    let mut i = 0;
+    while i < tx.blob_hashes.len() {
+        blob_hashes.push(tx.blob_hashes[i]);
+        i += 1;
+    }
+    let mut block_hashes = Vec::new();
+    let mut i = 0;
+    while i < block.block_hashes.len() {
+        block_hashes.push(block.block_hashes[i]);
+        i += 1;
+    }
+    let env = Env {
+        chain_id: block.chain_id,
+        coinbase: block.coinbase,
+        number: block.number,
+        timestamp: block.timestamp,
+        block_gas_limit: block.gas_limit,
+        base_fee: block.base_fee,
+        prev_randao: block.prev_randao,
+        excess_blob_gas: block.excess_blob_gas,
+        blob_gas_price: price_of_blob_gas,
+        block_hashes,
+        origin: tx.sender,
+        gas_price: effective_gas_price,
+        blob_hashes,
+        authorizations: copy_authorizations(&tx.authorizations),
+    };
+    Ok(Prepared { env, gas, intrinsic_regular: regular, calldata_floor: floor, max_gas_fee, blob_gas_fee })
+}
+
+/// The rest of `check_transaction`, and `process_transaction`.
+/// On a failure the host is as it was.
+pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Receipt, Failure> {
+    let env = &prepared.env;
+    let sender = host.index_of(tx.sender);
+
+    // check_transaction: the sender's account
+    let nonce = host.nonce(sender);
+    if nonce > tx.nonce.w0 {
+        return Err(Failure::Rejected(NONCE_TOO_LOW));
+    }
+    if nonce < tx.nonce.w0 {
+        return Err(Failure::Rejected(NONCE_TOO_HIGH));
+    }
+    let owed = match prepared.max_gas_fee {
+        Some(fee) => fee.checked_add(tx.value),
+        None => None,
+    };
+    match owed {
+        Some(owed) => {
+            if host.balance(sender).lt(owed) {
+                return Err(Failure::Rejected(INSUFFICIENT_FUNDS));
+            }
+        }
+        None => return Err(Failure::Rejected(INSUFFICIENT_FUNDS)),
+    }
+    let sender_code = host.code(sender);
+    if sender_code.len() != 0 && !engine::is_valid_delegation(&sender_code) {
+        return Err(Failure::Rejected(SENDER_NOT_EOA));
+    }
+
+    // process_transaction
+    let start = host.checkpoint();
+    let gas_word = U256::from_u64(prepared.gas);
+    let effective_gas_fee = gas_word.mul(env.gas_price);
+    let gas = prepared.gas - prepared.intrinsic_regular;
+    host.increment_nonce(sender);
+    let balance_after = host.balance(sender).sub(effective_gas_fee).sub(prepared.blob_gas_fee);
+    host.set_balance(sender, balance_after);
+
+    // The accessed sets: the coinbase, the access list, the origin, the precompiled contracts and
+    // the target.
+    let coinbase = host.index_of(env.coinbase);
+    host.warm_account(coinbase);
+    let mut i = 0;
+    while i < tx.access_list.len() {
+        let access = &tx.access_list[i];
+        let index = host.index_of(access.address);
+        host.warm_account(index);
+        let mut k = 0;
+        while k < access.keys.len() {
+            host.warm_slot(index, access.keys[k]);
+            k += 1;
+        }
+        i += 1;
+    }
+    host.warm_account(sender);
+    let mut precompile = 1u64;
+    while precompile <= 0x11 {
+        let index = host.index_of(U256::from_u64(precompile));
+        host.warm_account(index);
+        precompile += 1;
+    }
+    let p256 = host.index_of(U256::from_u64(0x100));
+    host.warm_account(p256);
+
+    // prepare_message
+    let message = match tx.to {
+        None => {
+            let current_target = engine::create_address(tx.sender, host.nonce(sender) - 1);
+            Message {
+                caller: tx.sender,
+                is_create: true,
+                current_target,
+                gas,
+                value: tx.value,
+                data: Vec::new(),
+                code_address: None,
+                code: tx.data.clone(),
+                depth: 0,
+                should_transfer_value: true,
+                is_static: false,
+                disable_precompiles: false,
+            }
+        }
+        Some(to) => {
+            let index = host.index_of(to);
+            Message {
+                caller: tx.sender,
+                is_create: false,
+                current_target: to,
+                gas,
+                value: tx.value,
+                data: tx.data.clone(),
+                code_address: Some(to),
+                code: host.code(index),
+                depth: 0,
+                should_transfer_value: true,
+                is_static: false,
+                disable_precompiles: false,
+            }
+        }
+    };
+    let target = host.index_of(message.current_target);
+    host.warm_account(target);
+
+    let output = match engine::process_message_call(host, env, message) {
+        Ok(output) => output,
+        Err(unsupported) => {
+            host.revert(start);
+            return Err(Failure::Unsupported(unsupported.reason));
+        }
+    };
+
+    // Refunds and fees
+    let used_before_refund = prepared.gas - output.gas_left;
+    let counter = if host.refund > 0 { host.refund as u64 } else { 0 };
+    let fifth = used_before_refund / 5;
+    let refund = if fifth < counter { fifth } else { counter };
+    let mut used = used_before_refund - refund;
+    if used < prepared.calldata_floor {
+        used = prepared.calldata_floor;
+    }
+    let gas_left = prepared.gas - used;
+    let refund_amount = U256::from_u64(gas_left).mul(env.gas_price);
+    let priority_fee_per_gas = env.gas_price.sub(env.base_fee);
+    let transaction_fee = U256::from_u64(used).mul(priority_fee_per_gas);
+    host.add_balance(sender, refund_amount);
+    host.add_balance(coinbase, transaction_fee);
+
+    // The accounts that SELFDESTRUCT marked
+    let mut i = 0;
+    while i < host.doomed.len() {
+        let index = host.doomed[i];
+        host.destroy_account(index);
+        i += 1;
+    }
+
+    Ok(Receipt { status: output.status, gas_used: used, output: output.output })
+}

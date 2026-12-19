@@ -1,0 +1,136 @@
+//! Bitwise opcodes and shifts.
+
+use crate::U256;
+
+impl U256 {
+    #[inline]
+    pub fn limbs(self) -> [u64; 4] {
+        [self.w0, self.w1, self.w2, self.w3]
+    }
+
+    #[inline]
+    pub fn from_limbs(w: [u64; 4]) -> U256 {
+        U256 { w0: w[0], w1: w[1], w2: w[2], w3: w[3] }
+    }
+
+    /// AND
+    #[inline]
+    pub fn and(self, other: U256) -> U256 {
+        U256 { w0: self.w0 & other.w0, w1: self.w1 & other.w1, w2: self.w2 & other.w2, w3: self.w3 & other.w3 }
+    }
+
+    /// OR
+    #[inline]
+    pub fn or(self, other: U256) -> U256 {
+        U256 { w0: self.w0 | other.w0, w1: self.w1 | other.w1, w2: self.w2 | other.w2, w3: self.w3 | other.w3 }
+    }
+
+    /// XOR
+    #[inline]
+    pub fn xor(self, other: U256) -> U256 {
+        U256 { w0: self.w0 ^ other.w0, w1: self.w1 ^ other.w1, w2: self.w2 ^ other.w2, w3: self.w3 ^ other.w3 }
+    }
+
+    /// NOT
+    #[inline]
+    pub fn not(self) -> U256 {
+        U256 { w0: !self.w0, w1: !self.w1, w2: !self.w2, w3: !self.w3 }
+    }
+
+    /// How many bits the value needs: 0 for zero, 256 for a value with the top bit set.
+    pub fn bit_length(self) -> u32 {
+        if self.w3 != 0 {
+            256 - self.w3.leading_zeros()
+        } else if self.w2 != 0 {
+            192 - self.w2.leading_zeros()
+        } else if self.w1 != 0 {
+            128 - self.w1.leading_zeros()
+        } else {
+            64 - self.w0.leading_zeros()
+        }
+    }
+
+    /// CLZ: the number of leading zero bits, 256 for zero.
+    pub fn clz(self) -> U256 {
+        U256::from_u64((256 - self.bit_length()) as u64)
+    }
+
+    /// Whether bit `index` is set, for `index < 256`.
+    #[inline]
+    pub fn bit(self, index: u32) -> bool {
+        let limb = if index < 64 {
+            self.w0
+        } else if index < 128 {
+            self.w1
+        } else if index < 192 {
+            self.w2
+        } else {
+            self.w3
+        };
+        (limb >> (index % 64)) & 1 == 1
+    }
+
+    /// The value times `2^shift` modulo 2^256, for `shift < 256`.
+    pub fn shl_bits(self, shift: u32) -> U256 {
+        let w = self.limbs();
+        let limbs = (shift / 64) as usize;
+        let bits = shift % 64;
+        let mut r = [0u64; 4];
+        let mut i = limbs;
+        while i < 4 {
+            let mut x = w[i - limbs] << bits;
+            if bits != 0 && i > limbs {
+                x |= w[i - limbs - 1] >> (64 - bits);
+            }
+            r[i] = x;
+            i += 1;
+        }
+        U256::from_limbs(r)
+    }
+
+    /// The value divided by `2^shift`, for `shift < 256`.
+    pub fn shr_bits(self, shift: u32) -> U256 {
+        let w = self.limbs();
+        let limbs = (shift / 64) as usize;
+        let bits = shift % 64;
+        let mut r = [0u64; 4];
+        let mut i = 0;
+        while i + limbs < 4 {
+            let mut x = w[i + limbs] >> bits;
+            if bits != 0 && i + limbs + 1 < 4 {
+                x |= w[i + limbs + 1] << (64 - bits);
+            }
+            r[i] = x;
+            i += 1;
+        }
+        U256::from_limbs(r)
+    }
+
+    /// SHL: `value * 2^shift` modulo 2^256.
+    pub fn shl(shift: U256, value: U256) -> U256 {
+        if shift.fits_u64() && shift.w0 < 256 {
+            value.shl_bits(shift.w0 as u32)
+        } else {
+            U256::ZERO
+        }
+    }
+
+    /// SHR: `value / 2^shift`.
+    pub fn shr(shift: U256, value: U256) -> U256 {
+        if shift.fits_u64() && shift.w0 < 256 {
+            value.shr_bits(shift.w0 as u32)
+        } else {
+            U256::ZERO
+        }
+    }
+
+    /// BYTE: byte `index` of `word`, counting from the most significant, or zero from 32 on.
+    pub fn byte(index: U256, word: U256) -> U256 {
+        if index.fits_u64() && index.w0 < 32 {
+            let shift = (31 - index.w0 as u32) * 8;
+            U256::from_u64(word.shr_bits(shift).w0 & 0xff)
+        } else {
+            U256::ZERO
+        }
+    }
+}

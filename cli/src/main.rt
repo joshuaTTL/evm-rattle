@@ -1,0 +1,153 @@
+//! `evm-rattle`: reads one job from standard input, executes its transaction by the rules of
+//! Ethereum's Osaka fork, and writes one result to standard output. See docs/FORMAT.md.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+mod job;
+mod result;
+
+use common::Status;
+use std::io;
+use tx::Failure;
+
+/// The exit statuses.
+const DONE: u8 = 0;
+const CALL_FAILED: u8 = 1;
+const EXIT_UNSUPPORTED: u8 = 2;
+const EXIT_MALFORMED: u8 = 3;
+
+/// Each read has so much room.
+const ROOM: usize = 1 << 18;
+
+fn read_input() -> Option<Vec<u8>> {
+    let mut buffer: Vec<u8> = Vec::new();
+    buffer.resize(2 * ROOM, 0);
+    let mut filled = 0;
+    loop {
+        if buffer.len() - filled < ROOM {
+            let grown = buffer.len() * 2;
+            buffer.resize(grown, 0);
+        }
+        let Ok(count) = io::read(0, &mut buffer[filled..]) else {
+            return None;
+        };
+        if count == 0 {
+            buffer.truncate(filled);
+            return Some(buffer);
+        }
+        filled += count;
+    }
+}
+
+fn write_output(output: &[u8]) -> bool {
+    let mut waiting = output;
+    while waiting.len() > 0 {
+        let Ok(count) = io::write(1, waiting) else {
+            return false;
+        };
+        waiting = &waiting[count..];
+    }
+    true
+}
+
+fn rejection(reason: u32) -> &'static str {
+    match reason {
+        tx::INTRINSIC_GAS_TOO_LOW => "intrinsic-gas-too-low",
+        tx::INITCODE_TOO_LARGE => "initcode-too-large",
+        tx::GAS_LIMIT_EXCEEDS_MAXIMUM => "gas-limit-exceeds-maximum",
+        tx::NONCE_IS_MAX => "nonce-is-max",
+        tx::PRIORITY_FEE_ABOVE_MAX_FEE => "priority-fee-above-max-fee",
+        tx::GAS_LIMIT_EXCEEDS_BLOCK => "gas-limit-exceeds-block",
+        tx::BLOB_GAS_EXCEEDED => "blob-gas-exceeded",
+        tx::WRONG_CHAIN_ID => "wrong-chain-id",
+        tx::INVALID_SIGNATURE => "invalid-signature",
+        tx::MAX_FEE_BELOW_BASE_FEE => "max-fee-below-base-fee",
+        tx::BLOB_COUNT_ZERO => "blob-count-zero",
+        tx::BLOB_COUNT_EXCEEDED => "blob-count-exceeded",
+        tx::BLOB_HASH_VERSION => "blob-hash-version",
+        tx::MAX_FEE_PER_BLOB_GAS_TOO_LOW => "max-fee-per-blob-gas-too-low",
+        tx::BLOB_TX_CREATION => "blob-tx-creation",
+        tx::SET_CODE_TX_CREATION => "set-code-tx-creation",
+        tx::EMPTY_AUTHORIZATION_LIST => "empty-authorization-list",
+        tx::NONCE_TOO_LOW => "nonce-too-low",
+        tx::NONCE_TOO_HIGH => "nonce-too-high",
+        tx::INSUFFICIENT_FUNDS => "insufficient-funds",
+        tx::SENDER_NOT_EOA => "sender-not-eoa",
+        tx::AUTHORIZATION_UNDECODABLE => "authorization-undecodable",
+        _ => "unknown-transaction-type",
+    }
+}
+
+fn unsupported(reason: u32) -> &'static str {
+    match reason {
+        precompiles::ECRECOVER => "precompile-ecrecover",
+        precompiles::BN254_ADD => "precompile-bn254-add",
+        precompiles::BN254_MUL => "precompile-bn254-mul",
+        precompiles::BN254_PAIRING => "precompile-bn254-pairing",
+        precompiles::KZG_POINT_EVALUATION => "precompile-kzg-point-evaluation",
+        precompiles::BLS12_381 => "precompile-bls12-381",
+        precompiles::P256VERIFY => "precompile-p256verify",
+        _ => "authority-recovery",
+    }
+}
+
+fn halt(reason: u32) -> &'static str {
+    match reason {
+        common::HALT_OUT_OF_GAS => "out-of-gas",
+        common::HALT_STACK_UNDERFLOW => "stack-underflow",
+        common::HALT_STACK_OVERFLOW => "stack-overflow",
+        common::HALT_INVALID_OPCODE => "invalid-opcode",
+        common::HALT_INVALID_JUMP => "invalid-jump-destination",
+        common::HALT_WRITE_IN_STATIC => "write-in-static-context",
+        common::HALT_OUT_OF_BOUNDS_READ => "out-of-bounds-read",
+        common::HALT_INVALID_CONTRACT_PREFIX => "invalid-contract-prefix",
+        common::HALT_ADDRESS_COLLISION => "address-collision",
+        _ => "precompile-failure",
+    }
+}
+
+/// Runs the job's transaction `repeat` times from the same state, and gives the last result with
+/// its exit status.
+fn execute(input: Vec<u8>) -> (Vec<u8>, u8) {
+    let Some(job) = job::parse(input) else {
+        return (result::bare(result::MALFORMED, "malformed-job"), EXIT_MALFORMED);
+    };
+    let mut host = job.host;
+    let prepared = match tx::prepare(&job.block, &job.transaction) {
+        Ok(prepared) => prepared,
+        Err(reason) => return (result::bare(result::REJECTED, rejection(reason)), DONE),
+    };
+    let mut round = 1;
+    loop {
+        let start = host.checkpoint();
+        match tx::run(&mut host, &prepared, &job.transaction) {
+            Err(Failure::Rejected(reason)) => return (result::bare(result::REJECTED, rejection(reason)), DONE),
+            Err(Failure::Unsupported(reason)) => {
+                return (result::bare(result::UNSUPPORTED, unsupported(reason)), EXIT_UNSUPPORTED);
+            }
+            Ok(receipt) => {
+                if round == job.repeat {
+                    let (status, reason) = match receipt.status {
+                        Status::Success => (result::SUCCESS, ""),
+                        Status::Revert => (result::REVERT, "revert"),
+                        Status::Halt(reason) => (result::HALT, halt(reason)),
+                    };
+                    return (result::included(status, reason, receipt.gas_used, &receipt.output, &host), DONE);
+                }
+            }
+        }
+        host.revert(start);
+        round += 1;
+    }
+}
+
+fn main() -> u8
+    always io { ⊤ }
+{
+    let Some(input) = read_input() else {
+        return CALL_FAILED;
+    };
+    let (output, status) = execute(input);
+    if write_output(&output) { status } else { CALL_FAILED }
+}

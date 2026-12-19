@@ -1,0 +1,60 @@
+//! Words as 32 big-endian bytes.
+
+use crate::U256;
+
+impl U256 {
+    pub fn to_be_bytes(self) -> [u8; 32] {
+        let [a0, a1, a2, a3, a4, a5, a6, a7] = self.w3.to_be_bytes();
+        let [b0, b1, b2, b3, b4, b5, b6, b7] = self.w2.to_be_bytes();
+        let [c0, c1, c2, c3, c4, c5, c6, c7] = self.w1.to_be_bytes();
+        let [d0, d1, d2, d3, d4, d5, d6, d7] = self.w0.to_be_bytes();
+        [
+            a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1,
+            d2, d3, d4, d5, d6, d7,
+        ]
+    }
+
+    pub fn from_be_bytes(b: [u8; 32]) -> U256 {
+        let [
+            a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1,
+            d2, d3, d4, d5, d6, d7,
+        ] = b;
+        U256 {
+            w3: u64::from_be_bytes([a0, a1, a2, a3, a4, a5, a6, a7]),
+            w2: u64::from_be_bytes([b0, b1, b2, b3, b4, b5, b6, b7]),
+            w1: u64::from_be_bytes([c0, c1, c2, c3, c4, c5, c6, c7]),
+            w0: u64::from_be_bytes([d0, d1, d2, d3, d4, d5, d6, d7]),
+        }
+    }
+
+    /// The big-endian number in `bytes`. Bytes before the last 32 are ignored.
+    pub fn from_be_slice(bytes: &[u8]) -> U256 {
+        let mut buffer = [0u8; 32];
+        let len = bytes.len();
+        let count = if len < 32 { len } else { 32 };
+        let mut i = 0;
+        while i < count {
+            buffer[32 - count + i] = bytes[len - count + i];
+            i += 1;
+        }
+        U256::from_be_bytes(buffer)
+    }
+
+    /// The low 160 bits: what `to_address_masked` keeps.
+    #[inline]
+    pub fn low_160(self) -> U256 {
+        U256 { w0: self.w0, w1: self.w1, w2: self.w2 & 0xffff_ffff, w3: 0 }
+    }
+
+    /// The last 20 of the 32 big-endian bytes.
+    pub fn to_address_bytes(self) -> [u8; 20] {
+        let b = self.to_be_bytes();
+        let mut out = [0u8; 20];
+        let mut i = 0;
+        while i < 20 {
+            out[i] = b[12 + i];
+            i += 1;
+        }
+        out
+    }
+}

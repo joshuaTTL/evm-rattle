@@ -1,0 +1,286 @@
+//! DIV and MOD, and the 512-bit remainder behind ADDMOD and MULMOD.
+//!
+//! The quotient and remainder come from Knuth's algorithm D, which has no contract. Each answer is
+//! then checked by multiplying back, and only a checked answer is returned. An answer that fails the
+//! check is replaced by the one from plain binary long division.
+
+use crate::{U256, U512};
+
+/// How many of the limbs are in use: the index of the highest non-zero limb, plus one.
+fn significant(v: &[u64; 4]) -> usize {
+    if v[3] != 0 {
+        4
+    } else if v[2] != 0 {
+        3
+    } else if v[1] != 0 {
+        2
+    } else if v[0] != 0 {
+        1
+    } else {
+        0
+    }
+}
+
+#[inline]
+fn low_half(x: u128) -> u64 {
+    (x & 0xffff_ffff_ffff_ffff) as u64
+}
+
+const BASE: u128 = 1 << 64;
+
+/// Knuth's algorithm D: a guess at `(u / v, u % v)`, little-endian limbs. Zeros when `v` is zero.
+fn knuth(u: &[u64; 8], v: &[u64; 4]) -> ([u64; 8], [u64; 4]) {
+    let mut q = [0u64; 8];
+    let mut r = [0u64; 4];
+    let n = significant(v);
+    if n == 0 {
+        return (q, r);
+    }
+    if n == 1 {
+        let d = v[0] as u128;
+        let mut rem: u128 = 0;
+        let mut i = 8;
+        while i > 0 {
+            i -= 1;
+            let cur = (rem << 64) | (u[i] as u128);
+            q[i] = low_half(cur / d);
+            rem = cur % d;
+        }
+        r[0] = low_half(rem);
+        return (q, r);
+    }
+
+    // Normalize, so that the divisor's top bit is set.
+    let s = v[n - 1].leading_zeros();
+    let mut vn = [0u64; 4];
+    let mut un = [0u64; 9];
+    if s == 0 {
+        let mut i = 0;
+        while i < 4 {
+            vn[i] = v[i];
+            i += 1;
+        }
+        let mut i = 0;
+        while i < 8 {
+            un[i] = u[i];
+            i += 1;
+        }
+    } else {
+        let back = 64 - s;
+        vn[0] = v[0] << s;
+        let mut i = 1;
+        while i < 4 {
+            vn[i] = (v[i] << s) | (v[i - 1] >> back);
+            i += 1;
+        }
+        un[0] = u[0] << s;
+        let mut i = 1;
+        while i < 8 {
+            un[i] = (u[i] << s) | (u[i - 1] >> back);
+            i += 1;
+        }
+        un[8] = u[7] >> back;
+    }
+
+    let top = vn[n - 1] as u128;
+    let second = vn[n - 2] as u128;
+    let mut j = 9 - n;
+    while j > 0 {
+        j -= 1;
+        let num = ((un[j + n] as u128) << 64) | (un[j + n - 1] as u128);
+        let mut qhat = num / top;
+        let mut rhat = num % top;
+        loop {
+            if qhat >= BASE || qhat * second > ((rhat << 64) | (un[j + n - 2] as u128)) {
+                qhat -= 1;
+                rhat += top;
+                if rhat < BASE {
+                    continue;
+                }
+            }
+            break;
+        }
+        let mut digit = if qhat >= BASE { 0xffff_ffff_ffff_ffff } else { low_half(qhat) };
+
+        // Subtract digit * vn from the window un[j ..= j + n].
+        let mut carry = 0u64;
+        let mut borrow = false;
+        let mut i = 0;
+        while i < n {
+            let (low, high) = digit.carrying_mul(vn[i], carry);
+            carry = high;
+            let (difference, b) = un[i + j].borrowing_sub(low, borrow);
+            un[i + j] = difference;
+            borrow = b;
+            i += 1;
+        }
+        let (difference, b) = un[j + n].borrowing_sub(carry, borrow);
+        un[j + n] = difference;
+        if b {
+            // The digit was one too large: add the divisor back.
+            digit = digit.wrapping_sub(1);
+            let mut c = false;
+            let mut i = 0;
+            while i < n {
+                let (sum, c2) = un[i + j].carrying_add(vn[i], c);
+                un[i + j] = sum;
+                c = c2;
+                i += 1;
+            }
+            un[j + n] = un[j + n].wrapping_add(c as u64);
+        }
+        q[j] = digit;
+    }
+
+    // The remainder is the low n limbs, shifted back.
+    if s == 0 {
+        let mut i = 0;
+        while i < n {
+            r[i] = un[i];
+            i += 1;
+        }
+    } else {
+        let back = 64 - s;
+        let mut i = 0;
+        while i < n {
+            r[i] = (un[i] >> s) | (un[i + 1] << back);
+            i += 1;
+        }
+    }
+    (q, r)
+}
+
+/// Whether `q * d + r == n` over the naturals and `r < d`.
+fn checks(n: U256, d: U256, q: U256, r: U256) -> bool {
+    let product = q.mul_wide(d);
+    if !product.hi.is_zero() {
+        return false;
+    }
+    let (sum, carry) = product.lo.overflowing_add(r);
+    !carry && sum.eq(n) && r.lt(d)
+}
+
+/// Binary long division, one bit at a time. `d` is not zero.
+fn long_division(n: U256, d: U256) -> (U256, U256) {
+    let mut q = U256::ZERO;
+    let mut r = U256::ZERO;
+    let mut i = 256u32;
+    while i > 0 {
+        i -= 1;
+        let spill = r.is_negative();
+        r = r.shl_bits(1);
+        if n.bit(i) {
+            r.w0 |= 1;
+        }
+        if spill || r.ge(d) {
+            r = r.sub(d);
+            q = q.or(U256::ONE.shl_bits(i));
+        }
+    }
+    (q, r)
+}
+
+impl U256 {
+    /// `(self / d, self % d)`, and `(0, 0)` when `d` is zero.
+    pub fn div_rem(self, d: U256) -> (U256, U256) {
+        if d.is_zero() {
+            return (U256::ZERO, U256::ZERO);
+        }
+        if self.lt(d) {
+            return (U256::ZERO, self);
+        }
+        if self.fits_u64() {
+            // d <= self, so d fits too.
+            return (U256::from_u64(self.w0 / d.w0), U256::from_u64(self.w0 % d.w0));
+        }
+        let u = [self.w0, self.w1, self.w2, self.w3, 0, 0, 0, 0];
+        let (q8, r4) = knuth(&u, &d.limbs());
+        let q = U256 { w0: q8[0], w1: q8[1], w2: q8[2], w3: q8[3] };
+        let r = U256::from_limbs(r4);
+        if checks(self, d, q, r) { (q, r) } else { long_division(self, d) }
+    }
+
+    /// DIV: zero when `d` is zero.
+    #[inline]
+    pub fn div(self, d: U256) -> U256 {
+        self.div_rem(d).0
+    }
+
+    /// MOD: zero when `d` is zero.
+    #[inline]
+    pub fn rem(self, d: U256) -> U256 {
+        self.div_rem(d).1
+    }
+}
+
+/// `q * d`, in full: 12 limbs.
+fn mul_8_by_4(q: &[u64; 8], d: &[u64; 4]) -> [u64; 12] {
+    let mut p = [0u64; 12];
+    let mut i = 0;
+    while i < 8 {
+        let mut carry = 0u64;
+        let mut j = 0;
+        while j < 4 {
+            let (low, high) = q[i].carrying_mul_add(d[j], p[i + j], carry);
+            p[i + j] = low;
+            carry = high;
+            j += 1;
+        }
+        p[i + 4] = carry;
+        i += 1;
+    }
+    p
+}
+
+/// Whether `q * d + r == n` over the naturals and `r < d`.
+fn checks_wide(n: &[u64; 8], d: U256, q: &[u64; 8], r: U256) -> bool {
+    let p = mul_8_by_4(q, &d.limbs());
+    if (p[8] | p[9] | p[10] | p[11]) != 0 {
+        return false;
+    }
+    let rl = r.limbs();
+    let mut carry = false;
+    let mut same = true;
+    let mut i = 0;
+    while i < 8 {
+        let addend = if i < 4 { rl[i] } else { 0 };
+        let (sum, c) = p[i].carrying_add(addend, carry);
+        carry = c;
+        if sum != n[i] {
+            same = false;
+        }
+        i += 1;
+    }
+    same && !carry && r.lt(d)
+}
+
+/// Binary long division of a 512-bit number, keeping only the remainder. `d` is not zero.
+fn long_remainder(n: &[u64; 8], d: U256) -> U256 {
+    let mut r = U256::ZERO;
+    let mut i = 512usize;
+    while i > 0 {
+        i -= 1;
+        let spill = r.is_negative();
+        r = r.shl_bits(1);
+        if (n[i / 64] >> (i % 64)) & 1 == 1 {
+            r.w0 |= 1;
+        }
+        if spill || r.ge(d) {
+            r = r.sub(d);
+        }
+    }
+    r
+}
+
+impl U512 {
+    /// The remainder modulo `d`, and zero when `d` is zero.
+    pub fn rem(self, d: U256) -> U256 {
+        if d.is_zero() {
+            return U256::ZERO;
+        }
+        let n = self.limbs();
+        let (q, r4) = knuth(&n, &d.limbs());
+        let r = U256::from_limbs(r4);
+        if checks_wide(&n, d, &q, r) { r } else { long_remainder(&n, d) }
+    }
+}

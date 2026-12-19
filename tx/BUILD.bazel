@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "tx",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:engine",
+        "//common",
+        "//host",
+        "//u256",
+        "@rattle//library/std",
+    ],
+)

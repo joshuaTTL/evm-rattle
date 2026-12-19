@@ -1,0 +1,43 @@
+//! ADDMOD, MULMOD and EXP.
+
+use crate::{U256, U512};
+
+impl U256 {
+    /// ADDMOD: `(x + y) % z` without wrapping, zero when `z` is zero.
+    pub fn addmod(x: U256, y: U256, z: U256) -> U256 {
+        if z.is_zero() {
+            return U256::ZERO;
+        }
+        let (sum, carry) = x.overflowing_add(y);
+        if carry {
+            U512 { lo: sum, hi: U256::ONE }.rem(z)
+        } else {
+            sum.rem(z)
+        }
+    }
+
+    /// MULMOD: `(x * y) % z` without wrapping, zero when `z` is zero.
+    pub fn mulmod(x: U256, y: U256, z: U256) -> U256 {
+        if z.is_zero() {
+            return U256::ZERO;
+        }
+        let product = x.mul_wide(y);
+        if product.hi.is_zero() { product.lo.rem(z) } else { product.rem(z) }
+    }
+
+    /// EXP: `base ^ exponent` modulo 2^256.
+    pub fn exp(base: U256, exponent: U256) -> U256 {
+        let mut result = U256::ONE;
+        let mut power = base;
+        let bits = exponent.bit_length();
+        let mut i = 0;
+        while i < bits {
+            if exponent.bit(i) {
+                result = result.mul(power);
+            }
+            power = power.mul(power);
+            i += 1;
+        }
+        result
+    }
+}

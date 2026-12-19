@@ -1,0 +1,112 @@
+//! The precompiled contracts of Osaka. Identity, SHA-256, RIPEMD-160, the BLAKE2 compression
+//! function and modular exponentiation are implemented. The ones that need an elliptic curve are
+//! not: reaching one of them gives `Unsupported`.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+mod bigint;
+mod blake2;
+mod modexp;
+mod ripemd160;
+mod sha256;
+
+use u256::U256;
+
+pub use ripemd160::ripemd160;
+pub use sha256::sha256;
+
+/// Why a run can't be answered.
+pub const ECRECOVER: u32 = 1;
+pub const BN254_ADD: u32 = 2;
+pub const BN254_MUL: u32 = 3;
+pub const BN254_PAIRING: u32 = 4;
+pub const KZG_POINT_EVALUATION: u32 = 5;
+pub const BLS12_381: u32 = 6;
+pub const P256VERIFY: u32 = 7;
+
+pub enum Outcome {
+    /// The output. The gas left is beside it.
+    Success(Vec<u8>),
+    /// An exceptional halt: out of gas, or an input that the contract refuses.
+    Halt,
+    /// Out of scope, with one of the reasons above.
+    Unsupported(u32),
+}
+
+/// Whether the address is a precompiled contract's: 0x01 to 0x11, and 0x100.
+pub fn is_precompile(address: U256) -> bool {
+    address.fits_u64() && ((address.w0 >= 1 && address.w0 <= 0x11) || address.w0 == 0x100)
+}
+
+/// `ceil32(len) // 32`
+fn words(len: usize) -> u64 {
+    ((len as u64) + 31) / 32
+}
+
+/// Runs the precompiled contract at `address` (which `is_precompile`) with `gas`.
+/// Gives the gas left and the outcome.
+pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome) {
+    if address == 2 {
+        let cost = 60 + 12 * words(input.len());
+        if gas < cost {
+            return (0, Outcome::Halt);
+        }
+        let digest = sha256(input);
+        let mut output = Vec::new();
+        output.extend_from_slice(&digest);
+        return (gas - cost, Outcome::Success(output));
+    }
+    if address == 3 {
+        let cost = 600 + 120 * words(input.len());
+        if gas < cost {
+            return (0, Outcome::Halt);
+        }
+        let digest = ripemd160(input);
+        let mut output = Vec::new();
+        let mut i = 0;
+        while i < 12 {
+            output.push(0);
+            i += 1;
+        }
+        output.extend_from_slice(&digest);
+        return (gas - cost, Outcome::Success(output));
+    }
+    if address == 4 {
+        let cost = 15 + 3 * words(input.len());
+        if gas < cost {
+            return (0, Outcome::Halt);
+        }
+        let mut output = Vec::new();
+        output.extend_from_slice(input);
+        return (gas - cost, Outcome::Success(output));
+    }
+    if address == 5 {
+        return modexp::run(input, gas);
+    }
+    if address == 9 {
+        return blake2::run(input, gas);
+    }
+
+    // The rest need curve arithmetic. Each charges at least `floor` before it looks at the input,
+    // so with less gas the answer is an exceptional halt, whatever the input.
+    let (floor, reason) = if address == 1 {
+        (3000, ECRECOVER)
+    } else if address == 6 {
+        (150, BN254_ADD)
+    } else if address == 7 {
+        (6000, BN254_MUL)
+    } else if address == 8 {
+        (45000, BN254_PAIRING)
+    } else if address == 10 {
+        (50000, KZG_POINT_EVALUATION)
+    } else if address == 0x100 {
+        (6900, P256VERIFY)
+    } else {
+        (0, BLS12_381)
+    };
+    if gas < floor {
+        return (0, Outcome::Halt);
+    }
+    (0, Outcome::Unsupported(reason))
+}

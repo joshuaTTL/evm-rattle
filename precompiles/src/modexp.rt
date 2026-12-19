@@ -1,0 +1,103 @@
+//! MODEXP (EIP-198, with the gas of EIP-7883 and the size limit of EIP-7823).
+
+use crate::bigint;
+use crate::Outcome;
+use u256::U256;
+
+/// `buffer_read`: `size` bytes of `data` from `start`, padded with zeros on the right.
+fn read_padded(data: &[u8], start: usize, size: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut i = 0;
+    while i < size {
+        let at = start + i;
+        bytes.push(if at < data.len() { data[at] } else { 0 });
+        i += 1;
+    }
+    bytes
+}
+
+/// The length field at `start`, if it is at most 1024.
+fn length_at(data: &[u8], start: usize) -> Option<usize> {
+    let value = U256::from_be_slice(&read_padded(data, start, 32));
+    if value.fits_u64() && value.w0 <= 1024 { Some(value.w0 as usize) } else { None }
+}
+
+fn complexity(base_length: u64, modulus_length: u64) -> u64 {
+    let max_length = if base_length > modulus_length { base_length } else { modulus_length };
+    let words = (max_length + 7) / 8;
+    if max_length > 32 { 2 * words * words } else { 16 }
+}
+
+fn iterations(exponent_length: u64, exponent_head: U256) -> u64 {
+    let count = if exponent_length <= 32 && exponent_head.is_zero() {
+        0
+    } else if exponent_length <= 32 {
+        let bits = exponent_head.bit_length() as u64;
+        if bits > 0 { bits - 1 } else { 0 }
+    } else {
+        let length_part = 16 * (exponent_length - 32);
+        let bits = exponent_head.bit_length() as u64;
+        length_part + (if bits > 0 { bits - 1 } else { 0 })
+    };
+    if count > 1 { count } else { 1 }
+}
+
+/// `base ^ exponent % modulus`, as `modulus.len()` big-endian bytes. Zeros when the modulus is zero.
+fn power(base: &[u8], exponent: &[u8], modulus: &[u8]) -> Vec<u8> {
+    let mut m = bigint::from_be_bytes(modulus);
+    bigint::trim(&mut m);
+    if m.len() == 0 || (m.len() == 1 && m[0] == 1) {
+        return bigint::to_be_bytes(&m[0..0], modulus.len());
+    }
+    let b = bigint::rem(&bigint::from_be_bytes(base), &m);
+    let mut result = Vec::new();
+    result.push(1u64);
+    let mut started = false;
+    let mut i = 0;
+    while i < exponent.len() {
+        let byte = exponent[i];
+        let mut bit = 8;
+        while bit > 0 {
+            bit -= 1;
+            let set = (byte >> bit) & 1 == 1;
+            if started {
+                result = bigint::rem(&bigint::mul(&result, &result), &m);
+            }
+            if set {
+                started = true;
+                result = bigint::rem(&bigint::mul(&result, &b), &m);
+            }
+        }
+        i += 1;
+    }
+    bigint::to_be_bytes(&result, modulus.len())
+}
+
+/// The precompiled contract at 0x05. Gives the gas left and the outcome.
+pub fn run(input: &[u8], gas: u64) -> (u64, Outcome) {
+    let Some(base_length) = length_at(input, 0) else {
+        return (0, Outcome::Halt);
+    };
+    let Some(exponent_length) = length_at(input, 32) else {
+        return (0, Outcome::Halt);
+    };
+    let Some(modulus_length) = length_at(input, 64) else {
+        return (0, Outcome::Halt);
+    };
+    let exponent_start = 96 + base_length;
+    let head_size = if exponent_length < 32 { exponent_length } else { 32 };
+    let exponent_head = U256::from_be_slice(&read_padded(input, exponent_start, head_size));
+
+    let cost = complexity(base_length as u64, modulus_length as u64) * iterations(exponent_length as u64, exponent_head);
+    let cost = if cost > 500 { cost } else { 500 };
+    if gas < cost {
+        return (0, Outcome::Halt);
+    }
+    if base_length == 0 && modulus_length == 0 {
+        return (gas - cost, Outcome::Success(Vec::new()));
+    }
+    let base = read_padded(input, 96, base_length);
+    let exponent = read_padded(input, exponent_start, exponent_length);
+    let modulus = read_padded(input, exponent_start + exponent_length, modulus_length);
+    (gas - cost, Outcome::Success(power(&base, &exponent, &modulus)))
+}

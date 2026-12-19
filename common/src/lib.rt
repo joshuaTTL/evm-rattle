@@ -1,0 +1,123 @@
+//! The types that the transaction layer and both interpreters share: the environment, a message,
+//! and what running a message gives back.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use u256::U256;
+
+/// The specification's `STACK_DEPTH_LIMIT`.
+pub const STACK_DEPTH_LIMIT: u32 = 1024;
+pub const MAX_CODE_SIZE: usize = 24576;
+pub const MAX_INIT_CODE_SIZE: usize = 2 * MAX_CODE_SIZE;
+
+/// The order of the curve secp256k1, and half of it rounded down.
+pub const SECP256K1N: U256 = U256 {
+    w0: 0xbfd25e8cd0364141,
+    w1: 0xbaaedce6af48a03b,
+    w2: 0xfffffffffffffffe,
+    w3: 0xffffffffffffffff,
+};
+pub const SECP256K1N_HALF: U256 = U256 {
+    w0: 0xdfe92f46681b20a0,
+    w1: 0x5d576e7357a4501d,
+    w2: 0xffffffffffffffff,
+    w3: 0x7fffffffffffffff,
+};
+
+/// An EIP-7702 authorization tuple. `signer` is the authority, when the job supplies it.
+pub struct Authorization {
+    pub chain_id: U256,
+    pub address: U256,
+    pub nonce: U256,
+    pub y_parity: U256,
+    pub r: U256,
+    pub s: U256,
+    pub signer: Option<U256>,
+}
+
+/// The specification's `BlockEnvironment` and `TransactionEnvironment`, without the state.
+pub struct Env {
+    pub chain_id: U256,
+    pub coinbase: U256,
+    pub number: u64,
+    pub timestamp: U256,
+    pub block_gas_limit: U256,
+    pub base_fee: U256,
+    pub prev_randao: U256,
+    pub excess_blob_gas: U256,
+    /// `calculate_blob_gas_price(excess_blob_gas)`
+    pub blob_gas_price: U256,
+    /// The hashes of the blocks before this one, the most recent last.
+    pub block_hashes: Vec<U256>,
+    pub origin: U256,
+    /// The effective gas price.
+    pub gas_price: U256,
+    pub blob_hashes: Vec<U256>,
+    pub authorizations: Vec<Authorization>,
+}
+
+/// The specification's `Message`. Addresses are numbers below 2^160.
+pub struct Message {
+    pub caller: U256,
+    /// Whether the target is empty: a contract creation.
+    pub is_create: bool,
+    pub current_target: U256,
+    pub gas: u64,
+    pub value: U256,
+    pub data: Vec<u8>,
+    /// `None` for a creation.
+    pub code_address: Option<U256>,
+    pub code: Vec<u8>,
+    pub depth: u32,
+    pub should_transfer_value: bool,
+    pub is_static: bool,
+    pub disable_precompiles: bool,
+}
+
+/// How a frame ended.
+#[derive(Clone, Copy)]
+pub enum Status {
+    Success,
+    /// `REVERT`: the gas that is left is returned, and so is the output.
+    Revert,
+    /// An exceptional halt, with one of the `HALT_` reasons: all gas is consumed.
+    Halt(u32),
+}
+
+pub const HALT_OUT_OF_GAS: u32 = 1;
+pub const HALT_STACK_UNDERFLOW: u32 = 2;
+pub const HALT_STACK_OVERFLOW: u32 = 3;
+pub const HALT_INVALID_OPCODE: u32 = 4;
+pub const HALT_INVALID_JUMP: u32 = 5;
+pub const HALT_WRITE_IN_STATIC: u32 = 6;
+pub const HALT_OUT_OF_BOUNDS_READ: u32 = 7;
+pub const HALT_INVALID_CONTRACT_PREFIX: u32 = 8;
+pub const HALT_ADDRESS_COLLISION: u32 = 9;
+pub const HALT_PRECOMPILE: u32 = 10;
+
+/// Reasons for `Unsupported`, beside those of the crate `precompiles` (1 to 7).
+pub const UNSUPPORTED_AUTHORITY_RECOVERY: u32 = 8;
+
+/// What a frame leaves: the part of the specification's `Evm` that its caller reads.
+/// Logs, refunds, pending deletions and the accessed sets are in the host, which a failed frame
+/// has already rolled back.
+pub struct FrameResult {
+    pub status: Status,
+    pub gas_left: u64,
+    pub output: Vec<u8>,
+}
+
+/// Execution reached something out of scope, with the reason. There is no answer.
+pub struct Unsupported {
+    pub reason: u32,
+}
+
+impl Status {
+    pub fn is_success(self) -> bool {
+        match self {
+            Status::Success => true,
+            _ => false,
+        }
+    }
+}

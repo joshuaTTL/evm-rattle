@@ -1,0 +1,506 @@
+//! The state that one transaction runs against: accounts, storage, transient storage, warm sets,
+//! logs and the refund counter, with a journal that undoes everything back to a checkpoint.
+//!
+//! The specification copies the whole transaction state before each message and restores the copy
+//! when the message fails. Here every change is recorded in a journal instead, and a failed message
+//! is undone entry by entry. The observable state is the same.
+//!
+//! Accounts are addressed by their index in `accounts`. An entry is added the first time an address
+//! is looked at, with `exists` false, and entries are never removed, so an index stays valid.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use keccak::keccak256;
+use u256::U256;
+
+pub struct Slot {
+    pub key: U256,
+    /// The current value. Zero means that the slot is absent.
+    pub value: U256,
+    /// The value before the transaction.
+    pub original: U256,
+    /// Whether the slot is in the accessed set.
+    pub warm: bool,
+}
+
+pub struct Account {
+    /// The address, as a number below 2^160.
+    pub address: U256,
+    /// Whether the account is in the state. The other fields of an absent account are empty.
+    pub exists: bool,
+    pub nonce: u64,
+    pub balance: U256,
+    pub code: Vec<u8>,
+    pub storage: Vec<Slot>,
+    /// Whether the address is in the accessed set.
+    pub warm: bool,
+    /// Whether the account was created by this transaction.
+    pub created: bool,
+    /// Keccak-256 of `code`, when `hashed` is set.
+    code_hash: [u8; 32],
+    hashed: bool,
+}
+
+pub struct Log {
+    pub address: U256,
+    pub topics: Vec<U256>,
+    pub data: Vec<u8>,
+}
+
+struct Transient {
+    address: U256,
+    key: U256,
+    value: U256,
+}
+
+/// One undoable change.
+enum Entry {
+    /// The account's `exists`, `nonce` and `balance` were these.
+    Header(usize, bool, u64, U256),
+    /// The account's code was this.
+    Code(usize, Vec<u8>),
+    /// The slot's value was this.
+    Storage(usize, usize, U256),
+    /// The account's storage was cleared. Its first slots had these values.
+    Cleared(usize, Vec<U256>),
+    /// The account was marked as created.
+    Created(usize),
+    /// The account became warm.
+    WarmAccount(usize),
+    /// The slot became warm.
+    WarmSlot(usize, usize),
+    /// The transient slot's value was this.
+    Transient(usize, U256),
+}
+
+/// A point to roll back to.
+#[derive(Clone, Copy)]
+pub struct Checkpoint {
+    journal: usize,
+    logs: usize,
+    refund: i64,
+    doomed: usize,
+}
+
+pub struct Host {
+    pub accounts: Vec<Account>,
+    pub logs: Vec<Log>,
+    /// The refund counter. A frame may drive it below zero for a while.
+    pub refund: i64,
+    /// The accounts to delete at the end of the transaction, by index. May repeat.
+    pub doomed: Vec<usize>,
+    journal: Vec<Entry>,
+    transient: Vec<Transient>,
+}
+
+impl Host {
+    pub fn new() -> Host {
+        Host {
+            accounts: Vec::new(),
+            logs: Vec::new(),
+            refund: 0,
+            doomed: Vec::new(),
+            journal: Vec::new(),
+            transient: Vec::new(),
+        }
+    }
+
+    // ---- Loading
+
+    /// Adds an account of the pre-state, without a journal entry. Gives its index.
+    pub fn load_account(&mut self, address: U256, nonce: u64, balance: U256, code: Vec<u8>) -> usize {
+        self.accounts.push(Account {
+            address,
+            exists: true,
+            nonce,
+            balance,
+            code,
+            storage: Vec::new(),
+            warm: false,
+            created: false,
+            code_hash: [0u8; 32],
+            hashed: false,
+        });
+        self.accounts.len() - 1
+    }
+
+    /// Adds a slot of the pre-state, without a journal entry.
+    pub fn load_slot(&mut self, index: usize, key: U256, value: U256) {
+        self.accounts[index].storage.push(Slot { key, value, original: value, warm: false });
+    }
+
+    // ---- Looking up
+
+    pub fn find(&self, address: U256) -> Option<usize> {
+        let mut i = 0;
+        while i < self.accounts.len() {
+            if self.accounts[i].address.eq(address) {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The index of the address's entry, which is added if it is new.
+    pub fn index_of(&mut self, address: U256) -> usize {
+        match self.find(address) {
+            Some(i) => i,
+            None => {
+                self.accounts.push(Account {
+                    address,
+                    exists: false,
+                    nonce: 0,
+                    balance: U256::ZERO,
+                    code: Vec::new(),
+                    storage: Vec::new(),
+                    warm: false,
+                    created: false,
+                    code_hash: [0u8; 32],
+                    hashed: false,
+                });
+                self.accounts.len() - 1
+            }
+        }
+    }
+
+    pub fn find_slot(&self, index: usize, key: U256) -> Option<usize> {
+        let storage = &self.accounts[index].storage;
+        let mut i = 0;
+        while i < storage.len() {
+            if storage[i].key.eq(key) {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The index of the slot's entry, which is added, as zero and cold, if it is new.
+    pub fn slot_of(&mut self, index: usize, key: U256) -> usize {
+        match self.find_slot(index, key) {
+            Some(i) => i,
+            None => {
+                let storage = &mut self.accounts[index].storage;
+                storage.push(Slot { key, value: U256::ZERO, original: U256::ZERO, warm: false });
+                storage.len() - 1
+            }
+        }
+    }
+
+    // ---- Reading: the specification's `get_account` and its relatives
+
+    /// `account_exists`
+    pub fn exists(&self, index: usize) -> bool {
+        self.accounts[index].exists
+    }
+
+    /// Whether the account reads as `EMPTY_ACCOUNT`: no nonce, no balance and no code.
+    pub fn is_blank(&self, index: usize) -> bool {
+        let account = &self.accounts[index];
+        account.nonce == 0 && account.balance.is_zero() && account.code.len() == 0
+    }
+
+    /// `is_account_alive`
+    pub fn is_alive(&self, index: usize) -> bool {
+        self.accounts[index].exists && !self.is_blank(index)
+    }
+
+    /// `account_deployable`
+    pub fn is_deployable(&self, index: usize) -> bool {
+        let account = &self.accounts[index];
+        account.nonce == 0 && account.code.len() == 0
+    }
+
+    pub fn nonce(&self, index: usize) -> u64 {
+        self.accounts[index].nonce
+    }
+
+    pub fn balance(&self, index: usize) -> U256 {
+        self.accounts[index].balance
+    }
+
+    pub fn code_len(&self, index: usize) -> usize {
+        self.accounts[index].code.len()
+    }
+
+    /// A copy of the account's code.
+    pub fn code(&self, index: usize) -> Vec<u8> {
+        self.accounts[index].code.clone()
+    }
+
+    /// Keccak-256 of the account's code.
+    pub fn code_hash(&mut self, index: usize) -> [u8; 32] {
+        if !self.accounts[index].hashed {
+            let hash = keccak256(&self.accounts[index].code);
+            self.accounts[index].code_hash = hash;
+            self.accounts[index].hashed = true;
+        }
+        self.accounts[index].code_hash
+    }
+
+    /// `get_storage`
+    pub fn storage(&self, index: usize, key: U256) -> U256 {
+        match self.find_slot(index, key) {
+            Some(slot) => self.accounts[index].storage[slot].value,
+            None => U256::ZERO,
+        }
+    }
+
+    /// `get_storage_original`: the value before the transaction, zero in a created account.
+    pub fn original_storage(&self, index: usize, key: U256) -> U256 {
+        if self.accounts[index].created {
+            return U256::ZERO;
+        }
+        match self.find_slot(index, key) {
+            Some(slot) => self.accounts[index].storage[slot].original,
+            None => U256::ZERO,
+        }
+    }
+
+    // ---- The accessed sets
+
+    /// Adds the address to the accessed set. Gives whether it was there already.
+    pub fn warm_account(&mut self, index: usize) -> bool {
+        if self.accounts[index].warm {
+            return true;
+        }
+        self.accounts[index].warm = true;
+        self.journal.push(Entry::WarmAccount(index));
+        false
+    }
+
+    /// Adds the slot to the accessed set. Gives whether it was there already.
+    pub fn warm_slot(&mut self, index: usize, key: U256) -> bool {
+        let slot = self.slot_of(index, key);
+        if self.accounts[index].storage[slot].warm {
+            return true;
+        }
+        self.accounts[index].storage[slot].warm = true;
+        self.journal.push(Entry::WarmSlot(index, slot));
+        false
+    }
+
+    // ---- Writing: each one is the specification's `modify_state` around one change
+
+    fn record_header(&mut self, index: usize) {
+        let account = &self.accounts[index];
+        let entry = Entry::Header(index, account.exists, account.nonce, account.balance);
+        self.journal.push(entry);
+    }
+
+    /// The end of `modify_state`: the account now exists, unless it is empty, and then it is
+    /// destroyed with its storage.
+    fn settle(&mut self, index: usize) {
+        if self.is_blank(index) {
+            self.accounts[index].exists = false;
+            self.clear_storage(index);
+        } else {
+            self.accounts[index].exists = true;
+        }
+    }
+
+    /// `set_account_balance`
+    pub fn set_balance(&mut self, index: usize, balance: U256) {
+        self.record_header(index);
+        self.accounts[index].balance = balance;
+        self.settle(index);
+    }
+
+    /// `create_ether`. The total supply fits a word, so the sum does not wrap.
+    pub fn add_balance(&mut self, index: usize, amount: U256) {
+        let balance = self.accounts[index].balance.add(amount);
+        self.set_balance(index, balance);
+    }
+
+    /// `move_ether`. The caller has checked that the sender holds `amount`.
+    pub fn move_ether(&mut self, from: usize, to: usize, amount: U256) {
+        let less = self.accounts[from].balance.sub(amount);
+        self.set_balance(from, less);
+        let more = self.accounts[to].balance.add(amount);
+        self.set_balance(to, more);
+    }
+
+    /// `increment_nonce`. The caller has checked that the nonce is below 2^64 - 1.
+    pub fn increment_nonce(&mut self, index: usize) {
+        self.record_header(index);
+        let nonce = self.accounts[index].nonce;
+        self.accounts[index].nonce = nonce.wrapping_add(1);
+        self.settle(index);
+    }
+
+    /// `set_code`
+    pub fn set_code(&mut self, index: usize, code: Vec<u8>) {
+        self.record_header(index);
+        let old = core::mem::replace(&mut self.accounts[index].code, code);
+        self.journal.push(Entry::Code(index, old));
+        self.accounts[index].hashed = false;
+        self.settle(index);
+    }
+
+    /// `set_storage`
+    pub fn set_storage(&mut self, index: usize, key: U256, value: U256) {
+        let slot = self.slot_of(index, key);
+        let old = self.accounts[index].storage[slot].value;
+        self.journal.push(Entry::Storage(index, slot, old));
+        self.accounts[index].storage[slot].value = value;
+    }
+
+    /// `destroy_storage`: every slot of the account becomes zero.
+    pub fn clear_storage(&mut self, index: usize) {
+        let storage = &mut self.accounts[index].storage;
+        let mut any = false;
+        let mut i = 0;
+        while i < storage.len() {
+            if !storage[i].value.is_zero() {
+                any = true;
+            }
+            i += 1;
+        }
+        if !any {
+            return;
+        }
+        let mut old = Vec::new();
+        let mut i = 0;
+        while i < storage.len() {
+            old.push(storage[i].value);
+            storage[i].value = U256::ZERO;
+            i += 1;
+        }
+        self.journal.push(Entry::Cleared(index, old));
+    }
+
+    /// `mark_account_created`
+    pub fn mark_created(&mut self, index: usize) {
+        if !self.accounts[index].created {
+            self.accounts[index].created = true;
+            self.journal.push(Entry::Created(index));
+        }
+    }
+
+    pub fn is_created(&self, index: usize) -> bool {
+        self.accounts[index].created
+    }
+
+    /// `destroy_account`
+    pub fn destroy_account(&mut self, index: usize) {
+        self.record_header(index);
+        self.accounts[index].nonce = 0;
+        self.accounts[index].balance = U256::ZERO;
+        if self.accounts[index].code.len() != 0 {
+            let old = core::mem::replace(&mut self.accounts[index].code, Vec::new());
+            self.journal.push(Entry::Code(index, old));
+            self.accounts[index].hashed = false;
+        }
+        self.accounts[index].exists = false;
+        self.clear_storage(index);
+    }
+
+    // ---- Transient storage
+
+    fn find_transient(&self, address: U256, key: U256) -> Option<usize> {
+        let mut i = 0;
+        while i < self.transient.len() {
+            if self.transient[i].key.eq(key) && self.transient[i].address.eq(address) {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// `get_transient_storage`
+    pub fn transient(&self, address: U256, key: U256) -> U256 {
+        match self.find_transient(address, key) {
+            Some(i) => self.transient[i].value,
+            None => U256::ZERO,
+        }
+    }
+
+    /// `set_transient_storage`
+    pub fn set_transient(&mut self, address: U256, key: U256, value: U256) {
+        let slot = match self.find_transient(address, key) {
+            Some(i) => i,
+            None => {
+                self.transient.push(Transient { address, key, value: U256::ZERO });
+                self.transient.len() - 1
+            }
+        };
+        let old = self.transient[slot].value;
+        self.journal.push(Entry::Transient(slot, old));
+        self.transient[slot].value = value;
+    }
+
+    // ---- Logs, refunds, deletions
+
+    pub fn log(&mut self, address: U256, topics: Vec<U256>, data: Vec<u8>) {
+        self.logs.push(Log { address, topics, data });
+    }
+
+    pub fn add_refund(&mut self, amount: i64) {
+        self.refund += amount;
+    }
+
+    /// Adds the account to those that are deleted when the transaction ends.
+    pub fn doom(&mut self, index: usize) {
+        self.doomed.push(index);
+    }
+
+    // ---- The journal
+
+    pub fn checkpoint(&self) -> Checkpoint {
+        Checkpoint {
+            journal: self.journal.len(),
+            logs: self.logs.len(),
+            refund: self.refund,
+            doomed: self.doomed.len(),
+        }
+    }
+
+    /// Undoes everything since the checkpoint: state, accessed sets, transient storage, logs,
+    /// refunds and pending deletions.
+    pub fn revert(&mut self, to: Checkpoint) {
+        while self.journal.len() > to.journal {
+            match self.journal.pop() {
+                Some(Entry::Header(index, exists, nonce, balance)) => {
+                    let account = &mut self.accounts[index];
+                    account.exists = exists;
+                    account.nonce = nonce;
+                    account.balance = balance;
+                }
+                Some(Entry::Code(index, code)) => {
+                    self.accounts[index].code = code;
+                    self.accounts[index].hashed = false;
+                }
+                Some(Entry::Storage(index, slot, value)) => {
+                    self.accounts[index].storage[slot].value = value;
+                }
+                Some(Entry::Cleared(index, values)) => {
+                    let storage = &mut self.accounts[index].storage;
+                    let mut i = 0;
+                    while i < values.len() {
+                        storage[i].value = values[i];
+                        i += 1;
+                    }
+                }
+                Some(Entry::Created(index)) => {
+                    self.accounts[index].created = false;
+                }
+                Some(Entry::WarmAccount(index)) => {
+                    self.accounts[index].warm = false;
+                }
+                Some(Entry::WarmSlot(index, slot)) => {
+                    self.accounts[index].storage[slot].warm = false;
+                }
+                Some(Entry::Transient(slot, value)) => {
+                    self.transient[slot].value = value;
+                }
+                None => {}
+            }
+        }
+        self.logs.truncate(to.logs);
+        self.doomed.truncate(to.doomed);
+        self.refund = to.refund;
+    }
+}

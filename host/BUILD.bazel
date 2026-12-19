@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "host",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//keccak",
+        "//u256",
+        "@rattle//library/std",
+    ],
+)

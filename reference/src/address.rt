@@ -1,0 +1,44 @@
+//! The addresses of new contracts.
+
+use keccak::keccak256;
+use u256::U256;
+
+/// `compute_contract_address`: the last 20 bytes of `keccak256(rlp([address, nonce]))`.
+pub fn create_address(address: U256, nonce: u64) -> U256 {
+    // The nonce as RLP: one byte below 0x80, and otherwise its big-endian bytes after their count.
+    let mut nonce_item = Vec::new();
+    if nonce == 0 {
+        nonce_item.push(0x80u8);
+    } else if nonce < 0x80 {
+        nonce_item.push(nonce as u8);
+    } else {
+        let bytes = nonce.to_be_bytes();
+        let mut first = 0;
+        while bytes[first] == 0 {
+            first += 1;
+        }
+        nonce_item.push(0x80 + (8 - first) as u8);
+        while first < 8 {
+            nonce_item.push(bytes[first]);
+            first += 1;
+        }
+    }
+    // The list: its payload is 21 bytes for the address and at most 9 for the nonce.
+    let mut encoded = Vec::new();
+    encoded.push(0xc0 + 21 + nonce_item.len() as u8);
+    encoded.push(0x80 + 20);
+    encoded.extend_from_slice(&address.to_address_bytes());
+    encoded.extend_from_slice(&nonce_item);
+    U256::from_be_bytes(keccak256(&encoded)).low_160()
+}
+
+/// `compute_create2_contract_address`:
+/// the last 20 bytes of `keccak256(0xff ++ address ++ salt ++ keccak256(init_code))`.
+pub fn create2_address(address: U256, salt: U256, init_code: &[u8]) -> U256 {
+    let mut preimage = Vec::new();
+    preimage.push(0xffu8);
+    preimage.extend_from_slice(&address.to_address_bytes());
+    preimage.extend_from_slice(&salt.to_be_bytes());
+    preimage.extend_from_slice(&keccak256(init_code));
+    U256::from_be_bytes(keccak256(&preimage)).low_160()
+}

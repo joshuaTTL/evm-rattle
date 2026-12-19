@@ -1,0 +1,80 @@
+//! Opcodes that read a word as a two's complement integer.
+
+use crate::U256;
+
+impl U256 {
+    #[inline]
+    pub fn is_negative(self) -> bool {
+        self.w3 >> 63 == 1
+    }
+
+    /// Two's complement negation: `2^256 - self` modulo 2^256.
+    #[inline]
+    pub fn neg(self) -> U256 {
+        U256::ZERO.sub(self)
+    }
+
+    /// The magnitude of the signed value.
+    #[inline]
+    pub fn abs(self) -> U256 {
+        if self.is_negative() { self.neg() } else { self }
+    }
+
+    /// SDIV: signed division that truncates toward zero. Zero when `other` is zero.
+    pub fn sdiv(self, other: U256) -> U256 {
+        if other.is_zero() {
+            return U256::ZERO;
+        }
+        let quotient = self.abs().div(other.abs());
+        if self.is_negative() != other.is_negative() { quotient.neg() } else { quotient }
+    }
+
+    /// SMOD: the remainder with the sign of `self`. Zero when `other` is zero.
+    pub fn smod(self, other: U256) -> U256 {
+        if other.is_zero() {
+            return U256::ZERO;
+        }
+        let remainder = self.abs().rem(other.abs());
+        if self.is_negative() { remainder.neg() } else { remainder }
+    }
+
+    /// SLT
+    pub fn slt(self, other: U256) -> bool {
+        let negative = self.is_negative();
+        if negative != other.is_negative() { negative } else { self.lt(other) }
+    }
+
+    /// SGT
+    #[inline]
+    pub fn sgt(self, other: U256) -> bool {
+        other.slt(self)
+    }
+
+    /// SAR: `value / 2^shift`, rounded toward minus infinity.
+    pub fn sar(shift: U256, value: U256) -> U256 {
+        let negative = value.is_negative();
+        if shift.fits_u64() && shift.w0 < 256 {
+            let amount = shift.w0 as u32;
+            let logical = value.shr_bits(amount);
+            if negative && amount != 0 {
+                logical.or(U256::MAX.shl_bits(256 - amount))
+            } else {
+                logical
+            }
+        } else if negative {
+            U256::MAX
+        } else {
+            U256::ZERO
+        }
+    }
+
+    /// SIGNEXTEND: extends the sign bit of the low `byte_num + 1` bytes. `value` itself from 31 on.
+    pub fn signextend(byte_num: U256, value: U256) -> U256 {
+        if !(byte_num.fits_u64() && byte_num.w0 < 31) {
+            return value;
+        }
+        let sign_bit = byte_num.w0 as u32 * 8 + 7;
+        let upper = U256::MAX.shl_bits(sign_bit + 1);
+        if value.bit(sign_bit) { value.or(upper) } else { value.and(upper.not()) }
+    }
+}

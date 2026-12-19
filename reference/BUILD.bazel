@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The plain interpreter. Its crate is named `engine`, like the fast one's, so that the crates above
+# are built over either. See //:engine.
+rattle_library(
+    name = "engine",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//common",
+        "//host",
+        "//keccak",
+        "//precompiles",
+        "//u256",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,192 @@
+//! Natural numbers of any size, as little-endian vectors of 64-bit limbs: just enough for MODEXP.
+
+/// The number that the big-endian bytes spell.
+pub fn from_be_bytes(bytes: &[u8]) -> Vec<u64> {
+    let mut limbs = Vec::new();
+    let mut end = bytes.len();
+    while end > 0 {
+        let start = if end >= 8 { end - 8 } else { 0 };
+        let mut limb = 0u64;
+        let mut i = start;
+        while i < end {
+            limb = (limb << 8) | (bytes[i] as u64);
+            i += 1;
+        }
+        limbs.push(limb);
+        end = start;
+    }
+    limbs
+}
+
+/// The low `len` bytes of the number, big-endian.
+pub fn to_be_bytes(limbs: &[u64], len: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut i = len;
+    while i > 0 {
+        i -= 1;
+        let limb = i / 8;
+        let byte = if limb < limbs.len() { ((limbs[limb] >> ((i % 8) * 8)) & 0xff) as u8 } else { 0 };
+        bytes.push(byte);
+    }
+    bytes
+}
+
+/// Drops the high limbs that are zero.
+pub fn trim(limbs: &mut Vec<u64>) {
+    while limbs.len() > 0 && limbs[limbs.len() - 1] == 0 {
+        limbs.pop();
+    }
+}
+
+/// The product, with `a.len() + b.len()` limbs.
+pub fn mul(a: &[u64], b: &[u64]) -> Vec<u64> {
+    let mut product = Vec::new();
+    let mut i = 0;
+    while i < a.len() + b.len() {
+        product.push(0u64);
+        i += 1;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        let mut carry = 0u64;
+        let mut j = 0;
+        while j < b.len() {
+            let total = (a[i] as u128) * (b[j] as u128) + (product[i + j] as u128) + (carry as u128);
+            product[i + j] = total as u64;
+            carry = (total >> 64) as u64;
+            j += 1;
+        }
+        product[i + b.len()] = carry;
+        i += 1;
+    }
+    product
+}
+
+/// The remainder of `u` modulo `v`, with `v.len()` limbs. `v` is trimmed and not zero.
+/// This is Knuth's algorithm D.
+pub fn rem(u: &[u64], v: &[u64]) -> Vec<u64> {
+    let n = v.len();
+    let m = u.len();
+    let mut r = Vec::new();
+    if m < n {
+        let mut i = 0;
+        while i < n {
+            r.push(if i < m { u[i] } else { 0 });
+            i += 1;
+        }
+        return r;
+    }
+    if n == 1 {
+        let d = v[0] as u128;
+        let mut rest: u128 = 0;
+        let mut i = m;
+        while i > 0 {
+            i -= 1;
+            rest = ((rest << 64) | (u[i] as u128)) % d;
+        }
+        r.push(rest as u64);
+        return r;
+    }
+
+    // Normalize, so that the divisor's top bit is set.
+    let s = v[n - 1].leading_zeros();
+    let mut vn = Vec::new();
+    let mut un = Vec::new();
+    if s == 0 {
+        let mut i = 0;
+        while i < n {
+            vn.push(v[i]);
+            i += 1;
+        }
+        let mut i = 0;
+        while i < m {
+            un.push(u[i]);
+            i += 1;
+        }
+        un.push(0);
+    } else {
+        let back = 64 - s;
+        vn.push(v[0] << s);
+        let mut i = 1;
+        while i < n {
+            vn.push((v[i] << s) | (v[i - 1] >> back));
+            i += 1;
+        }
+        un.push(u[0] << s);
+        let mut i = 1;
+        while i < m {
+            un.push((u[i] << s) | (u[i - 1] >> back));
+            i += 1;
+        }
+        un.push(u[m - 1] >> back);
+    }
+
+    let base: u128 = 1 << 64;
+    let top = vn[n - 1] as u128;
+    let second = vn[n - 2] as u128;
+    let mut j = m - n + 1;
+    while j > 0 {
+        j -= 1;
+        let num = ((un[j + n] as u128) << 64) | (un[j + n - 1] as u128);
+        let mut qhat = num / top;
+        let mut rhat = num % top;
+        loop {
+            if qhat >= base || qhat * second > ((rhat << 64) | (un[j + n - 2] as u128)) {
+                qhat -= 1;
+                rhat += top;
+                if rhat < base {
+                    continue;
+                }
+            }
+            break;
+        }
+        let digit = qhat as u64;
+
+        // Subtract digit * vn from the window un[j ..= j + n].
+        let mut carry = 0u64;
+        let mut borrow = 0u64;
+        let mut i = 0;
+        while i < n {
+            let p = (digit as u128) * (vn[i] as u128) + (carry as u128);
+            carry = (p >> 64) as u64;
+            let low = p as u64;
+            let (d1, b1) = un[i + j].overflowing_sub(low);
+            let (d2, b2) = d1.overflowing_sub(borrow);
+            un[i + j] = d2;
+            borrow = (b1 as u64) + (b2 as u64);
+            i += 1;
+        }
+        let (d1, b1) = un[j + n].overflowing_sub(carry);
+        let (d2, b2) = d1.overflowing_sub(borrow);
+        un[j + n] = d2;
+        if b1 || b2 {
+            // The digit was one too large: add the divisor back.
+            let mut c = 0u64;
+            let mut i = 0;
+            while i < n {
+                let total = (un[i + j] as u128) + (vn[i] as u128) + (c as u128);
+                un[i + j] = total as u64;
+                c = (total >> 64) as u64;
+                i += 1;
+            }
+            un[j + n] = un[j + n].wrapping_add(c);
+        }
+    }
+
+    // The remainder is the low n limbs, shifted back.
+    if s == 0 {
+        let mut i = 0;
+        while i < n {
+            r.push(un[i]);
+            i += 1;
+        }
+    } else {
+        let back = 64 - s;
+        let mut i = 0;
+        while i < n {
+            r.push((un[i] >> s) | (un[i + 1] << back));
+            i += 1;
+        }
+    }
+    r
+}

@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The shipped program. `--define=variant=reference` or `--define=variant=fast` chooses the interpreter.
+rattle_binary(
+    name = "evm-rattle",
+    fallback = False,
+    o3 = True,
+    whole_program = True,
+    deps = [
+        "//:engine",
+        "//common",
+        "//host",
+        "//precompiles",
+        "//tx",
+        "//u256",
+        "@rattle//library/std",
+    ],
+)
