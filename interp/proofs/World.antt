@@ -1,0 +1,32 @@
+-- The instructions that use the host: the goals that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod World {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.u256.specs.Lemmas.Limbs use of_word_is
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, word
+use Rattle.engine.crate.needs {𝓁} as goal
+
+-- EXTCODEHASH. The address is the word of the low 160 bits of what was popped. For an account
+-- with no nonce, no balance and no code the word 0 is pushed and the host is as the test left
+-- it. For any other, the word that is pushed is the word of the number of the hash, and the host
+-- is as `code_hash` left it.
+pub ops-extcodehash-returns-clause-step : goal.ops-extcodehash-returns-clause-step-goal
+ops-extcodehash-returns-clause-step known =
+  let x = known.in_ok-pop.field-0 in
+  let low = known.low_160-address in
+  let address : low.result ≡ of_word (word x % 2 ^ 160) =
+    of_word_is low.result (word x % 2 ^ 160) low.range-w0 low.range-w1 low.range-w2 low.range-w3 low.ensures.value in
+  elim known.if-is_blank.branch [
+    inl way ↦ grind (auto, address, way.if-is_blank.is, way.hash-is, way.end-host)
+  | inr way ↦
+      let it = way.from_be_bytes-hash in
+      let hash : it.result ≡ of_word (of_big_endian way.code_hash.result) =
+        of_word_is it.result (of_big_endian way.code_hash.result) it.range-w0 it.range-w1 it.range-w2 it.range-w3 it.ensures.value in
+      grind (auto, address, hash, way.if-is_blank.is, way.hash-is, way.code_hash.ensures.value, way.code_hash.ensures.host)
+  ]
