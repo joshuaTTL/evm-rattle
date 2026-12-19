@@ -13,6 +13,7 @@ from std.Path use ap, subst, sym, ◌∙◌
 from Rattle.engine.specs.Machine use
     extended, extension_cost, memory_cost, range, size_with, sliced, touched, words, written
 from Rattle.engine.types use frame-Exit, frame-Frame, ops-Touch
+from Rattle.engine.specs.Flow use copy_size
 from Rattle.u256.types use U256
 from Rattle.u256.specs.Words use M, W, word
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
@@ -61,3 +62,21 @@ touched_area f start size area is =
 -- The last of the 32 bytes of a number is its lowest byte.
 pub low_byte : (n : ℕ) → get_elem? (big_endian 32 n) 31 ≡ Some (n % 256)
 low_byte n = grind
+
+-- What `range` gives: at most 2^32 each way, the size is the number of the size word, and an
+-- empty range starts at 0.
+pub range_shape : (start size : U256) (it : ℕ × ℕ) → range start size ≡ inl it
+  → (it.0 ≤ 4294967296) × (it.1 ≤ 4294967296) × (it.1 ≡ word size) × (it.1 ≡ 0 → it.0 ≡ 0)
+range_shape start size it is = grind (is)
+
+-- The size that MCOPY grows the memory to is the present size, or at most 2^33 and larger.
+pub copy_size_cases : (current source destination size : ℕ)
+  → source ≤ 4294967296 → destination ≤ 4294967296 → size ≤ 4294967296
+  → (copy_size current source destination size ≡ current)
+    ⊎ ((copy_size current source destination size ≤ 8589934592) × (current ≤ copy_size current source destination size))
+copy_size_cases current source destination size a b c = grind
+
+-- A range that the memory holds has as many bytes as its size.
+pub sliced_length : (f : frame-Frame) (start size : ℕ) → start + size ≤ length f.memory
+  → length (sliced f start size) ≡ size
+sliced_length f start size fits = grind (lengths, fits)
