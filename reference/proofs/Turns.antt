@@ -16,7 +16,7 @@ from Rattle.engine.specs.Messages use
     Answer, Child, after_host, ended, entered, execute, host_step, process_message, turns
 from Rattle.engine.crate.proofs.Messages use
     after_done, after_err, after_next, after_some, after_stuck, ended_halt, ended_ok, ended_revert,
-    ended_unsupported, message_some, more_turns, turns_at_host, turns_done, turns_failed
+    ended_unsupported, message_some, more_turns, precompile_ran, turns_at_host, turns_done, turns_failed
 from Rattle.host.types use Host
 from Rattle.host.specs.State use checkpoint
 from Rattle.host.specs.Accounts use index_of
@@ -167,4 +167,21 @@ process_message-returns-clause-meaning known = λ fuel answer is.
             (grind only (way.in-Err.is, out.in-Unsupported.is)) in
           grind (it, way.value-is, out.value-is, out.end-host)
       ]
+  ]
+
+-- ---- A precompiled contract that gave its output
+
+pub execute-returns-then-is_precompile-clause-meaning : goal.execute-returns-then-is_precompile-clause-meaning-goal
+execute-returns-then-is_precompile-clause-meaning known = λ fuel depth act is.
+  elim known.if-not-disable_precompiles.branch [
+    inl way ↦
+      let ran = way.run-gas_left.ensures in
+      let same = precompile_ran fuel _ _ _ _ _ act known.in-Some.field-0 way.deref.result.now
+        way.run-gas_left.result known.in-Some.is
+        (grind only (known.is_precompile.ensures.value, known.if-is_precompile.is))
+        way.if-not-disable_precompiles.is (grind (with_elements, way.deref.ensures.value))
+        ran.sha256 ran.ripemd160 ran.identity ran.blake2f ran.other is in
+      grind only (same, way.in-Success.is, known.end-host, known.end-frame, way.frame-gas_left-is,
+        way.frame-output-is)
+  | inr way ↦ grind (is)
   ]

@@ -18,6 +18,7 @@ from Rattle.precompiles.types use Success as Returned
 from Rattle.precompiles.types use Halt as Refused
 from Rattle.precompiles.types use Unsupported as Beyond
 from Rattle.precompiles.specs.Gas use identity_run, sha256_run
+from Rattle.precompiles.specs.Runs use blake2f_run, is_precompile_address, ripemd160_run, unsupported_run
 from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, system-Call, system-Ranges
 from Rattle.engine.types use Host as AtHost
 from Rattle.engine.specs.Run use Failed, Reverted, Stopped, run_frame
@@ -476,7 +477,7 @@ turns (suc fuel) child env message f h =
 
 -- Whether the address is of a precompiled contract: 1 to 0x11, and 0x100.
 abbrev pub is_precompile : U256 → Bool
-is_precompile address = (leb 1 (word address) && leb (word address) 17) || eqb (word address) 256
+is_precompile address = is_precompile_address (word address)
 
 -- The frame with the gas and the output that a precompiled contract left.
 abbrev pub with_precompile_output : frame-Frame → ℕ → List ℕ → frame-Frame
@@ -495,13 +496,18 @@ precompile_ended it f h =
   | Beyond reason ↦ Aborts (Unsupported reason) h ]
 
 -- The precompiled contract at `address` (the low limb of the code address) on the data of the
--- message, with the gas of the frame. SHA-256 (2) and the identity (4) are said whole; of the
--- others nothing is said yet (`None`): `precompiles::run` has no whole result for them.
+-- message, with the gas of the frame: SHA-256 (2), RIPEMD-160 (3), the identity (4), BLAKE2 F (9),
+-- and the ones that are out of scope (`unsupported_run`: a halt below their least charge, else
+-- their reason). Of MODEXP (5) nothing is said yet (`None`): `precompiles::run` does not give its
+-- output.
 abbrev pub precompiled : ℕ → List ℕ → frame-Frame → Host → Option Act
 precompiled address input f h =
   cond (eqb address 2) (Some (precompile_ended (sha256_run input f.gas_left) f h)) (
-  cond (eqb address 4) (Some (precompile_ended (identity_run input f.gas_left) f h))
-    None)
+  cond (eqb address 3) (Some (precompile_ended (ripemd160_run input f.gas_left) f h)) (
+  cond (eqb address 4) (Some (precompile_ended (identity_run input f.gas_left) f h)) (
+  cond (eqb address 5) None (
+  cond (eqb address 9) (Some (precompile_ended (blake2f_run input f.gas_left) f h)) (
+  Some (precompile_ended (unsupported_run address f.gas_left) f h))))))
 
 -- `execute`: the code of the message runs in the frame. A precompiled contract runs in place of
 -- the code (`precompiled`); one whose message has precompiles disabled does nothing.
