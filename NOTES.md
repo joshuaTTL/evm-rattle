@@ -146,6 +146,16 @@ Times are UTC, read with `date` on the server.
   specification, never two programs. That is a functional mirror of some 3,000 lines with a
   proof for each loop; I judge it out of reach in the time left and will report L4 as not
   reached, with what is proved toward it listed.
+- 18:12 **The server's disk filled up** (145 GB): every working copy of a helper has its own
+  Bazel output base of about 7.5 GB, and there were thirteen. Removed the copies and output
+  bases of the eight helpers whose work is merged (signed, frame, hash, opsA to opsD, div);
+  70 GB free. The three running helpers were told to rerun anything that failed in those five
+  minutes. `git fsck` of the main repository is clean. New copies are made without the
+  benchmark build folders (51 MB instead of 1.2 GB).
+- 18:14 A helper starts on the gas arithmetic of calls and of the transaction in
+  `~/work/evm-rattle-gas` (the 63/64 rule and the stipend, the refund cap and the calldata
+  floor, the intrinsic cost, the blob gas price). Toward L4, like the host contracts.
+
 
 
 
