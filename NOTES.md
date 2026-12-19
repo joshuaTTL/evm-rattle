@@ -85,6 +85,23 @@ Times are UTC, read with `date` on the server.
   gas check below) has to do something if it fails. It gives the result UNSUPPORTED with the
   reason `internal-fault`, and the harness counts that as a failure, never as unsupported.
 
+### The differential fuzzer (`harness/fuzz.py`)
+- Built by the helper agent; design in `harness/NOTES-harness.md` section 9. It compares status,
+  gas used and return data with the revm stub, and logs and the post-state as an "extended"
+  check. A disagreement is put to the Osaka executable specification (`harness/specrun.py`), and
+  the report says which side the specification agrees with.
+- **One known deviation of revm**, `empty-account-left-alone`: a call with value 0 to an account
+  with nonce 0, no balance and no code. The specification and this interpreter leave the account
+  in the state; revm v120 deletes it (it "touches" the target, as before EIP-7523 made such
+  accounts impossible on mainnet). Status, gas, output and logs agree. The fuzzer counts a case
+  under this name only if the specification, run on that very job, equals this interpreter in
+  every compared field; the count is reported apart from the matches.
+- Dev copy, 200,000 cases, seed 1: 197,511 match, 0 mismatch, 0 extended, 0 variant, 0 error,
+  268 of the known deviation, 2,221 unsupported. Not a result: the run that counts is made from
+  the proved binary in step 10.
+- The self-test injects faults (gas, output, status, balance, log, a wrong fork) and each is
+  caught; counts are in the agent's notes.
+
 ### How the code is shaped for the proofs
 Written while the compiler was still building, so before any goal had been seen.
 - **Nothing can fail at run time.** In `u256`, `keccak`, `host`, `reference`, `tx` and the
