@@ -3,9 +3,11 @@
 -- `vm/gas.py`), and the input checks that go with it.
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, max, min, true, ℕ,
-    ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
-from native.List use get_or
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from native.List use get_or, replicate
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.u256.specs.Words use M
 from Rattle.u256.specs.BitValues use clz_value
 from Rattle.precompiles.specs.Sha256 use sha256
 from Rattle.precompiles.types use Halt, Outcome, Success
@@ -127,3 +129,31 @@ modexp_iterations exponent_length head = max (modexp_count exponent_length head)
 abbrev pub modexp_gas : ℕ → ℕ → ℕ → ℕ → ℕ
 modexp_gas base_length modulus_length exponent_length head =
   max 500 (modexp_complexity base_length modulus_length * modexp_iterations exponent_length head)
+
+-- ---- The run of MODEXP: its gas from the input
+
+-- `buffer_read`: `size` bytes of `buffer` from `start`, with zeros for what the buffer lacks.
+abbrev pub buffer_read : List ℕ → ℕ → ℕ → List ℕ
+buffer_read buffer start size = take size (drop start buffer) ++ replicate (size - (length buffer - start)) 0
+
+-- `U256.from_be_bytes(buffer_read(data, start, U256(32)))`: the length field at `start`. Its 32
+-- bytes are a number below 2^256 (`M`), so the remainder changes nothing.
+abbrev pub modexp_field : List ℕ → ℕ → ℕ
+modexp_field input start = of_big_endian (buffer_read input start 32) % M
+
+-- `exp_head`: the first `min(32, exp_length)` bytes of the exponent, which starts after the
+-- three length fields (96 bytes) and the base.
+abbrev pub modexp_head : List ℕ → ℕ → ℕ → ℕ
+modexp_head input base_length exponent_length =
+  of_big_endian (buffer_read input (96 + base_length) (modexp_head_size exponent_length)) % M
+
+-- The gas that a run of MODEXP leaves, or nothing if it is an exceptional halt: a length field
+-- above 1024 (EIP-7823), or too little gas for `gas_cost`. The fields are the lengths of the
+-- base (at 0), the exponent (at 32) and the modulus (at 64).
+abbrev pub modexp_charged : List ℕ → ℕ → Option ℕ
+modexp_charged input gas =
+  cond (leb (modexp_field input 0) 1024 && leb (modexp_field input 32) 1024 && leb (modexp_field input 64) 1024)
+    (charged gas
+      (modexp_gas (modexp_field input 0) (modexp_field input 64) (modexp_field input 32)
+        (modexp_head input (modexp_field input 0) (modexp_field input 32))))
+    None

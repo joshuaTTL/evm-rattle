@@ -7,9 +7,11 @@ use u256::U256;
 ghost { use Rattle.u256.specs as u256specs };
 
 /// `buffer_read`: `size` bytes of `data` from `start`, padded with zeros on the right.
-fn read_padded(data: &[u8], start: usize, size: usize) -> Vec<u8> {
+fn read_padded(buffer: &[u8], start: usize, size: usize) -> Vec<u8>
+    ensures { result ≡ specs.buffer_read buffer.now start size }
+{
     let mut bytes = Vec::new();
-    if let Some(rest) = data.get(start..) {
+    if let Some(rest) = buffer.get(start..) {
         let count = if size < rest.len() { size } else { rest.len() };
         if let Some(part) = rest.get(..count) {
             bytes.extend_from_slice(part);
@@ -27,8 +29,10 @@ fn bounded_length(value: U256) -> Option<usize>
 }
 
 /// The length field at `start`, if it is at most 1024.
-fn length_at(data: &[u8], start: usize) -> Option<usize> {
-    bounded_length(U256::from_be_slice(&read_padded(data, start, 32)))
+fn length_at(input: &[u8], start: usize) -> Option<usize>
+    ensures value { result ≡ specs.modexp_length (specs.modexp_field input.now start) }
+{
+    bounded_length(U256::from_be_slice(&read_padded(input, start, 32)))
 }
 
 /// The bytes of the head of the exponent: at most 32.
@@ -111,8 +115,11 @@ fn power(base: &[u8], exponent: &[u8], modulus: &[u8]) -> Vec<u8> {
     bigint::to_be_bytes(&result, modulus.len())
 }
 
-/// The precompiled contract at 0x05. Gives the gas left and the outcome.
-pub fn run(input: &[u8], gas: u64) -> (u64, Outcome) {
+/// The precompiled contract at 0x05. Gives the gas left and the outcome. The clause says nothing
+/// of the output: the exponentiation has no specification here.
+pub fn run(input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures gas_left { elim (specs.modexp_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+{
     let (base_length, exponent_length, modulus_length) =
         match (length_at(input, 0), length_at(input, 32), length_at(input, 64)) {
             (Some(base), Some(exponent), Some(modulus)) => (base, exponent, modulus),

@@ -4,8 +4,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod Gas {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, refl, true, ℕ,
-    ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, max, min, refl, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends, equal_copies
+from Rattle.core.specs.Traits.Clone use Appends, Equal, or_itself
+from native.List use drop_of_length-le, lengths, replicate, take-length, take-nil, take-take, take_of_length-le
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from Rattle.precompiles.specs.Gas use
     LIMIT, bit_length, identity_gas, modexp_complexity, modexp_count, modexp_gas, modexp_iterations,
@@ -73,6 +76,50 @@ modexp-gas_cost-returns-clause-exact known hb hm he =
     mul-le-mul (complexity_small known.args.base_length known.args.modulus_length hb hm)
       (iterations_small known.args.exponent_length (word known.args.exponent_head) he) in
   grind (auto, small, product)
+
+-- ---- `buffer_read` (the proof of the same function in `reference/proofs/Frame.antt`)
+
+-- What `resize` appends to a list of bytes is the padding itself.
+pub filled : {A : Type 0} {old originals new : List A} → Appends (or_itself Equal) old originals new → new ≡ old ++ originals
+filled {old = old} {originals = originals} (clones, all, whole) =
+  whole ∙ ap (λ added. old ++ added) (equal_copies originals clones all)
+
+-- The part of a buffer, cut and then padded to its size.
+pub padded : (buffer : List ℕ) (start size : ℕ) (bytes new : List ℕ)
+  → bytes ≡ take size (drop start buffer)
+  → new ≡ take size bytes ++ replicate (size - length bytes) 0
+  → new ≡ take size (drop start buffer) ++ replicate (size - (length buffer - start)) 0
+padded buffer start size bytes new first second =
+  let twice = take-take size size (drop start buffer) in
+  grind (lengths, twice, first, second)
+
+-- The bytes that the buffer has, then zeros.
+pub modexp-read_padded-returns : goal.modexp-read_padded-returns-goal
+modexp-read_padded-returns known =
+  let first : known.after-match-get.bytes ≡ take known.args.size (drop known.args.start known.args.buffer.now) =
+    elim known.after-match-get.branch [
+      inl way ↦
+        let rest = rw way.in-Some.is at known.get.ensures.value in
+        elim way.after-match-get-in-Some.branch [
+          inl inner ↦
+            let part = rw inner.in-Some-get.is at way.get-in-Some.ensures.value in
+            let copied = equal_appends inner.extend_from_slice.ensures.value in
+            elim way.if-size-len.branch [
+              inl c ↦ grind (rest.1, part.1, copied)
+            | inr c ↦ grind (rest.1, part.1, copied, take-length, take_of_length-le)
+            ]
+        | inr inner ↦
+            let none = rw inner.in-None-get.is at way.get-in-Some.ensures.value in
+            let fits : way.if-size-len.count ≤ length way.in-Some.field-0.now =
+              elim way.if-size-len.branch [ inl c ↦ grind | inr c ↦ grind ] in
+            absurd (none fits)
+        ]
+    | inr way ↦
+        let none = rw way.in-None.is at known.get.ensures.value in
+        grind (none, drop_of_length-le, take-nil)
+    ] in
+  padded known.args.buffer.now known.args.start known.args.size known.after-match-get.bytes known.borrow-resize.new
+    first (filled known.resize.ensures.value)
 
 -- ---- BLAKE2 F
 

@@ -125,6 +125,7 @@ pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome)
     ensures sha256 { address ≡ 2 → result ≡ specs.sha256_run input.now gas }
     ensures ripemd160 { address ≡ 3 → elim (specs.charged gas (min (specs.ripemd160_gas (length input.now)) specs.LIMIT)) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
     ensures identity { address ≡ 4 → result ≡ specs.identity_run input.now gas }
+    ensures modexp { address ≡ 5 → elim (specs.modexp_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
     ensures blake2f { address ≡ 9 → elim (specs.blake2f_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
 {
     if address == 2 {
