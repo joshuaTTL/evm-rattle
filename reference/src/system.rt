@@ -2,10 +2,13 @@
 //! SELFDESTRUCT. Each follows the specification's function of the same name.
 
 use crate::address::{create2_address, create_address};
-use crate::frame::{Exit, Frame, fault, range, words_of};
-use crate::ops::access_cost;
+use crate::frame::{Exit, Frame, fault, range};
+use crate::ops::{COLD_ACCOUNT_ACCESS, access_cost, account_access_gas};
 use crate::{delegated_address, process_create_message, process_message};
-use common::{Env, HALT_OUT_OF_GAS, HALT_WRITE_IN_STATIC, MAX_INIT_CODE_SIZE, Message, STACK_DEPTH_LIMIT};
+use common::{
+    Env, HALT_INVALID_CONTRACT_PREFIX, HALT_OUT_OF_GAS, HALT_WRITE_IN_STATIC, MAX_CODE_SIZE, MAX_INIT_CODE_SIZE, Message,
+    STACK_DEPTH_LIMIT,
+};
 use host::Host;
 use u256::U256;
 
@@ -14,6 +17,163 @@ ghost { use Rattle.u256.specs as u256specs };
 const NEW_ACCOUNT: u64 = 25000;
 const CALL_VALUE: u64 = 9000;
 const CALL_STIPEND: u64 = 2300;
+const SELFDESTRUCT_BASE: u64 = 5000;
+const SELFDESTRUCT_NEW_ACCOUNT: u64 = 25000;
+const CREATE_BASE: u64 = 32000;
+const KECCAK256_PER_WORD: u64 = 6;
+const CODE_INIT_PER_WORD: u64 = 2;
+const CODE_DEPOSIT_PER_BYTE: u64 = 200;
+
+/// `transfer_gas_cost` of CALL and CALLCODE.
+#[inline]
+fn transfer_gas(value: U256) -> u64
+    ensures rule { result ≡ specs.transfer_gas (u256specs.word value) }
+{
+    if value.is_zero() { 0 } else { CALL_VALUE }
+}
+
+/// `create_gas_cost` of CALL, from the value and whether the account called is alive.
+#[inline]
+fn new_account_gas(value: U256, alive: bool) -> u64
+    ensures rule { result ≡ specs.new_account_gas (u256specs.word value) alive }
+{
+    if value.is_zero() || alive { 0 } else { NEW_ACCOUNT }
+}
+
+/// `extra_gas` of CALL: `warm` is whether the address was accessed before, `delegate` the gas for
+/// touching the account that it delegates to, `alive` whether the account called is alive. The
+/// sum stops at the largest `u64`.
+#[inline]
+fn call_extra_gas(warm: bool, delegate: u64, value: U256, alive: bool) -> u64
+    ensures rule { result ≡ min (specs.call_extra_gas warm delegate (u256specs.word value) alive) specs.LIMIT }
+    ensures exact { delegate ≤ 2 ^ 63 → result ≡ specs.call_extra_gas warm delegate (u256specs.word value) alive }
+{
+    account_access_gas(warm)
+        .saturating_add(delegate)
+        .saturating_add(new_account_gas(value, alive))
+        .saturating_add(transfer_gas(value))
+}
+
+/// `extra_gas` of CALLCODE.
+#[inline]
+fn callcode_extra_gas(warm: bool, delegate: u64, value: U256) -> u64
+    ensures rule { result ≡ min (specs.callcode_extra_gas warm delegate (u256specs.word value)) specs.LIMIT }
+    ensures exact { delegate ≤ 2 ^ 63 → result ≡ specs.callcode_extra_gas warm delegate (u256specs.word value) }
+{
+    account_access_gas(warm).saturating_add(delegate).saturating_add(transfer_gas(value))
+}
+
+/// `extra_gas` of DELEGATECALL and of STATICCALL.
+#[inline]
+fn plain_call_extra_gas(warm: bool, delegate: u64) -> u64
+    ensures rule { result ≡ min (specs.plain_call_extra_gas warm delegate) specs.LIMIT }
+    ensures exact { delegate ≤ 2 ^ 63 → result ≡ specs.plain_call_extra_gas warm delegate }
+{
+    account_access_gas(warm).saturating_add(delegate)
+}
+
+/// The gas of SELFDESTRUCT, from whether the beneficiary was accessed before, whether it is
+/// alive, and whether the balance of the account that ends is zero.
+#[inline]
+fn selfdestruct_gas(warm: bool, alive: bool, balance_is_zero: bool) -> u64
+    ensures rule { result ≡ specs.selfdestruct_gas warm alive balance_is_zero }
+{
+    let access = if warm { 0 } else { COLD_ACCOUNT_ACCESS };
+    let create_cost = if !alive && !balance_is_zero { SELFDESTRUCT_NEW_ACCOUNT } else { 0 };
+    SELFDESTRUCT_BASE + access + create_cost
+}
+
+/// `ceil32(size) // 32`, computed as `frame::words_of` does: the sum stops at the largest `u64`.
+#[inline]
+fn word_count(size: usize) -> u64
+    ensures saturated { result ≡ specs.saturated_words size }
+    ensures exact { size + 31 < 2 ^ 64 → result ≡ specs.words size }
+{
+    (size as u64).saturating_add(31) / 32
+}
+
+/// `init_code_cost`: what CREATE and CREATE2 pay for init code of this length.
+#[inline]
+fn init_code_gas(size: usize) -> u64
+    ensures saturated { result ≡ 2 * specs.saturated_words size }
+    ensures exact { size + 31 < 2 ^ 64 → result ≡ specs.init_code_gas size }
+{
+    word_count(size).saturating_mul(CODE_INIT_PER_WORD)
+}
+
+/// What CREATE2 pays for hashing init code of this length.
+#[inline]
+fn create2_hash_gas(size: usize) -> u64
+    ensures saturated { result ≡ 6 * specs.saturated_words size }
+    ensures exact { size + 31 < 2 ^ 64 → result ≡ specs.create2_hash_gas size }
+{
+    word_count(size).saturating_mul(KECCAK256_PER_WORD)
+}
+
+/// The gas of CREATE, and of CREATE2 when `salted`, from the size of the init code and the gas
+/// for growing the memory. The sum stops at the largest `u64`.
+#[inline]
+fn create_gas(salted: bool, size: usize, memory: u64) -> u64
+    ensures saturated { result ≡ min (specs.saturated_create_gas salted size memory) specs.LIMIT }
+    ensures exact { size + 31 < 2 ^ 64 → result ≡ min (specs.create_gas salted size memory) specs.LIMIT }
+{
+    let hash_gas = if salted { create2_hash_gas(size) } else { 0 };
+    hash_gas.saturating_add(CREATE_BASE).saturating_add(memory).saturating_add(init_code_gas(size))
+}
+
+/// Whether init code of this length is allowed: at most `MAX_INIT_CODE_SIZE` bytes.
+#[inline]
+fn init_code_fits(size: usize) -> bool
+    ensures rule { result ≡ specs.init_code_fits size }
+{
+    size <= MAX_INIT_CODE_SIZE
+}
+
+/// Whether code of this length is allowed: at most `MAX_CODE_SIZE` bytes.
+#[inline]
+fn code_fits(size: usize) -> bool
+    ensures rule { result ≡ specs.code_fits size }
+{
+    size <= MAX_CODE_SIZE
+}
+
+/// Whether the code starts with 0xef.
+#[inline]
+fn invalid_prefix(code: &[u8]) -> bool
+    ensures rule { result ≡ specs.invalid_prefix code.now }
+{
+    match code.first() {
+        Some(byte) => *byte == 0xef,
+        None => false,
+    }
+}
+
+/// `contract_code_gas`: the gas for keeping code of this length. The product stops at the largest
+/// `u64`.
+#[inline]
+fn code_deposit_gas(size: usize) -> u64
+    ensures rule { result ≡ min (specs.code_deposit_gas size) specs.LIMIT }
+{
+    (size as u64).saturating_mul(CODE_DEPOSIT_PER_BYTE)
+}
+
+/// The end of `process_create_message`, for the code that the init code returned with `gas_left`
+/// gas left: the gas left after the deposit, or the reason of the halt. The checks are in the
+/// specification's order: the first byte, the deposit, the size.
+pub fn code_deposit(code: &[u8], gas_left: u64) -> Result<u64, u32>
+    ensures rule { elim (specs.code_deposit code.now gas_left) [ inl left ↦ result ≡ Ok left | inr reason ↦ result ≡ Err reason ] }
+{
+    if invalid_prefix(code) {
+        return Err(HALT_INVALID_CONTRACT_PREFIX);
+    }
+    let size = code.len();
+    match gas_left.checked_sub(code_deposit_gas(size)) {
+        Some(left) => {
+            if code_fits(size) { Ok(left) } else { Err(HALT_OUT_OF_GAS) }
+        }
+        None => Err(HALT_OUT_OF_GAS),
+    }
+}
 
 /// `calculate_message_call_gas`: what the caller pays beside the memory, and what the callee gets.
 fn message_call_gas(value: U256, gas: U256, gas_left: u64, memory_cost: u64, extra: u64) -> Result<(u64, u64), Exit>
@@ -138,11 +298,9 @@ pub fn call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) ->
     let value = frame.pop()?;
     let ranges = pop_ranges(frame)?;
     let to_index = host.index_of(to);
-    let access = access_cost(host, to_index);
+    let warm = host.warm_account(to_index);
     let (disable_precompiles, code_address, code, delegate_cost) = access_delegation(host, to_index, to);
-    let create_cost = if value.is_zero() || host.is_alive(to_index) { 0 } else { NEW_ACCOUNT };
-    let transfer_cost = if value.is_zero() { 0 } else { CALL_VALUE };
-    let extra = access.saturating_add(delegate_cost).saturating_add(create_cost).saturating_add(transfer_cost);
+    let extra = call_extra_gas(warm, delegate_cost, value, host.is_alive(to_index));
     let (cost, sub_call) = message_call_gas(value, gas, frame.gas_left, ranges.cost, extra)?;
     frame.charge(cost.saturating_add(ranges.cost))?;
     if message.is_static && !value.is_zero() {
@@ -182,10 +340,9 @@ pub fn callcode(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message
     let value = frame.pop()?;
     let ranges = pop_ranges(frame)?;
     let code_index = host.index_of(code_address);
-    let access = access_cost(host, code_index);
+    let warm = host.warm_account(code_index);
     let (disable_precompiles, code_address, code, delegate_cost) = access_delegation(host, code_index, code_address);
-    let transfer_cost = if value.is_zero() { 0 } else { CALL_VALUE };
-    let extra = access.saturating_add(delegate_cost).saturating_add(transfer_cost);
+    let extra = callcode_extra_gas(warm, delegate_cost, value);
     let (cost, sub_call) = message_call_gas(value, gas, frame.gas_left, ranges.cost, extra)?;
     frame.charge(cost.saturating_add(ranges.cost))?;
     frame.extend(ranges.grown);
@@ -221,9 +378,9 @@ pub fn delegatecall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Mes
     let code_address = frame.pop()?.low_160();
     let ranges = pop_ranges(frame)?;
     let code_index = host.index_of(code_address);
-    let access = access_cost(host, code_index);
+    let warm = host.warm_account(code_index);
     let (disable_precompiles, code_address, code, delegate_cost) = access_delegation(host, code_index, code_address);
-    let extra = access.saturating_add(delegate_cost);
+    let extra = plain_call_extra_gas(warm, delegate_cost);
     let (cost, sub_call) = message_call_gas(U256::ZERO, gas, frame.gas_left, ranges.cost, extra)?;
     frame.charge(cost.saturating_add(ranges.cost))?;
     frame.extend(ranges.grown);
@@ -253,9 +410,9 @@ pub fn staticcall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Messa
     let to = frame.pop()?.low_160();
     let ranges = pop_ranges(frame)?;
     let to_index = host.index_of(to);
-    let access = access_cost(host, to_index);
+    let warm = host.warm_account(to_index);
     let (disable_precompiles, code_address, code, delegate_cost) = access_delegation(host, to_index, to);
-    let extra = access.saturating_add(delegate_cost);
+    let extra = plain_call_extra_gas(warm, delegate_cost);
     let (cost, sub_call) = message_call_gas(U256::ZERO, gas, frame.gas_left, ranges.cost, extra)?;
     frame.charge(cost.saturating_add(ranges.cost))?;
     frame.extend(ranges.grown);
@@ -289,7 +446,7 @@ fn generic_create(
     contract_address: U256,
     init_code: Vec<u8>,
 ) -> Result<(), Exit> {
-    if init_code.len() > MAX_INIT_CODE_SIZE {
+    if !init_code_fits(init_code.len()) {
         return Err(Exit::Halt(HALT_OUT_OF_GAS));
     }
     let kept = frame.gas_left / 64;
@@ -353,11 +510,7 @@ pub fn create(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, 
     let salt = if salted { frame.pop()? } else { U256::ZERO };
     let (start, size) = range(start, size)?;
     let grown = frame.size_with(frame.memory.len(), start, size);
-    let words = words_of(size);
-    let init_code_gas = words.saturating_mul(2);
-    let hash_gas = if salted { words.saturating_mul(6) } else { 0 };
-    let cost = hash_gas.saturating_add(32000).saturating_add(frame.extension_cost(grown)).saturating_add(init_code_gas);
-    frame.charge(cost)?;
+    frame.charge(create_gas(salted, size, frame.extension_cost(grown)))?;
     frame.extend(grown);
     let init_code = frame.read(start, size)?;
     let contract_address = if salted {
@@ -375,13 +528,14 @@ pub fn selfdestruct(frame: &mut Frame, host: &mut Host, message: &Message) -> Re
     let beneficiary = frame.pop()?.low_160();
     let beneficiary_index = host.index_of(beneficiary);
     let originator = frame.target;
-    let access = if host.warm_account(beneficiary_index) { 0 } else { 2600 };
-    let create_cost = if !host.is_alive(beneficiary_index) && !host.balance(originator).is_zero() { 25000 } else { 0 };
-    frame.charge(5000u64.saturating_add(access).saturating_add(create_cost))?;
+    let warm = host.warm_account(beneficiary_index);
+    let alive = host.is_alive(beneficiary_index);
+    // Nothing below changes the balance before it is moved.
+    let balance = host.balance(originator);
+    frame.charge(selfdestruct_gas(warm, alive, balance.is_zero()))?;
     if message.is_static {
         return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
     }
-    let balance = host.balance(originator);
     host.move_ether(originator, beneficiary_index, balance);
     if host.is_created(originator) {
         host.set_balance(originator, U256::ZERO);

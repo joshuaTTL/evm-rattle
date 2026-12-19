@@ -20,3 +20,6 @@ pub from Rattle.engine.specs.Calls use *
 -- The instructions that use the host: the frame and the host that each leaves.
 pub mod World
 pub from Rattle.engine.specs.World use *
+-- The pure rules of the instructions that ask the host.
+pub mod Rules
+pub from Rattle.engine.specs.Rules use *

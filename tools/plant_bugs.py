@@ -61,7 +61,7 @@ BUGS = [
     ("refund-kept", "a refund not rolled back on revert", "L4", "host/src/lib.rt", [
         in_function("revert", "        self.refund_added = to.refund_added;\n", "")]),
     ("cold-as-warm", "a cold access charged as warm", "L4", "reference/src/ops.rt", [
-        in_function("access_cost", "{ WARM_ACCESS } else { COLD_ACCOUNT_ACCESS }", "{ WARM_ACCESS } else { WARM_ACCESS }")]),
+        in_function("account_access_gas", "if warm { WARM_ACCESS } else { COLD_ACCOUNT_ACCESS }", "if warm { WARM_ACCESS } else { WARM_ACCESS }")]),
 ]
 
 
