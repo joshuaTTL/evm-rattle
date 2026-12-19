@@ -85,7 +85,7 @@ contract clauses and the brace that follows them; spec is the contract clauses a
 ## Conformance
 | Variant | Build | Pass | Fail | Unsupported | Harness error |
 |---|---|---:|---:|---:|---:|
-| reference | L1, and part of L3 (see below) | 1,552 | 706 | 813 | 0 |
+| reference | proved O3 | 11,990 | 0 | 2,674 | 0 |
 | fast | not reached | not reached | not reached | not reached | not reached |
 
 Fixtures: `fixtures/state_tests/for_osaka`, 2,192 files, 14,664 post entries.
