@@ -275,20 +275,39 @@ Runs ran result left =
 
 -- ---- `run`: `begin`, the engine, `finish`
 
--- `run`, where `call host env message` is what the engine makes of a message
--- (`process_message_call`): what it returns and the host that it leaves, or nothing when its
--- fuel runs out. Phase 4 is that call, on the host that `begin` leaves, with the environment of
--- the prepared transaction and the message of `begin`.
-abbrev pub run : (Host → Env → Message → Option (Result FrameResult Fault × Host)) → Host → Prepared → Transaction → Option Ran
-run call h prepared tx =
-  elim (begin h prepared tx) [
+-- What the engine makes of a message (`process_message_call`), as `run` takes it: from the host,
+-- the environment and the message, what it returns and the host that it leaves; or nothing, when
+-- its fuel runs out.
+abbrev pub Engine : Type 0
+Engine = Host → Env → Message → Option (Result FrameResult Fault × Host)
+
+-- Phase 4 and `finish`, after a `Start`: a transaction that `begin` refused is rejected, with
+-- the host that `begin` left. Else the engine runs the message on the host that `begin` left,
+-- with the environment of the prepared transaction, and `finish` takes what it returns and the
+-- host that it leaves.
+abbrev pub after : Engine → Start → Prepared → Option Ran
+after call start prepared =
+  elim start [
     Turned reason left ↦ Some (Rejection reason left)
-  | Started sender coinbase start message ready ↦
+  | Started sender coinbase checkpoint message ready ↦
       elim (call ready prepared.env message) [
         None ↦ None
-      | Some answer ↦ Some (finish answer.1 prepared sender coinbase start answer.0)
+      | Some answer ↦ Some (finish answer.1 prepared sender coinbase checkpoint answer.0)
       ]
   ]
+
+-- `run`, where `call` is what the engine makes of a message: `begin`, the engine, `finish`.
+abbrev pub run : Engine → Host → Prepared → Transaction → Option Ran
+run call h prepared tx = after call (begin h prepared tx) prepared
+
+-- That the engine did what an answer of `call` says: it returned `outcome` and left `world`.
+-- Nothing is said when there is no answer.
+abbrev pub Calls : Option (Result FrameResult Fault × Host) → Result FrameResult Fault → Host → Type 0
+Calls answer outcome world = elim answer [ Some it ↦ (outcome ≡ it.0) × (world ≡ it.1) | None ↦ ⊤ ]
+
+-- That `run` did what `run` above says, when the engine has an answer.
+abbrev pub Whole : Option Ran → Result Receipt Failure → Host → Type 0
+Whole ran result left = elim ran [ Some it ↦ Runs it result left | None ↦ ⊤ ]
 
 -- What `run` does whatever the engine does: a transaction that `begin` refuses is rejected with
 -- that reason and that host; for any other, there is an answer of the engine and a host that it

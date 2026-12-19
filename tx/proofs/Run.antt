@@ -12,7 +12,10 @@ from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.host.types use Checkpoint, Host
 from Rattle.tx.types use Failure, Prepared, Receipt
-from Rattle.tx.specs.Run use Begins, Runs, Start, Started, Turned, Wraps, begin, destroy_each, finish
+from Rattle.common.types use Env
+from Rattle.tx.types use Rejected
+from Rattle.tx.specs.Run use
+    Begins, Calls, Engine, Runs, Start, Started, Turned, Whole, Wraps, after, begin, destroy_each, finish
 from native.List use get_elem?
 from std.List use append-nil, append_assoc
 use Rattle.host.specs as hostspecs
@@ -75,3 +78,29 @@ run-returns-clause-wraps known =
     known.begin.result known.borrow-begin.new known.in-Ok.field-0 known.process_message_call-outcome.result
     known.borrow-process_message_call.new known.finish.result known.args.host.new
     known.begin.ensures.rule known.in-Ok.is known.finish.ensures.rule
+
+-- ---- `run` with the meaning of the engine (what the contract of `process_message_call` will give)
+
+-- `begin` refused the transaction: `run` rejects it and leaves the host of `begin`, whatever
+-- the engine means.
+pub whole_refused : (call : Engine) (start : Start) (prepared : Prepared)
+  (began : Result (ℕ × ℕ × Checkpoint × Message) ℕ) (mid : Host) (reason : ℕ)
+  → Begins start began mid → began ≡ Err reason
+  → Whole (after call start prepared) (Err (Rejected reason)) mid
+whole_refused call (Turned why host) prepared began mid reason begins is = grind (begins, is)
+whole_refused call (Started sender coinbase start message host) prepared began mid reason begins is = grind (begins, is)
+
+-- `begin` started, the engine did on its message what `call` says, and `finish` ran on that:
+-- `run` did what `run` of the specification says for `call`.
+pub whole_from : (call : Engine) (start : Start) (prepared : Prepared)
+  (began : Result (ℕ × ℕ × Checkpoint × Message) ℕ) (mid : Host)
+  (it : ℕ × ℕ × Checkpoint × Message) (outcome : Result FrameResult Fault) (world : Host)
+  (result : Result Receipt Failure) (left : Host)
+  → Begins start began mid → began ≡ Ok it
+  → Calls (call mid prepared.env it.3) outcome world
+  → Runs (finish world prepared it.0 it.1 it.2 outcome) result left
+  → Whole (after call start prepared) result left
+whole_from call (Turned reason host) prepared began mid it outcome world result left begins is calls runs =
+  grind (begins, is)
+whole_from call (Started sender coinbase start message host) prepared began mid it outcome world result left begins is calls runs =
+  grind (begins, is, calls, runs)
