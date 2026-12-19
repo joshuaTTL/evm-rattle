@@ -11,6 +11,9 @@ from std.List use append-nil, append_assoc
 from native.List use set-get_or
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.host.specs.State use values, with_value, zero as zero_word, zeroed
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop, drop_next, take_next
+from native.List use drop_of_length-le
 from Rattle.host.specs.State use changed_slot, fresh_slot, same, slot_position, stored, stored_original, stored_warm, with_slot
 from Rattle.host.types use Slot
 from Rattle.u256.types use U256
@@ -107,3 +110,53 @@ warm_is_there (slot ∷ rest) key warm =
       let next = with_slot_next slot rest key miss in
       grind (next, warm_is_there rest key (grind))
   ]
+
+-- ---- Making every slot zero
+
+pub zeroed_append : (front back : List Slot) → zeroed (front ++ back) ≡ zeroed front ++ zeroed back
+zeroed_append [] back = grind
+zeroed_append (slot ∷ rest) back = grind (zeroed_append rest back)
+
+pub values_append : (front back : List Slot) → values (front ++ back) ≡ values front ++ values back
+values_append [] back = grind
+values_append (slot ∷ rest) back = grind (values_append rest back)
+
+pub zeroed_length : (slots : List Slot) → length (zeroed slots) ≡ length slots
+zeroed_length [] = grind
+zeroed_length (slot ∷ rest) = grind (zeroed_length rest)
+
+-- Replacing the item after `front`.
+pub set_middle : {A : Type 0} (front : List A) (x y : A) (back : List A) →
+  set (front ++ x ∷ back) (length front) y ≡ front ++ y ∷ back
+set_middle [] x y back = grind
+set_middle (first ∷ rest) x y back = grind (set_middle rest x y back)
+
+-- The first `i` slots are zero and the others are as they were: the slot at `i` is as it was.
+pub zero_at : (slots : List Slot) (i : ℕ) → i < length slots →
+  get_elem? (zeroed (take i slots) ++ drop i slots) i ≡ get_elem? slots i
+zero_at slots i fits =
+  let long : i ≡ length (zeroed (take i slots)) + 0 = grind (zeroed_length (take i slots), length-take i slots) in
+  at_back (zeroed (take i slots)) (drop i slots) i 0 long ∙ at_drop slots i
+
+-- Making the slot at `i` zero makes the first `i + 1` slots zero.
+pub zero_step : (slots : List Slot) (i : ℕ) (slot : Slot) → get_elem? slots i ≡ Some slot →
+  set (zeroed (take i slots) ++ drop i slots) i (with_value slot zero_word) ≡ zeroed (take (i + 1) slots) ++ drop (i + 1) slots
+zero_step slots i slot has =
+  let front = zeroed (take i slots) in
+  let long : length front ≡ i = grind (zeroed_length (take i slots), length-take i slots, at_bound slots i has) in
+  let cut = drop_next slots i has in
+  let grown = take_next slots i has in
+  let middle = set_middle front slot (with_value slot zero_word) (drop (i + 1) slots) in
+  grind (long, cut, grown, middle, zeroed_append (take i slots) (slot ∷ []), append_assoc front (with_value slot zero_word ∷ []) (drop (i + 1) slots))
+
+-- The values of the first `i + 1` slots.
+pub values_step : (slots : List Slot) (i : ℕ) (slot : Slot) → get_elem? slots i ≡ Some slot →
+  values (take (i + 1) slots) ≡ values (take i slots) ++ slot.value ∷ []
+values_step slots i slot has = grind (take_next slots i has, values_append (take i slots) (slot ∷ []))
+
+-- Past the last slot, all are zero.
+pub zero_done : (slots : List Slot) (n : ℕ) → length slots ≤ n → zeroed (take n slots) ++ drop n slots ≡ zeroed slots
+zero_done slots n past = grind (take_of_length-le slots {i = n} past, drop_of_length-le slots {i = n} past, append-nil (zeroed slots))
+
+pub values_done : (slots : List Slot) (n : ℕ) → length slots ≤ n → values (take n slots) ≡ values slots
+values_done slots n past = grind (take_of_length-le slots {i = n} past)

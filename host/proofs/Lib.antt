@@ -2,4 +2,5 @@ pub mod Lists
 pub mod Journal
 pub mod Accounts
 pub mod Slots
+pub mod Balances
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

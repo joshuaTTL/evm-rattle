@@ -125,7 +125,9 @@ fn absent(address: U256) -> Account {
 }
 
 /// Whether the account reads as `EMPTY_ACCOUNT`: no nonce, no balance and no code.
-fn blank(account: &Account) -> bool {
+fn blank(account: &Account) -> bool
+    ensures { result ≡ specs.blank account.now }
+{
     account.nonce == 0 && account.balance.is_zero() && account.code.len() == 0
 }
 
@@ -159,7 +161,9 @@ fn slot_of(storage: &mut Vec<Slot>, key: U256) -> usize
 }
 
 /// Whether any slot holds a value.
-fn any_set(storage: &[Slot]) -> bool {
+fn any_set(storage: &[Slot]) -> bool
+    ensures { result ≡ specs.any_set storage.now }
+{
     for slot in storage {
         if !slot.value.is_zero() {
             return true;
@@ -169,7 +173,10 @@ fn any_set(storage: &[Slot]) -> bool {
 }
 
 /// Makes every slot zero. Gives the values that they had, in order.
-fn zero_all(storage: &mut [Slot]) -> Vec<U256> {
+fn zero_all(storage: &mut [Slot]) -> Vec<U256>
+    ensures slots { storage.new ≡ specs.zeroed storage.old }
+    ensures values { result ≡ specs.values storage.old }
+{
     let mut old = Vec::new();
     for i in 0..storage.len() {
         if let Some(slot) = storage.get_mut(i) {
@@ -181,7 +188,10 @@ fn zero_all(storage: &mut [Slot]) -> Vec<U256> {
 }
 
 /// `destroy_storage`: every slot of the account becomes zero.
-fn clear(index: usize, account: &mut Account, journal: &mut Vec<Entry>) {
+fn clear(index: usize, account: &mut Account, journal: &mut Vec<Entry>)
+    ensures account { account.new ≡ (specs.cleared index account.old journal.old).0 }
+    ensures journal { journal.new ≡ (specs.cleared index account.old journal.old).1 }
+{
     if any_set(&account.storage) {
         let old = zero_all(&mut account.storage);
         journal.push(Entry::Cleared(index, old));
@@ -189,13 +199,18 @@ fn clear(index: usize, account: &mut Account, journal: &mut Vec<Entry>) {
 }
 
 /// The journal entry that restores the account's `exists`, `nonce` and `balance`.
-fn header_of(index: usize, account: &Account) -> Entry {
+fn header_of(index: usize, account: &Account) -> Entry
+    ensures { result ≡ specs.header index account.now }
+{
     Entry::Header(index, account.exists, account.nonce, account.balance)
 }
 
 /// The end of `modify_state`: the account now exists, unless it is empty, and then it is destroyed
 /// with its storage.
-fn settle(index: usize, account: &mut Account, journal: &mut Vec<Entry>) {
+fn settle(index: usize, account: &mut Account, journal: &mut Vec<Entry>)
+    ensures account { account.new ≡ (specs.settled index account.old journal.old).0 }
+    ensures journal { journal.new ≡ (specs.settled index account.old journal.old).1 }
+{
     if blank(account) {
         account.exists = false;
         clear(index, account, journal);
@@ -344,7 +359,10 @@ impl Host {
         }
     }
 
-    pub fn nonce(&mut self, index: usize) -> u64 {
+    pub fn nonce(&mut self, index: usize) -> u64
+        ensures value { result ≡ specs.nonce self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => account.nonce,
             None => {
@@ -354,7 +372,10 @@ impl Host {
         }
     }
 
-    pub fn balance(&mut self, index: usize) -> U256 {
+    pub fn balance(&mut self, index: usize) -> U256
+        ensures value { result ≡ specs.balance self.old index }
+        ensures host { self.new ≡ specs.checked self.old index }
+    {
         match self.accounts.get(index) {
             Some(account) => account.balance,
             None => {
@@ -503,7 +524,9 @@ impl Host {
     // ---- Writing: each one is the specification's `modify_state` around one change
 
     /// `set_account_balance`
-    pub fn set_balance(&mut self, index: usize, balance: U256) {
+    pub fn set_balance(&mut self, index: usize, balance: U256)
+        ensures { self.new ≡ specs.set_balance self.old index balance }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 self.journal.push(header_of(index, account));
@@ -517,13 +540,17 @@ impl Host {
     }
 
     /// `create_ether`. The total supply fits a word, so the sum does not wrap.
-    pub fn add_balance(&mut self, index: usize, amount: U256) {
+    pub fn add_balance(&mut self, index: usize, amount: U256)
+        ensures { self.new ≡ specs.add_balance self.old index amount }
+    {
         let balance = self.balance(index).add(amount);
         self.set_balance(index, balance);
     }
 
     /// `move_ether`. The caller has checked that the sender holds `amount`.
-    pub fn move_ether(&mut self, from: usize, to: usize, amount: U256) {
+    pub fn move_ether(&mut self, from: usize, to: usize, amount: U256)
+        ensures { self.new ≡ specs.move_ether self.old from to amount }
+    {
         let less = self.balance(from).sub(amount);
         self.set_balance(from, less);
         let more = self.balance(to).add(amount);
@@ -531,7 +558,9 @@ impl Host {
     }
 
     /// `increment_nonce`. The caller has checked that the nonce is below 2^64 - 1.
-    pub fn increment_nonce(&mut self, index: usize) {
+    pub fn increment_nonce(&mut self, index: usize)
+        ensures { self.new ≡ specs.increment_nonce self.old index }
+    {
         match self.accounts.get_mut(index) {
             Some(account) => {
                 self.journal.push(header_of(index, account));
@@ -655,7 +684,9 @@ impl Host {
     }
 
     /// `get_transient_storage`
-    pub fn transient(&self, address: U256, key: U256) -> U256 {
+    pub fn transient(&self, address: U256, key: U256) -> U256
+        ensures { result ≡ specs.transient self.now address key }
+    {
         for entry in &self.transient {
             if entry.key.eq(key) && entry.address.eq(address) {
                 return entry.value;

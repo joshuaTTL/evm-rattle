@@ -4,9 +4,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 from RattleGenerated.Prelude use ◌≤◌
 use Rattle.host.crate.given as given
+from Rattle.host.crate.given use any_set-given, zero_all-given, impl-Host-transient-given
+from Rattle.host.specs.State use any_set as spec_any_set, transient_value, values, zeroed
 from Rattle.host.crate.given use impl-Host-revert-given, slot_index-given, impl-Host-storage-given, impl-Host-original_storage-given
 from Rattle.host.specs.State use slot_position, stored, stored_original
-from native.List use length, take
+from native.List use drop, length, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
 
@@ -35,4 +37,24 @@ impl-Host-storage = record {
 abbrev pub impl-Host-original_storage {𝓁} : impl-Host-original_storage-given {𝓁, _}
 impl-Host-original_storage = record {
   loop-slot = λ now. stored_original now.slot-iterator now.key ≡ stored_original now.account.now.storage now.key;
+}
+
+abbrev pub any_set {𝓁} : any_set-given {𝓁, _}
+any_set = record {
+  loop-slot = λ now. spec_any_set now.slot-iterator ≡ spec_any_set now.storage.now;
+}
+
+abbrev pub zero_all {𝓁} : zero_all-given {𝓁, _}
+zero_all = record {
+  loop-i = λ now.
+      (now.storage.old ≡ zeroed (take now.i now.args.storage.old) ++ drop now.i now.args.storage.old)
+    × (now.old ≡ values (take now.i now.args.storage.old))
+    × (length now.storage.old ≡ length now.args.storage.old)
+    × (now.i ≤ now.i-end)
+    × (now.i-end ≡ length now.args.storage.old);
+}
+
+abbrev pub impl-Host-transient {𝓁} : impl-Host-transient-given {𝓁, _}
+impl-Host-transient = record {
+  loop-entry = λ now. transient_value now.entry-iterator now.address now.key ≡ transient_value now.self.now.transient now.address now.key;
 }
