@@ -980,8 +980,13 @@ whole_answers env h m pre is =
 
 -- ---- The statement without fuel
 
+pub none_some : {A : Type 0} (a : A) → None ≡ Some a → ⊥
+none_some a is = grind (is)
+
 pub precompiled_answers : Precompiled
-precompiled_answers address input f h is = grind (is)
+precompiled_answers address input f h is =
+  let it = precompiled_is address input f h in
+  none_some (precompile_ended it.0 f h) (sym is ∙ it.1)
 
 -- `message_call` is the answer of `process_message_call` at its fuel, and so at every fuel that
 -- has an answer.
