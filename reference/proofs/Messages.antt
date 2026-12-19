@@ -10,7 +10,7 @@ from Rattle.common.types use Halt as Halted
 from Rattle.common.types use Revert as Undone
 from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
 from Rattle.engine.types use Host as AtHost
-from Rattle.engine.specs.Machine use advanced, fresh, popped
+from Rattle.engine.specs.Machine use LIMIT, advanced, fresh, popped
 from Rattle.engine.specs.Run use Ends, Failed, Goes, Fails, Outcome, Reverted, Reverts, Step, Stopped, run, run_frame
 from Rattle.engine.specs.Run use asks_host, frames, keccak, local, no_instruction, opcode, settled, unwound
 from Rattle.engine.specs.Arithmetic use arithmetic
@@ -38,12 +38,18 @@ from Rattle.precompiles.types use Success as Returned
 from Rattle.precompiles.specs.Gas use identity_run, sha256_run
 from Rattle.precompiles.specs.Runs use blake2f_run, ripemd160_run, unsupported_run
 from Rattle.precompiles.specs use modexp_run
+from Rattle.precompiles.specs.Gas use charged as charged_gas
+from Rattle.engine.crate.proofs.WorldLemmas use
+    balance_quiet, balance_spends, extcodecopy_quiet, extcodecopy_spends, extcodehash_quiet, extcodehash_spends,
+    extcodesize_quiet, extcodesize_spends, log_quiet, log_spends, selfbalance_quiet, selfbalance_spends,
+    sload_quiet, sload_spends, sstore_quiet, sstore_spends, tload_quiet, tload_spends, tstore_quiet, tstore_spends
 from Rattle.engine.specs.Messages use
     Answer, Child, after_host, beneath, ended, entered, execute, generic_create, host_step, moved_on, process_message,
     turns
 from Rattle.engine.specs.Messages use
     call, callcode, create, created, delegatecall, generic_call, message_called, process_create_message,
     process_message_call, staticcall
+from Rattle.engine.specs.Messages use call_given, callcode_given, create_given, delegatecall_given, staticcall_given
 from Rattle.engine.types use system-Call
 from Rattle.u256.types use U256
 from Rattle.host.types use Host
@@ -1164,3 +1170,147 @@ run_kept (suc k) env message f o is =
 
 pub frame_kept : (env : Env) (message : Message) (f : frame-Frame) → Kept (run_frame env message f) f.gas_left
 frame_kept env message f = run_kept (suc f.gas_left) env message f (run_frame env message f) (whole env message f)
+
+-- ---- An instruction that asks the host lowers the gas
+
+-- The gas that an answer gives back.
+abbrev pub gas_of : Answer → ℕ
+gas_of answer = elim answer.0 [ Err refusal ↦ 0 | Ok reply ↦ reply.gas_left ]
+
+-- Messages that give back at most the gas that they were sent (which fits in a `u64`).
+abbrev pub Thrifty : Child → Type 0
+Thrifty child =
+  (h : Host) (m : Message) (answer : Answer) → m.gas ≤ LIMIT → child h m ≡ Some answer → gas_of answer ≤ m.gas
+
+pub selfdestruct_spends : (is_static : Bool) (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → selfdestruct is_static f h ≡ Proceeds next world → next.gas_left < f.gas_left
+selfdestruct_spends is_static f h next world is = grind (is)
+
+-- What a call does once its operands are paid for gives back at most the gas of the call.
+abbrev pub Sent : (system-Call → frame-Frame → Host → Option Act) → Type 0
+Sent sends =
+  (sent : system-Call) (wide : frame-Frame) (world : Host) (next : frame-Frame) (left : Host)
+    → sent.gas ≤ LIMIT → sends sent wide world ≡ Some (Proceeds next left) → next.gas_left ≤ wide.gas_left + sent.gas
+
+pub generic_call_keeps : (child : Child) (message : Message) → Thrifty child
+  → Sent (λ sent wide world. generic_call child message sent wide world)
+generic_call_keeps child message thrifty sent wide world next left small is = grind (is, thrifty, small)
+
+pub call_with_spends : (sends : system-Call → frame-Frame → Host → Option Act) (message : Message) (f : frame-Frame)
+  (h : Host) (next : frame-Frame) (world : Host)
+  → Sent sends → f.gas_left ≤ LIMIT → call_given sends message f h ≡ Some (Proceeds next world)
+  → next.gas_left < f.gas_left
+call_with_spends sends message f h next world keeps small is = grind (is, keeps, small)
+
+pub call_spends : (child : Child) (message : Message) (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → Thrifty child → f.gas_left ≤ LIMIT → call child message f h ≡ Some (Proceeds next world)
+  → next.gas_left < f.gas_left
+call_spends child message f h next world thrifty small is =
+  call_with_spends (λ sent wide world. generic_call child message sent wide world) message f h next world
+    (generic_call_keeps child message thrifty) small is
+
+pub callcode_given_spends : (sends : system-Call → frame-Frame → Host → Option Act) (message : Message)
+  (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → Sent sends → f.gas_left ≤ LIMIT → callcode_given sends message f h ≡ Some (Proceeds next world)
+  → next.gas_left < f.gas_left
+callcode_given_spends sends message f h next world keeps small is = grind (is, keeps, small)
+
+pub delegatecall_given_spends : (sends : system-Call → frame-Frame → Host → Option Act) (message : Message)
+  (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → Sent sends → f.gas_left ≤ LIMIT → delegatecall_given sends message f h ≡ Some (Proceeds next world)
+  → next.gas_left < f.gas_left
+delegatecall_given_spends sends message f h next world keeps small is = grind (is, keeps, small)
+
+pub staticcall_given_spends : (sends : system-Call → frame-Frame → Host → Option Act) (message : Message)
+  (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → Sent sends → f.gas_left ≤ LIMIT → staticcall_given sends message f h ≡ Some (Proceeds next world)
+  → next.gas_left < f.gas_left
+staticcall_given_spends sends message f h next world keeps small is = grind (is, keeps, small)
+
+-- What a create does once its operands are paid for gives back no more gas than the frame had.
+abbrev pub Made : (U256 → U256 → List ℕ → frame-Frame → Host → Option Act) → Type 0
+Made makes =
+  (endowment address : U256) (init_code : List ℕ) (held : frame-Frame) (world : Host) (next : frame-Frame)
+    (left : Host)
+    → held.gas_left ≤ LIMIT → makes endowment address init_code held world ≡ Some (Proceeds next left)
+    → next.gas_left ≤ held.gas_left
+
+pub created_thrifty : (child : Child) → Thrifty child → Thrifty (λ h m. created child h m)
+created_thrifty child thrifty h m answer small is = grind (is, thrifty, small)
+
+pub generic_create_keeps : (child : Child) (message : Message) → Thrifty child
+  → Made (λ endowment address init_code held world. generic_create child message endowment address init_code held world)
+generic_create_keeps child message thrifty endowment address init_code held world next left small is =
+  grind (is, created_thrifty child thrifty, small)
+
+pub create_given_spends : (makes : U256 → U256 → List ℕ → frame-Frame → Host → Option Act) (message : Message)
+  (salted : Bool) (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → Made makes → f.gas_left ≤ LIMIT → create_given makes message salted f h ≡ Some (Proceeds next world)
+  → next.gas_left < f.gas_left
+create_given_spends makes message salted f h next world keeps small is = grind (is, keeps, small)
+
+-- An instruction that asks the host and goes on leaves less gas, in a frame whose gas fits in a
+-- `u64`, when the messages below give back at most what they were sent.
+pub host_step_spends : (child : Child) (message : Message) (op : ℕ) (f : frame-Frame) (h : Host)
+  (next : frame-Frame) (world : Host)
+  → Thrifty child → f.gas_left ≤ LIMIT → host_step child message op f h ≡ Some (Proceeds next world)
+  → next.gas_left < f.gas_left
+host_step_spends child message op f h next world thrifty small is =
+  let sent = generic_call_keeps child message thrifty in
+  grind (is, balance_spends f h next world, extcodesize_spends f h next world, extcodecopy_spends f h next world,
+    extcodehash_spends f h next world, selfbalance_spends f h next world, sload_spends f h next world,
+    sstore_spends message.is_static f h next world, tload_spends message.current_target f h next world,
+    tstore_spends message.current_target message.is_static f h next world,
+    log_spends message.current_target message.is_static (op - 160) f h next world,
+    selfdestruct_spends message.is_static f h next world,
+    call_spends child message f h next world thrifty small,
+    callcode_given_spends (λ sent wide world. generic_call child message sent wide world) message f h next world
+      sent small,
+    delegatecall_given_spends (λ sent wide world. generic_call child message sent wide world) message f h next
+      world sent small,
+    staticcall_given_spends (λ sent wide world. generic_call child message sent wide world) message f h next
+      world sent small,
+    create_given_spends
+      (λ endowment address init_code held world. generic_create child message endowment address init_code held world)
+      message false f h next world (generic_create_keeps child message thrifty) small,
+    create_given_spends
+      (λ endowment address init_code held world. generic_create child message endowment address init_code held world)
+      message true f h next world (generic_create_keeps child message thrifty) small)
+
+-- No instruction that asks the host reverts the frame.
+pub selfdestruct_quiet : (is_static : Bool) (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → selfdestruct is_static f h ≢ Unwinds kept world
+selfdestruct_quiet is_static f h kept world is = grind (is)
+
+pub call_quiet : (child : Child) (message : Message) (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → call child message f h ≢ Some (Unwinds kept world)
+call_quiet child message f h kept world is = grind (is)
+
+pub callcode_quiet : (child : Child) (message : Message) (f : frame-Frame) (h : Host) (kept : frame-Frame)
+  (world : Host) → callcode child message f h ≢ Some (Unwinds kept world)
+callcode_quiet child message f h kept world is = grind (is)
+
+pub delegatecall_quiet : (child : Child) (message : Message) (f : frame-Frame) (h : Host) (kept : frame-Frame)
+  (world : Host) → delegatecall child message f h ≢ Some (Unwinds kept world)
+delegatecall_quiet child message f h kept world is = grind (is)
+
+pub staticcall_quiet : (child : Child) (message : Message) (f : frame-Frame) (h : Host) (kept : frame-Frame)
+  (world : Host) → staticcall child message f h ≢ Some (Unwinds kept world)
+staticcall_quiet child message f h kept world is = grind (is)
+
+pub create_quiet : (child : Child) (message : Message) (salted : Bool) (f : frame-Frame) (h : Host)
+  (kept : frame-Frame) (world : Host) → create child message salted f h ≢ Some (Unwinds kept world)
+create_quiet child message salted f h kept world is = grind (is)
+
+pub host_step_quiet : (child : Child) (message : Message) (op : ℕ) (f : frame-Frame) (h : Host)
+  (kept : frame-Frame) (world : Host) → host_step child message op f h ≢ Some (Unwinds kept world)
+host_step_quiet child message op f h kept world is =
+  grind (is, balance_quiet f h kept world, extcodesize_quiet f h kept world, extcodecopy_quiet f h kept world,
+    extcodehash_quiet f h kept world, selfbalance_quiet f h kept world, sload_quiet f h kept world,
+    sstore_quiet message.is_static f h kept world, tload_quiet message.current_target f h kept world,
+    tstore_quiet message.current_target message.is_static f h kept world,
+    log_quiet message.current_target message.is_static (op - 160) f h kept world,
+    selfdestruct_quiet message.is_static f h kept world, call_quiet child message f h kept world,
+    callcode_quiet child message f h kept world, delegatecall_quiet child message f h kept world,
+    staticcall_quiet child message f h kept world, create_quiet child message false f h kept world,
+    create_quiet child message true f h kept world)

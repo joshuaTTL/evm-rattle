@@ -208,14 +208,18 @@ generic_call child message call f h =
 
 -- ---- The four calls
 
+-- Each call is written with what it does once its operands are read and paid for left open
+-- (`sends`: `generic_call` for the meaning of messages), so that a fact about `generic_call` is
+-- used as it stands. The creates likewise (`makes`: `generic_create`).
+
 -- What a call does when the caller has less than the value: 0 is pushed, the return data is
 -- cleared, the gas of the call comes back, and the counter moves on.
 abbrev pub call_refused : frame-Frame → ℕ → frame-Frame ⊎ frame-Exit
 call_refused f gas = and_then (pushed f zero_word) (λ next. inl (advanced (gave_back (with_return_data next []) gas) 1))
 
 -- CALL
-abbrev pub call : Child → Message → frame-Frame → Host → Option Act
-call child message f h =
+abbrev pub call_given : (system-Call → frame-Frame → Host → Option Act) → Message → frame-Frame → Host → Option Act
+call_given sends message f h =
   beneath h (popped f) (λ a.
   beneath h (popped a.1) (λ b.
   beneath h (popped b.1) (λ c.
@@ -234,16 +238,20 @@ call child message f h =
   let wide = extended paid r.0.grown in
   cond (ltb (word (balance asked wide.target)) (word c.0))
     (Some (within (checked asked wide.target) (call_refused wide g.1)))
-    (moved_on (generic_call child message (record {
+    (moved_on (sends (record {
         gas = g.1; value = c.0; caller = message.current_target; to = to; code_address = d.1;
         should_transfer_value = true; is_staticcall = false;
         input_start = r.0.input_start; input_size = r.0.input_size;
         output_start = r.0.output_start; output_size = r.0.output_size;
         code = d.2; disable_precompiles = d.0 }) wide (checked asked wide.target))))))))))
 
+abbrev pub call : Child → Message → frame-Frame → Host → Option Act
+call child message f h =
+  call_given (λ sent wide world. generic_call child message sent wide world) message f h
+
 -- CALLCODE
-abbrev pub callcode : Child → Message → frame-Frame → Host → Option Act
-callcode child message f h =
+abbrev pub callcode_given : (system-Call → frame-Frame → Host → Option Act) → Message → frame-Frame → Host → Option Act
+callcode_given sends message f h =
   beneath h (popped f) (λ a.
   beneath h (popped a.1) (λ b.
   beneath h (popped b.1) (λ c.
@@ -260,16 +268,20 @@ callcode child message f h =
   let wide = extended paid r.0.grown in
   cond (ltb (word (balance looked wide.target)) (word c.0))
     (Some (within (checked looked wide.target) (call_refused wide g.1)))
-    (moved_on (generic_call child message (record {
+    (moved_on (sends (record {
         gas = g.1; value = c.0; caller = message.current_target; to = message.current_target; code_address = d.1;
         should_transfer_value = true; is_staticcall = false;
         input_start = r.0.input_start; input_size = r.0.input_size;
         output_start = r.0.output_start; output_size = r.0.output_size;
         code = d.2; disable_precompiles = d.0 }) wide (checked looked wide.target)))))))))
 
+abbrev pub callcode : Child → Message → frame-Frame → Host → Option Act
+callcode child message f h =
+  callcode_given (λ sent wide world. generic_call child message sent wide world) message f h
+
 -- DELEGATECALL
-abbrev pub delegatecall : Child → Message → frame-Frame → Host → Option Act
-delegatecall child message f h =
+abbrev pub delegatecall_given : (system-Call → frame-Frame → Host → Option Act) → Message → frame-Frame → Host → Option Act
+delegatecall_given sends message f h =
   beneath h (popped f) (λ a.
   beneath h (popped a.1) (λ b.
   beneath h (ranges b.1) (λ r.
@@ -282,16 +294,20 @@ delegatecall child message f h =
   let extra = min (plain_call_extra_gas (account_warm found index) d.3) LIMIT in
   beneath looked (saturated_message_call_gas 0 (word a.0) r.1.gas_left r.0.cost extra) (λ g.
   beneath looked (charged r.1 (min (g.0 + r.0.cost) LIMIT)) (λ paid.
-  moved_on (generic_call child message (record {
+  moved_on (sends (record {
       gas = g.1; value = message.value; caller = message.caller; to = message.current_target; code_address = d.1;
       should_transfer_value = false; is_staticcall = false;
       input_start = r.0.input_start; input_size = r.0.input_size;
       output_start = r.0.output_start; output_size = r.0.output_size;
       code = d.2; disable_precompiles = d.0 }) (extended paid r.0.grown) looked))))))
 
+abbrev pub delegatecall : Child → Message → frame-Frame → Host → Option Act
+delegatecall child message f h =
+  delegatecall_given (λ sent wide world. generic_call child message sent wide world) message f h
+
 -- STATICCALL
-abbrev pub staticcall : Child → Message → frame-Frame → Host → Option Act
-staticcall child message f h =
+abbrev pub staticcall_given : (system-Call → frame-Frame → Host → Option Act) → Message → frame-Frame → Host → Option Act
+staticcall_given sends message f h =
   beneath h (popped f) (λ a.
   beneath h (popped a.1) (λ b.
   beneath h (ranges b.1) (λ r.
@@ -304,12 +320,16 @@ staticcall child message f h =
   let extra = min (plain_call_extra_gas (account_warm found index) d.3) LIMIT in
   beneath looked (saturated_message_call_gas 0 (word a.0) r.1.gas_left r.0.cost extra) (λ g.
   beneath looked (charged r.1 (min (g.0 + r.0.cost) LIMIT)) (λ paid.
-  moved_on (generic_call child message (record {
+  moved_on (sends (record {
       gas = g.1; value = zero_word; caller = message.current_target; to = to; code_address = d.1;
       should_transfer_value = true; is_staticcall = true;
       input_start = r.0.input_start; input_size = r.0.input_size;
       output_start = r.0.output_start; output_size = r.0.output_size;
       code = d.2; disable_precompiles = d.0 }) (extended paid r.0.grown) looked))))))
+
+abbrev pub staticcall : Child → Message → frame-Frame → Host → Option Act
+staticcall child message f h =
+  staticcall_given (λ sent wide world. generic_call child message sent wide world) message f h
 
 -- ---- Creates
 
@@ -403,14 +423,20 @@ create_operands salted f =
 -- CREATE, and CREATE2 when `salted`: the operands; the address of the new contract, from the
 -- nonce of the creator (which is read) or from the salt and the init code; the create; the
 -- counter moves on.
-abbrev pub create : Child → Message → Bool → frame-Frame → Host → Option Act
-create child message salted f h =
+abbrev pub create_given : (U256 → U256 → List ℕ → frame-Frame → Host → Option Act) → Message → Bool → frame-Frame → Host
+  → Option Act
+create_given makes message salted f h =
   beneath h (create_operands salted f) (λ o.
-  moved_on (generic_create child message o.0
+  moved_on (makes o.0
     (cond salted
       (of_word (create2_address (word message.current_target) (word o.1) o.2))
       (of_word (create_address (word message.current_target) (nonce h o.3.target))))
     o.2 o.3 (cond salted h (checked h o.3.target))))
+
+abbrev pub create : Child → Message → Bool → frame-Frame → Host → Option Act
+create child message salted f h =
+  create_given (λ endowment address init_code held world. generic_create child message endowment address init_code held world)
+    message salted f h
 
 -- ---- One instruction that asks the host, by its opcode
 
