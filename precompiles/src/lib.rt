@@ -41,45 +41,101 @@ pub fn is_precompile(address: U256) -> bool {
 }
 
 /// `ceil32(len) // 32`
-fn words(len: usize) -> u64 {
+fn words(len: usize) -> u64
+    ensures value { len + 31 ≤ specs.LIMIT → result ≡ specs.words len }
+    ensures saturated { result ≡ specs.held_words len }
+{
     (len as u64).saturating_add(31) / 32
+}
+
+/// The gas of SHA-256 for an input of `len` bytes.
+fn sha256_gas(len: usize) -> u64
+    ensures cost { len + 31 ≤ specs.LIMIT → result ≡ specs.sha256_gas len }
+    ensures saturated { result ≡ 60 + 12 * specs.held_words len }
+{
+    words(len).saturating_mul(12).saturating_add(60)
+}
+
+/// The gas of RIPEMD-160 for an input of `len` bytes. From about 2^62 bytes on, 120 a word is
+/// more than a `u64` holds.
+fn ripemd160_gas(len: usize) -> u64
+    ensures cost { len < 2 ^ 62 → result ≡ specs.ripemd160_gas len }
+    ensures saturated { result ≡ min (600 + 120 * specs.held_words len) specs.LIMIT }
+{
+    words(len).saturating_mul(120).saturating_add(600)
+}
+
+/// The gas of the identity contract for an input of `len` bytes.
+fn identity_gas(len: usize) -> u64
+    ensures cost { len + 31 ≤ specs.LIMIT → result ≡ specs.identity_gas len }
+    ensures saturated { result ≡ 15 + 3 * specs.held_words len }
+{
+    words(len).saturating_mul(3).saturating_add(15)
+}
+
+/// The precompiled contract at 0x02. Gives the gas left and the outcome.
+fn sha256_run(input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures whole { result ≡ specs.sha256_run input.now gas }
+{
+    let cost = sha256_gas(input.len());
+    let left = match gas.checked_sub(cost) {
+        Some(left) => left,
+        None => return (0, Outcome::Halt),
+    };
+    let digest = sha256(input);
+    let mut output = Vec::new();
+    output.extend_from_slice(&digest);
+    (left, Outcome::Success(output))
+}
+
+/// The precompiled contract at 0x03. Gives the gas left and the outcome. The cost is held at the
+/// largest `u64`. The clause says nothing of the digest: RIPEMD-160 has no specification here.
+fn ripemd160_run(input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures gas_left { elim (specs.charged gas (min (specs.ripemd160_gas (length input.now)) specs.LIMIT)) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+{
+    let cost = ripemd160_gas(input.len());
+    let left = match gas.checked_sub(cost) {
+        Some(left) => left,
+        None => return (0, Outcome::Halt),
+    };
+    let digest = ripemd160(input);
+    let mut output = Vec::new();
+    output.resize(12, 0u8);
+    output.extend_from_slice(&digest);
+    (left, Outcome::Success(output))
+}
+
+/// The precompiled contract at 0x04. Gives the gas left and the outcome.
+fn identity_run(input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures whole { result ≡ specs.identity_run input.now gas }
+{
+    let cost = identity_gas(input.len());
+    let left = match gas.checked_sub(cost) {
+        Some(left) => left,
+        None => return (0, Outcome::Halt),
+    };
+    let mut output = Vec::new();
+    output.extend_from_slice(input);
+    (left, Outcome::Success(output))
 }
 
 /// Runs the precompiled contract at `address` (which `is_precompile`) with `gas`.
 /// Gives the gas left and the outcome.
-pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome) {
+pub fn run(address: u64, input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures sha256 { address ≡ 2 → result ≡ specs.sha256_run input.now gas }
+    ensures ripemd160 { address ≡ 3 → elim (specs.charged gas (min (specs.ripemd160_gas (length input.now)) specs.LIMIT)) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+    ensures identity { address ≡ 4 → result ≡ specs.identity_run input.now gas }
+    ensures modexp { address ≡ 5 → elim (specs.modexp_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+    ensures blake2f { address ≡ 9 → elim (specs.blake2f_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+{
     if address == 2 {
-        let cost = words(input.len()).saturating_mul(12).saturating_add(60);
-        let left = match gas.checked_sub(cost) {
-            Some(left) => left,
-            None => return (0, Outcome::Halt),
-        };
-        let digest = sha256(input);
-        let mut output = Vec::new();
-        output.extend_from_slice(&digest);
-        return (left, Outcome::Success(output));
+        return sha256_run(input, gas);
     }
     if address == 3 {
-        let cost = words(input.len()).saturating_mul(120).saturating_add(600);
-        let left = match gas.checked_sub(cost) {
-            Some(left) => left,
-            None => return (0, Outcome::Halt),
-        };
-        let digest = ripemd160(input);
-        let mut output = Vec::new();
-        output.resize(12, 0u8);
-        output.extend_from_slice(&digest);
-        return (left, Outcome::Success(output));
+        return ripemd160_run(input, gas);
     }
     if address == 4 {
-        let cost = words(input.len()).saturating_mul(3).saturating_add(15);
-        let left = match gas.checked_sub(cost) {
-            Some(left) => left,
-            None => return (0, Outcome::Halt),
-        };
-        let mut output = Vec::new();
-        output.extend_from_slice(input);
-        return (left, Outcome::Success(output));
+        return identity_run(input, gas);
     }
     if address == 5 {
         return modexp::run(input, gas);

@@ -1,34 +1,38 @@
 # evm-rattle results
 
-Commit: d593495 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
-Wall-clock used: 2.4 hours of 24 (in progress) · Level reached: reference L2 (L5's contracts are proved too; L3 in progress), fast not reached
+Commit: 80aa444 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Wall-clock used: 3.0 hours of 24 (in progress) · Level reached: reference L2, fast L2 (L3 in progress; L5's contracts are proved too)
 
 ## Headline
-- Conformance (proved fast | proved reference): fast not reached | reference 11,990/11,990 pass, 0 fail, 2,674 unsupported
+- Conformance (proved fast | proved reference): fast 11,990/11,990 pass, 0 fail, 2,674 unsupported | reference 11,990/11,990 pass, 0 fail, 2,674 unsupported
 - revme on the same fixtures: 14,636/14,664 (revme never executes the other 28 entries)
-- Speed, fast vs revm, geometric mean over not reached workloads: not reached
+- Speed, fast vs revm, geometric mean over not reached workloads: not reached (final timings not taken yet; an early figure is under Speed)
 - Speed, fast vs evmone advanced: not reached
 - Proof: 0 open goals at L2, 0 axioms, 0 foreign functions, 0 unsafe blocks
 - Planted bugs refused by the proved build: not reached
 
 ## What is proved
-Level L2: `bazel build //cli:evm-rattle` (the proved O3 build of the `reference` variant) exits 0
-with the contracts below in place.
+Level L2, both variants: `bazel build //cli:evm-rattle` (the proved O3 build of the `reference`
+variant) and `bazel build //cli:evm-rattle --define=variant=fast` each exit 0 with the contracts
+below in place.
 
 | Crate | Level | Lines of code | Lines of spec | Lines of proof | Open goals |
 |---|---|---:|---:|---:|---:|
 | u256 | L2 | 878 | 341 | 1,641 | 0 |
 | keccak | L1, and L5's contract | 218 | 163 | 408 | 0 |
 | common | L1 | 119 | 0 | 1 | 0 |
-| host | L1 | 742 | 0 | 1 | 0 |
-| precompiles | L1, and L5's contract for SHA-256 | 807 | 187 | 449 | 0 |
-| reference | L1, and its half of L3 (see below) | 1,622 | 864 | 1,619 | 0 |
-| tx | L1 | 514 | 0 | 1 | 0 |
+| host | L1, and every function equals a specification function (toward L4) | 742 | 671 | 1,625 | 0 |
+| precompiles | L1, L5's contract for SHA-256, and the gas of all five (toward L4) | 878 | 356 | 592 | 0 |
+| reference | L1, and its half of L3 (see below) | 1,751 | 1,251 | 1,845 | 0 |
+| tx | L1, and the gas and fee rules (toward L4) | 596 | 234 | 235 | 0 |
 | cli | L0 | 480 | 3 | 1 | 0 |
-| interp (fast) | not reached | not reached | not reached | not reached | not reached |
+| interp (fast), its own lines only | L1; no contract on its loop yet | 1,376 | 0 | 8 | 0 |
 
 Lines are counted by `tools/count_lines.py`: code is the non-blank lines of `src/`, without
 contract clauses and the brace that follows them; spec is the contract clauses and `specs/`; proof is `proofs/` and `lemmas/`.
+The fast variant (`interp`) is the reference's text with one file of its own, `src/local.rt`;
+its other files are copies (`tools/sync_interp.sh --check` exits 0 when they are the same), and
+its row counts only the lines that the reference's file of the same name does not have.
 
 - **L0**: every crate. No undefined behaviour, and no index, overflow or cast goal is open.
 - **L1**: `u256`, `keccak`, `common`, `host`, `precompiles`, `reference` and `tx` are `#![total]`:
@@ -57,15 +61,32 @@ contract clauses and the brace that follows them; spec is the contract clauses a
   reason the instruction stopped. On top of them, `local::run`, the loop that runs a frame up
   to its next host instruction, equals `specs.run_frame`: the frame it leaves (stack, memory,
   program counter, gas, output) and whether it finished, reverted, failed, or stopped at a
-  host instruction and which. The instructions that ask the host (BALANCE, EXTCODE*,
-  SELFBALANCE, SLOAD, SSTORE, TLOAD, TSTORE, LOG, CREATE*, CALL*, SELFDESTRUCT) and the outer
-  loop that runs them have no contract.
+  host instruction and which. The fast variant's `local::run` has no contract yet; when it has
+  the same two clauses, L3 is reached.
+- **Toward L4** (not a level): contracts that say a function equals a specification function of
+  its inputs, proved in both variants' builds.
+  - `host`: every function. The host left is a function of the host before (`host/specs/`),
+    for reads, writes, warming, the journal, `checkpoint` and `revert`.
+  - `reference` (and the same text in `interp`): the gas rule of calls (the 63/64 rule and the
+    stipend); the rules of SSTORE (gas and refunds), LOG, SELFDESTRUCT, CREATE and CREATE2, the
+    calls' extra cost, the code-deposit rule, and the CREATE and CREATE2 address formulas
+    (`reference/specs/Rules.antt`); SLOAD, TLOAD, TSTORE, SELFBALANCE and the account-access
+    cost as functions of the frame and the host (`reference/specs/World.antt`).
+  - `precompiles`: the gas left and the halt condition of each of the five; the whole result of
+    SHA-256 and identity.
+  - `tx`: intrinsic gas, the floor, the refund rule, the blob gas price, the effective gas
+    price and the fees that `check` and `prepare` compute.
+  Not yet: SSTORE, LOG, BALANCE, EXTCODE*, SELFDESTRUCT, the calls and creates as whole
+  instructions, the outer loop, the processing of a message, the outputs of RIPEMD-160, BLAKE2 F
+  and MODEXP, and `tx::run`.
 
 ## What is not proved
 - The reference interpreter is tested against Ethereum's fixtures, not proved against the official specification.
-- L3 to L5 are not reached yet. L3 is in progress: see above for what is proved of it.
-- L2 covers `u256` only. That an opcode of the interpreter calls the right `u256` function, with
-  its operands in the right order, is tested and not proved.
+- L3 to L5 are not reached yet. L3 and L4 are in progress: see above for what is proved of each.
+- L2 covers `u256`. That an opcode calls the right `u256` function, with its operands in the
+  right order, is proved for the reference's instructions (their contracts name the function of
+  words that each computes), and for the fast variant's instructions that go through the shared
+  code; for the instructions that the fast loop does in place it is tested and not yet proved.
 - `u256` functions without an L2 contract: `saturating_u64`, `new`, and Knuth's division
   (`knuth.rt`). Knuth's quotient is used only after a
   check that multiplies it back, so `div`, `rem`, `addmod` and `mulmod` are proved whatever it
@@ -77,7 +98,8 @@ contract clauses and the brace that follows them; spec is the contract clauses a
   run reported here. That such branches are unreachable is not proved.
 - At L1 the interpreter loop ends because the gas that is left goes down, and the loop checks
   this at run time after each instruction (an instruction that charged nothing would end the run
-  with `internal-fault`). That every instruction charges gas is not proved.
+  with `internal-fault`). For the instructions inside a frame it is proved that the check never
+  fires (reference variant); for the instructions that ask the host it is not.
 - MODEXP's long division is Knuth's algorithm without a check. Only tests cover it.
 - Trusted base: as in Rattle's threat model (the compiler, the AnTT checker, the x86 model and
   the operating system's interface).
@@ -86,11 +108,11 @@ contract clauses and the brace that follows them; spec is the contract clauses a
 | Variant | Build | Pass | Fail | Unsupported | Harness error |
 |---|---|---:|---:|---:|---:|
 | reference | proved O3 | 11,990 | 0 | 2,674 | 0 |
-| fast | not reached | not reached | not reached | not reached | not reached |
+| fast | proved O3 | 11,990 | 0 | 2,674 | 0 |
 
 Fixtures: `fixtures/state_tests/for_osaka`, 2,192 files, 14,664 post entries.
 
-Unsupported by reason (reference): bls12-381 1,256; p256verify 406; ecrecover 302; bn254-pairing 252;
+Unsupported by reason (both variants): bls12-381 1,256; p256verify 406; ecrecover 302; bn254-pairing 252;
 kzg-point-evaluation 196; bn254-mul 147; bn254-add 110; sender-recovery 3; authority-recovery 2.
 
 Failing tests: none.
@@ -101,31 +123,38 @@ The harness can fail: with `VERY_LOW` gas changed from 3 to 4 in an **unproved**
 Differential check against revm (status, gas used, return data), proved reference binary
 (sha256 `00a0b135e560639f…`, the build before the hash contracts), seed 20261219: 100,000 cases (50,000 random, 50,000 mutated),
 98,764 match, 0 mismatch, 112 known revm deviation (`empty-account-left-alone`, see NOTES.md),
-1,124 unsupported, 0 error. The fast variant: not reached.
+1,124 unsupported, 0 error.
+The proved fast binary (sha256 `8b3b718cc9bd6afc…`, commit 2b99c09), seed 1912, with every case
+also run on the proved reference binary (`e6a2bbaaa8dc8ec8…`): 30,000 cases, 29,660 match,
+0 mismatch, 0 variant mismatch, 37 known revm deviation, 303 unsupported, 0 error.
+The two proved binaries of commit 80aa444 on all 14,664 fixture entries: 0 differ.
+The run of at least 100,000 cases on the final binaries: not reached.
 
 ## Speed
 Final timings: not reached.
 
-Early timings, **not headline numbers**: the proved O3 `reference` binary (sha256
-`00a0b135e560639f…`), taken while proof builds were running on the machine. Median of at least
-10 runs, one pinned core, execution only. Full table with minimum and spread:
-`bench/results/early-reference-l2/table.md`.
+Early timings, **not headline numbers**: both proved O3 binaries of an earlier commit (fast
+sha256 `84bbd89ce85d…`, reference `ecf64832e63a…`), taken while proof builds were running on the
+machine (load average 4 to 10). Median ms of 10 runs, one pinned core, execution only; all
+engines return byte-identical results on each workload. Full table with minimum and spread:
+`bench/results/early-fast-v6/table.md`.
 
-| Workload | Gas | reference (ms) | revm (ms) | evmone baseline (ms) | evmone advanced (ms) | reference / revm |
+| Workload | fast | reference | revm | evmone baseline | evmone advanced | fast / revm |
 |---|---:|---:|---:|---:|---:|---:|
-| snailtracer_pixel | 16,624,385 | 31.429 | 11.409 | 5.424 | 9.215 | 2.75 |
-| erc20_transfer | 34,217 | 0.00789 | 0.00415 | 0.00455 | 0.00868 | 1.90 |
-| erc20_mint_loop | 9,819,038 | 6.088 | 3.949 | 5.477 | 6.315 | 1.54 |
-| loop_arith | 9,997,825 | 14.471 | 8.727 | 4.768 | 6.308 | 1.66 |
-| loop_divmod | 9,997,994 | 61.490 | 29.565 | 17.450 | 18.820 | 2.08 |
-| loop_exp | 9,996,627 | 12.986 | 13.051 | 14.216 | 15.393 | 0.99 |
-| loop_keccak32 | 9,997,019 | 88.715 | 133.4 | 51.360 | 51.477 | 0.67 |
-| loop_keccak1k | 9,995,130 | 124.8 | 219.9 | 79.982 | 80.019 | 0.57 |
-| loop_memory | 9,997,843 | 40.903 | 7.128 | 4.460 | 5.722 | 5.74 |
-| loop_jumpi | 10,001,947 | 19.968 | 7.117 | 3.558 | 6.595 | 2.81 |
-| storage_warm | 10,002,998 | 3.497 | 4.210 | 4.392 | 4.783 | 0.83 |
+| snailtracer_pixel | 12.348 | 25.407 | 9.114 | 5.021 | 7.626 | 1.35 |
+| erc20_transfer | 0.00456 | 0.00674 | 0.00396 | 0.00409 | 0.00787 | 1.15 |
+| erc20_mint_loop | 3.181 | 7.082 | 4.128 | 5.801 | 6.692 | 0.77 |
+| loop_arith | 9.369 | 15.686 | 9.318 | 5.019 | 6.641 | 1.01 |
+| loop_divmod | 44.129 | 49.857 | 31.241 | 18.427 | 19.837 | 1.41 |
+| loop_exp | 13.447 | 13.698 | 13.752 | 14.716 | 16.294 | 0.98 |
+| loop_keccak32 | 89.419 | 99.182 | 140.9 | 53.992 | 54.406 | 0.63 |
+| loop_keccak1k | 142.7 | 141.2 | 232.8 | 82.640 | 82.359 | 0.61 |
+| loop_memory | 6.521 | 46.715 | 7.623 | 4.663 | 6.081 | 0.86 |
+| loop_jumpi | 5.702 | 22.450 | 7.130 | 3.497 | 6.572 | 0.80 |
+| storage_warm | 1.908 | 3.408 | 3.993 | 4.393 | 4.793 | 0.48 |
 
-Geometric mean of reference / revm over these 11 workloads: 1.57 (early, machine not quiet).
+Early geometric means over these 11 workloads (machine not quiet): fast / revm 0.87, fast /
+evmone advanced 1.02, reference / revm 1.58. The two held-out workloads have not been run.
 
 ## Build
 not reached

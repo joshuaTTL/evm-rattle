@@ -1,0 +1,25 @@
+-- What one frame and its instructions mean, over lists and natural numbers.
+pub mod Machine
+pub mod Environment
+
+pub from Rattle.engine.specs.Machine use *
+pub mod Arithmetic
+pub from Rattle.engine.specs.Arithmetic use arithmetic, binary_priced, exp_cost, stopped, two_priced, with_running
+-- The comparison and bit instructions by opcode.
+pub mod Comparison
+pub from Rattle.engine.specs.Comparison use *
+pub from Rattle.engine.specs.Environment use *
+pub mod Flow
+
+pub from Rattle.engine.specs.Flow use *
+-- One instruction by its opcode, and the loop over the instructions that stay in the frame.
+pub mod Run
+pub from Rattle.engine.specs.Run use *
+pub mod Calls
+pub from Rattle.engine.specs.Calls use *
+-- The instructions that use the host: the frame and the host that each leaves.
+pub mod World
+pub from Rattle.engine.specs.World use *
+-- The pure rules of the instructions that ask the host.
+pub mod Rules
+pub from Rattle.engine.specs.Rules use *

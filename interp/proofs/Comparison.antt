@@ -1,0 +1,24 @@
+-- The comparison and bit instructions, 0x10 to 0x1e. The default tactic proves each of them and
+-- the dispatcher alone, but for CLZ, which is answered here.
+from RattleGenerated.Prelude use ThisTarget
+mod Comparison {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.u256.specs.BitValues use clz_value
+from Rattle.u256.specs.Lemmas.Limbs use of_word_is
+from Rattle.u256.specs.OfWord use of_word
+from Rattle.u256.specs.Words use M, word
+use Rattle.engine.crate.needs {𝓁} as goal
+
+-- CLZ. The word that `clz` returns is the word of the count of leading zeros, and `done` pushes
+-- it. The count stays folded: the tactic is given only the equation of the pushed word.
+pub ops-clz-returns-clause-step : goal.ops-clz-returns-clause-step-goal
+ops-clz-returns-clause-step known =
+  let x = known.in_ok-x.field-0 in
+  let it = known.clz in
+  let pushed : it.result ≡ of_word (clz_value (word x)) =
+    of_word_is it.result (clz_value (word x)) it.range-w0 it.range-w1 it.range-w2 it.range-w3 it.ensures.value in
+  grind only (pushed, known.one-x.ensures.step, known.in_ok-x.is, known.done.ensures.step)

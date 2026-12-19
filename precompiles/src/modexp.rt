@@ -4,10 +4,14 @@ use crate::bigint;
 use crate::Outcome;
 use u256::U256;
 
+ghost { use Rattle.u256.specs as u256specs };
+
 /// `buffer_read`: `size` bytes of `data` from `start`, padded with zeros on the right.
-fn read_padded(data: &[u8], start: usize, size: usize) -> Vec<u8> {
+fn read_padded(buffer: &[u8], start: usize, size: usize) -> Vec<u8>
+    ensures { result ≡ specs.buffer_read buffer.now start size }
+{
     let mut bytes = Vec::new();
-    if let Some(rest) = data.get(start..) {
+    if let Some(rest) = buffer.get(start..) {
         let count = if size < rest.len() { size } else { rest.len() };
         if let Some(part) = rest.get(..count) {
             bytes.extend_from_slice(part);
@@ -17,28 +21,65 @@ fn read_padded(data: &[u8], start: usize, size: usize) -> Vec<u8> {
     bytes
 }
 
-/// The length field at `start`, if it is at most 1024.
-fn length_at(data: &[u8], start: usize) -> Option<usize> {
-    let value = U256::from_be_slice(&read_padded(data, start, 32));
+/// EIP-7823: a length field, if it is at most 1024.
+fn bounded_length(value: U256) -> Option<usize>
+    ensures limit { result ≡ specs.modexp_length (u256specs.word value) }
+{
     if value.fits_u64() && value.w0 <= 1024 { Some(value.w0 as usize) } else { None }
 }
 
-fn complexity(base_length: u64, modulus_length: u64) -> u64 {
+/// The length field at `start`, if it is at most 1024.
+fn length_at(input: &[u8], start: usize) -> Option<usize>
+    ensures value { result ≡ specs.modexp_length (specs.modexp_field input.now start) }
+{
+    bounded_length(U256::from_be_slice(&read_padded(input, start, 32)))
+}
+
+/// The bytes of the head of the exponent: at most 32.
+fn head_size(exponent_length: usize) -> usize
+    ensures value { result ≡ specs.modexp_head_size exponent_length }
+{
+    if exponent_length < 32 { exponent_length } else { 32 }
+}
+
+/// `complexity`, held at the largest `u64`.
+fn complexity(base_length: u64, modulus_length: u64) -> u64
+    ensures value { result ≡ min (specs.modexp_complexity base_length modulus_length) specs.LIMIT }
+{
     let max_length = if base_length > modulus_length { base_length } else { modulus_length };
     let words = max_length.saturating_add(7) / 8;
     if max_length > 32 { words.saturating_mul(words).saturating_mul(2) } else { 16 }
 }
 
-fn iterations(exponent_length: u64, exponent_head: U256) -> u64 {
+/// `bits_part`: the bit length of the head of the exponent less one, and not below 0.
+fn bits_part(exponent_head: U256) -> u64
+    ensures value { result ≡ specs.bit_length (u256specs.word exponent_head) - 1 }
+{
+    (exponent_head.bit_length() as u64).saturating_sub(1)
+}
+
+/// `iterations`, held at the largest `u64`.
+fn iterations(exponent_length: u64, exponent_head: U256) -> u64
+    ensures value { result ≡ min (specs.modexp_iterations exponent_length (u256specs.word exponent_head)) specs.LIMIT }
+{
     let count = if exponent_length <= 32 && exponent_head.is_zero() {
         0
     } else if exponent_length <= 32 {
-        (exponent_head.bit_length() as u64).saturating_sub(1)
+        bits_part(exponent_head)
     } else {
         let length_part = exponent_length.saturating_sub(32).saturating_mul(16);
-        length_part.saturating_add((exponent_head.bit_length() as u64).saturating_sub(1))
+        length_part.saturating_add(bits_part(exponent_head))
     };
     if count > 1 { count } else { 1 }
+}
+
+/// `gas_cost`, held at the largest `u64`. With lengths of at most 1024 it is not held.
+fn gas_cost(base_length: u64, modulus_length: u64, exponent_length: u64, exponent_head: U256) -> u64
+    ensures value { result ≡ min (specs.modexp_gas base_length modulus_length exponent_length (u256specs.word exponent_head)) specs.LIMIT }
+    ensures exact { base_length ≤ 1024 → modulus_length ≤ 1024 → exponent_length ≤ 1024 → result ≡ specs.modexp_gas base_length modulus_length exponent_length (u256specs.word exponent_head) }
+{
+    let cost = complexity(base_length, modulus_length).saturating_mul(iterations(exponent_length, exponent_head));
+    if cost > 500 { cost } else { 500 }
 }
 
 /// `base ^ exponent % modulus`, as `modulus.len()` big-endian bytes. Zeros when the modulus is zero.
@@ -74,20 +115,21 @@ fn power(base: &[u8], exponent: &[u8], modulus: &[u8]) -> Vec<u8> {
     bigint::to_be_bytes(&result, modulus.len())
 }
 
-/// The precompiled contract at 0x05. Gives the gas left and the outcome.
-pub fn run(input: &[u8], gas: u64) -> (u64, Outcome) {
+/// The precompiled contract at 0x05. Gives the gas left and the outcome. The clause says nothing
+/// of the output: the exponentiation has no specification here.
+pub fn run(input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures gas_left { elim (specs.modexp_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+{
     let (base_length, exponent_length, modulus_length) =
         match (length_at(input, 0), length_at(input, 32), length_at(input, 64)) {
             (Some(base), Some(exponent), Some(modulus)) => (base, exponent, modulus),
             _ => return (0, Outcome::Halt),
         };
     let exponent_start = base_length.saturating_add(96);
-    let head_size = if exponent_length < 32 { exponent_length } else { 32 };
+    let head_size = head_size(exponent_length);
     let exponent_head = U256::from_be_slice(&read_padded(input, exponent_start, head_size));
 
-    let cost = complexity(base_length as u64, modulus_length as u64)
-        .saturating_mul(iterations(exponent_length as u64, exponent_head));
-    let cost = if cost > 500 { cost } else { 500 };
+    let cost = gas_cost(base_length as u64, modulus_length as u64, exponent_length as u64, exponent_head);
     let left = match gas.checked_sub(cost) {
         Some(left) => left,
         None => return (0, Outcome::Halt),

@@ -1,0 +1,103 @@
+-- Facts about lists and numbers that the instructions of the stack, the memory and the flow of
+-- control need. They cite no goal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, length-replicate, lengths,
+    replicate, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.engine.specs.Machine use
+    extended, extension_cost, memory_cost, range, size_with, sliced, touched, words, written
+from Rattle.engine.types use frame-Exit, frame-Frame, ops-Touch
+from Rattle.engine.specs.Flow use copy_size
+from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use M, W, word
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from native.Nat use mul-le-mul_right, pow-suc
+
+-- The square of a word count of at most 2^28 is at most 2^56.
+pub square_le : (w : ℕ) → w ≤ 268435456 → w * w ≤ 72057594037927936
+square_le w le = grind
+
+-- Growing a memory to at most 2^33 bytes, or not at all, costs less than 2^48 gas.
+pub cost_small : (current grown : ℕ) → (grown ≡ current) ⊎ (grown ≤ 8589934592)
+  → memory_cost grown - memory_cost current < 281474976710656
+cost_small current grown (inl same) = grind (same)
+cost_small current grown (inr small) =
+  let count : words grown ≤ 268435456 = omega in
+  let square = square_le (words grown) count in
+  grind (count, square)
+
+-- The size that covers a range of at most 2^32 bytes from at most 2^32 is the present size, or at
+-- most 2^33.
+pub size_with_cases : (current start size : ℕ) → start ≤ 4294967296 → size ≤ 4294967296
+  → (size_with current start size ≡ current) ⊎ (size_with current start size ≤ 8589934592)
+size_with_cases current start size a b = grind
+
+-- The size covers the range. An empty range is taken to start at 0, as `range` gives it.
+pub size_with_covers : (current start size : ℕ) → (size ≡ 0 → start ≡ 0)
+  → (start + size ≤ size_with current start size) × (current ≤ size_with current start size)
+size_with_covers current start size empty = grind
+
+-- The memory after growing is as long as the larger of what it was and the size.
+pub extended_length : (f : frame-Frame) (size : ℕ) → length (extended f size).memory ≡ max (length f.memory) size
+extended_length f size = grind (lengths)
+
+-- What `touch` gives for a range: it costs less than 2^48, the grown size covers it, and its
+-- size is the number of the size word.
+pub touched_area : (f : frame-Frame) (start size : U256) (area : ops-Touch) → touched f start size ≡ inl area
+  → (area.cost < 281474976710656) × (area.start + area.size ≤ area.grown) × (area.size ≡ word size)
+touched_area f start size area is =
+  let shape : (area.start ≤ 4294967296) × (area.size ≤ 4294967296) × (area.size ≡ word size) × (area.size ≡ 0 → area.start ≡ 0)
+      × (area.grown ≡ size_with (length f.memory) area.start area.size)
+      × (area.cost ≡ memory_cost area.grown - memory_cost (length f.memory)) = grind (is) in
+  let cases = size_with_cases (length f.memory) area.start area.size shape.0 shape.1 in
+  let small = cost_small (length f.memory) area.grown (grind (cases, shape.4)) in
+  let covers = size_with_covers (length f.memory) area.start area.size shape.3 in
+  (grind (small, shape.5), grind (covers.0, shape.4), shape.2)
+
+-- The last of the 32 bytes of a number is its lowest byte.
+pub low_byte : (n : ℕ) → get_elem? (big_endian 32 n) 31 ≡ Some (n % 256)
+low_byte n = grind
+
+-- What `range` gives: at most 2^32 each way, the size is the number of the size word, and an
+-- empty range starts at 0.
+pub range_shape : (start size : U256) (it : ℕ × ℕ) → range start size ≡ inl it
+  → (it.0 ≤ 4294967296) × (it.1 ≤ 4294967296) × (it.1 ≡ word size) × (it.1 ≡ 0 → it.0 ≡ 0)
+range_shape start size it is = grind (is)
+
+-- The size that MCOPY grows the memory to is the present size, or at most 2^33 and larger.
+pub copy_size_cases : (current source destination size : ℕ)
+  → source ≤ 4294967296 → destination ≤ 4294967296 → size ≤ 4294967296
+  → (copy_size current source destination size ≡ current)
+    ⊎ ((copy_size current source destination size ≤ 8589934592) × (current ≤ copy_size current source destination size))
+copy_size_cases current source destination size a b c = grind
+
+-- A range that the memory holds has as many bytes as its size.
+pub sliced_length : (f : frame-Frame) (start size : ℕ) → start + size ≤ length f.memory
+  → length (sliced f start size) ≡ size
+sliced_length f start size fits = grind (lengths, fits)
+
+-- The number of a list of bytes is below 256 to the power of how many they are.
+pub number_small : (bytes : List ℕ) → ((index item : ℕ) → get_elem? bytes index ≡ Some item → item < 2 ^ 8)
+  → of_big_endian bytes < 256 ^ length bytes
+number_small [] each = grind
+number_small (byte ∷ rest) each =
+  let head : byte < 2 ^ 8 = each 0 byte refl in
+  let most : byte ≤ 255 = grind only (head) in
+  let tail = number_small rest (λ index item is. each (suc index) item is) in
+  let scaled : byte * 256 ^ length rest ≤ 255 * 256 ^ length rest = mul-le-mul_right (256 ^ length rest) most in
+  let power = pow-suc 256 (length rest) in
+  grind only (tail, scaled, power)
+
+-- So the number of 32 bytes is a word.
+pub word_of_bytes : (bytes : List ℕ) → ((index item : ℕ) → get_elem? bytes index ≡ Some item → item < 2 ^ 8)
+  → length bytes ≡ 32 → of_big_endian bytes % M ≡ of_big_endian bytes
+word_of_bytes bytes each count =
+  let small = number_small bytes each in
+  let whole : 256 ^ length bytes ≡ M = ap (λ n. 256 ^ n) count in
+  grind only (small, whole)

@@ -244,6 +244,128 @@ fn intrinsic_cost(tx: &Transaction) -> (u64, u64)
     (regular, floor)
 }
 
+/// `validate_transaction`: whether the gas limit is below the regular cost or the calldata floor.
+fn gas_limit_too_low(gas_limit: U256, regular: u64, floor: u64) -> bool
+    ensures value { result ≡ specs.gas_limit_too_low (u256specs.word gas_limit) regular floor }
+{
+    let needed = if regular > floor { regular } else { floor };
+    gas_limit.lt(U256::from_u64(needed))
+}
+
+/// `effective_gas_price` of `check_transaction`. `None` if the maximum fee (the gas price, for a
+/// transaction that is not fee-market) is below the base fee.
+fn effective_price(
+    fee_market: bool,
+    gas_price: U256,
+    max_fee: U256,
+    max_priority_fee: U256,
+    base_fee: U256,
+) -> Option<U256>
+    ensures price { elim result [ Some it ↦ specs.effective_gas_price fee_market (u256specs.word gas_price) (u256specs.word max_fee) (u256specs.word max_priority_fee) (u256specs.word base_fee) ≡ Some (u256specs.word it) | None ↦ specs.effective_gas_price fee_market (u256specs.word gas_price) (u256specs.word max_fee) (u256specs.word max_priority_fee) (u256specs.word base_fee) ≡ None ] }
+{
+    if fee_market {
+        if max_fee.lt(base_fee) {
+            return None;
+        }
+        let room = max_fee.sub(base_fee);
+        let priority = if max_priority_fee.lt(room) { max_priority_fee } else { room };
+        Some(priority.add(base_fee))
+    } else {
+        if gas_price.lt(base_fee) {
+            return None;
+        }
+        Some(gas_price)
+    }
+}
+
+/// `calculate_total_blob_gas`, held at the largest `u64`.
+fn total_blob_gas(tx_type: u8, blobs: usize) -> u64
+    ensures value { result ≡ min (specs.total_blob_gas tx_type blobs) specs.LIMIT }
+{
+    if tx_type == 3 { (blobs as u64).saturating_mul(GAS_PER_BLOB) } else { 0 }
+}
+
+/// `max_gas_fee` of `check_transaction`: the most that the sender can be charged for gas, and
+/// for blob gas if the type is 3. `None` if it is not below 2^256.
+fn max_fee_of(tx_type: u8, gas: u64, price: U256, blob_gas: u64, max_fee_per_blob_gas: U256) -> Option<U256>
+    ensures fee { specs.holds result (specs.max_gas_fee tx_type gas (u256specs.word price) blob_gas (u256specs.word max_fee_per_blob_gas)) }
+{
+    let fee = match U256::from_u64(gas).checked_mul(price) {
+        Some(fee) => fee,
+        None => return None,
+    };
+    if tx_type != 3 {
+        return Some(fee);
+    }
+    let more = match U256::from_u64(blob_gas).checked_mul(max_fee_per_blob_gas) {
+        Some(more) => more,
+        None => return None,
+    };
+    fee.checked_add(more)
+}
+
+/// `calculate_data_fee`: the blob gas at the blob gas price, modulo 2^256.
+fn data_fee(blob_gas: u64, price: U256) -> U256
+    ensures fee { u256specs.word result ≡ specs.blob_gas_fee blob_gas (u256specs.word price) % u256specs.M }
+{
+    U256::from_u64(blob_gas).mul(price)
+}
+
+/// The balance check of `check_transaction`: whether the balance covers `max_gas_fee`, which
+/// holds the number `total`, and the value. A fee that is not below 2^256 is never covered.
+fn can_pay(balance: U256, max_gas_fee: Option<U256>, value: U256) -> bool
+    ensures pays { (total : ℕ) → specs.holds max_gas_fee total → result ≡ specs.can_pay (u256specs.word balance) total (u256specs.word value) }
+{
+    let fee = match max_gas_fee {
+        Some(fee) => fee,
+        None => return false,
+    };
+    match fee.checked_add(value) {
+        Some(owed) => !balance.lt(owed),
+        None => false,
+    }
+}
+
+/// An amount of gas at a price, modulo 2^256.
+fn gas_fee(gas: u64, price: U256) -> U256
+    ensures fee { u256specs.word result ≡ specs.gas_fee gas (u256specs.word price) % u256specs.M }
+{
+    U256::from_u64(gas).mul(price)
+}
+
+/// `priority_fee_per_gas` of `process_transaction`: what the effective gas price has above the
+/// base fee, modulo 2^256.
+fn coinbase_fee_per_gas(price: U256, base_fee: U256) -> U256
+    ensures value { u256specs.word base_fee ≤ u256specs.word price → u256specs.word result ≡ specs.priority_fee_per_gas (u256specs.word price) (u256specs.word base_fee) }
+    ensures wrapped { u256specs.word result ≡ (u256specs.word price + u256specs.M - u256specs.word base_fee) % u256specs.M }
+{
+    price.sub(base_fee)
+}
+
+/// The start of `process_transaction`: the balance of the sender less the gas at the effective
+/// gas price and the blob gas fee, modulo 2^256 at each step.
+fn balance_after_fees(balance: U256, gas: u64, price: U256, blob_gas_fee: U256) -> U256
+    ensures value { specs.gas_fee gas (u256specs.word price) + u256specs.word blob_gas_fee ≤ u256specs.word balance → u256specs.word result ≡ specs.balance_after_fees (u256specs.word balance) gas (u256specs.word price) (u256specs.word blob_gas_fee) }
+    ensures wrapped { u256specs.word result ≡ ((u256specs.word balance + u256specs.M - specs.gas_fee gas (u256specs.word price) % u256specs.M) % u256specs.M + u256specs.M - u256specs.word blob_gas_fee) % u256specs.M }
+{
+    let effective_gas_fee = gas_fee(gas, price);
+    balance.sub(effective_gas_fee).sub(blob_gas_fee)
+}
+
+/// The end of `process_transaction`: what the sender gets back for the gas that is left
+/// (`gas_refund_amount`), and what the coinbase gets for the gas that is used
+/// (`transaction_fee`), each modulo 2^256.
+fn final_fees(gas_left: u64, used: u64, price: U256, base_fee: U256) -> (U256, U256)
+    ensures refund { u256specs.word result.0 ≡ specs.gas_fee gas_left (u256specs.word price) % u256specs.M }
+    ensures fee { u256specs.word base_fee ≤ u256specs.word price → u256specs.word result.1 ≡ specs.gas_fee used (specs.priority_fee_per_gas (u256specs.word price) (u256specs.word base_fee)) % u256specs.M }
+    ensures wrapped { u256specs.word result.1 ≡ specs.gas_fee used ((u256specs.word price + u256specs.M - u256specs.word base_fee) % u256specs.M) % u256specs.M }
+{
+    let refund_amount = gas_fee(gas_left, price);
+    let priority_fee_per_gas = coinbase_fee_per_gas(price, base_fee);
+    let transaction_fee = gas_fee(used, priority_fee_per_gas);
+    (refund_amount, transaction_fee)
+}
+
 /// The checks of `chain_id` and `recover_sender` that come before the recovery itself.
 fn check_signature(block: &Block, tx: &Transaction) -> Result<(), u32> {
     if tx.tx_type == 0 {
@@ -293,7 +415,9 @@ fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
 ///
 /// A transaction that fails one of these checks is rejected whoever sent it. One that passes them
 /// all and has no known sender is out of scope: the checks that are left read the sender's account.
-pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure> {
+pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure>
+    ensures fees { elim result [ Ok it ↦ specs.prepared_fees block.now tx.now it | Err failure ↦ ⊤ ] }
+{
     let prepared = match check(block, tx) {
         Ok(Some(prepared)) => prepared,
         Ok(None) => return Err(Failure::Unsupported(UNSUPPORTED_INTERNAL_FAULT)),
@@ -307,7 +431,9 @@ pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure> {
 
 /// The checks, with the reason of the first that fails. `Ok(None)` is a fault: see
 /// `taylor_exponential`.
-fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32> {
+fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32>
+    ensures fees { elim result [ Ok found ↦ elim found [ Some it ↦ specs.prepared_fees block.now tx.now it | None ↦ ⊤ ] | Err reason ↦ ⊤ ] }
+{
     if tx.tx_type > 4 {
         return Err(UNKNOWN_TYPE);
     }
@@ -320,8 +446,7 @@ fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32> {
 
     // validate_transaction
     let (regular, floor) = intrinsic_cost(tx);
-    let needed = if regular > floor { regular } else { floor };
-    if tx.gas_limit.lt(U256::from_u64(needed)) {
+    if gas_limit_too_low(tx.gas_limit, regular, floor) {
         return Err(INTRINSIC_GAS_TOO_LOW);
     }
     if tx.to.is_none() && tx.data.len() > MAX_INIT_CODE_SIZE {
@@ -343,7 +468,7 @@ fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32> {
     if tx.gas_limit.gt(block.gas_limit) {
         return Err(GAS_LIMIT_EXCEEDS_BLOCK);
     }
-    let blob_gas_used = if tx.tx_type == 3 { (tx.blob_hashes.len() as u64).saturating_mul(GAS_PER_BLOB) } else { 0 };
+    let blob_gas_used = total_blob_gas(tx.tx_type, tx.blob_hashes.len());
     if blob_gas_used > MAX_BLOB_GAS_PER_BLOCK {
         return Err(BLOB_GAS_EXCEEDED);
     }
@@ -354,24 +479,18 @@ fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32> {
         check_signature(block, tx)?;
     }
 
-    let gas_word = U256::from_u64(gas);
-    let effective_gas_price;
-    let mut max_gas_fee;
-    if fee_market {
-        if tx.max_fee_per_gas.lt(block.base_fee) {
-            return Err(MAX_FEE_BELOW_BASE_FEE);
-        }
-        let room = tx.max_fee_per_gas.sub(block.base_fee);
-        let priority = if tx.max_priority_fee_per_gas.lt(room) { tx.max_priority_fee_per_gas } else { room };
-        effective_gas_price = priority.add(block.base_fee);
-        max_gas_fee = gas_word.checked_mul(tx.max_fee_per_gas);
-    } else {
-        if tx.gas_price.lt(block.base_fee) {
-            return Err(MAX_FEE_BELOW_BASE_FEE);
-        }
-        effective_gas_price = tx.gas_price;
-        max_gas_fee = gas_word.checked_mul(tx.gas_price);
-    }
+    let effective_gas_price = match effective_price(
+        fee_market,
+        tx.gas_price,
+        tx.max_fee_per_gas,
+        tx.max_priority_fee_per_gas,
+        block.base_fee,
+    ) {
+        Some(price) => price,
+        None => return Err(MAX_FEE_BELOW_BASE_FEE),
+    };
+    // What a unit of gas can cost the sender at most.
+    let price_limit = if fee_market { tx.max_fee_per_gas } else { tx.gas_price };
 
     let price_of_blob_gas = match blob_gas_price(block.excess_blob_gas) {
         Some(price) => price,
@@ -394,14 +513,10 @@ fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32> {
         if tx.max_fee_per_blob_gas.lt(price_of_blob_gas) {
             return Err(MAX_FEE_PER_BLOB_GAS_TOO_LOW);
         }
-        let blob_gas = U256::from_u64(blob_gas_used);
-        max_gas_fee = match (max_gas_fee, blob_gas.checked_mul(tx.max_fee_per_blob_gas)) {
-            (Some(fee), Some(more)) => fee.checked_add(more),
-            _ => None,
-        };
-        // No more than the product above, which fits.
-        blob_gas_fee = blob_gas.mul(price_of_blob_gas);
+        // No more than the blob gas at the maximum fee, which is part of `max_gas_fee` below.
+        blob_gas_fee = data_fee(blob_gas_used, price_of_blob_gas);
     }
+    let max_gas_fee = max_fee_of(tx.tx_type, gas, price_limit, blob_gas_used, tx.max_fee_per_blob_gas);
     if tx.to.is_none() {
         if tx.tx_type == 3 {
             return Err(BLOB_TX_CREATION);
@@ -471,17 +586,8 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     if nonce < tx.nonce.w0 {
         return Err(Failure::Rejected(NONCE_TOO_HIGH));
     }
-    let owed = match prepared.max_gas_fee {
-        Some(fee) => fee.checked_add(tx.value),
-        None => None,
-    };
-    match owed {
-        Some(owed) => {
-            if host.balance(sender).lt(owed) {
-                return Err(Failure::Rejected(INSUFFICIENT_FUNDS));
-            }
-        }
-        None => return Err(Failure::Rejected(INSUFFICIENT_FUNDS)),
+    if !can_pay(host.balance(sender), prepared.max_gas_fee, tx.value) {
+        return Err(Failure::Rejected(INSUFFICIENT_FUNDS));
     }
     let sender_code = host.code(sender);
     if sender_code.len() != 0 && !engine::is_valid_delegation(&sender_code) {
@@ -490,11 +596,9 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
 
     // process_transaction
     let start = host.checkpoint();
-    let gas_word = U256::from_u64(prepared.gas);
-    let effective_gas_fee = gas_word.mul(env.gas_price);
     let gas = prepared.gas.saturating_sub(prepared.intrinsic_regular);
     host.increment_nonce(sender);
-    let balance_after = host.balance(sender).sub(effective_gas_fee).sub(prepared.blob_gas_fee);
+    let balance_after = balance_after_fees(host.balance(sender), prepared.gas, env.gas_price, prepared.blob_gas_fee);
     host.set_balance(sender, balance_after);
 
     // The accessed sets: the coinbase, the access list, the origin, the precompiled contracts and
@@ -568,9 +672,7 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     // Refunds and fees
     let counter = host.refund();
     let (used, gas_left) = settle(prepared.gas, output.gas_left, counter, prepared.calldata_floor);
-    let refund_amount = U256::from_u64(gas_left).mul(env.gas_price);
-    let priority_fee_per_gas = env.gas_price.sub(env.base_fee);
-    let transaction_fee = U256::from_u64(used).mul(priority_fee_per_gas);
+    let (refund_amount, transaction_fee) = final_fees(gas_left, used, env.gas_price, env.base_fee);
     host.add_balance(sender, refund_amount);
     host.add_balance(coinbase, transaction_fee);
 

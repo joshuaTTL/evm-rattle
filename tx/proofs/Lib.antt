@@ -1,3 +1,4 @@
 pub mod Intrinsic
 pub mod Taylor
+pub mod Fees
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
