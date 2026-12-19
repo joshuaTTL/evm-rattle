@@ -23,7 +23,8 @@ from Rattle.engine.specs.Run use
     Does, Ends, Fails, Outcome, Step, asks_host, frames, keccak, local, no_instruction, opcode, run, settled
 from Rattle.engine.crate.proofs.FlowLists use extended_length, touched_area
 from Rattle.engine.crate.proofs.RunLemmas use
-    Gives, at_done, at_end, at_error, at_fault, at_host, at_next, by_group, dispatch, dispatched, whole_run
+    Gives, at_done, at_end, at_error, at_host, at_next, by_group, dispatch, dispatched
+from Rattle.engine.crate.proofs.RunGas use spends, whole_run
 from native.List use
     elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
 from std.Path use ap, subst, sym, ◌∙◌
@@ -94,20 +95,21 @@ local-run-returns-then-not-running-clause-meaning known fuel outcome is =
     known.if-not-running.is in
   subst (λ x. Ends outcome (Ok Done) x) (sym known.end-frame) ends
 
--- Where the instruction left the frame running with no less gas.
+-- Where the instruction left the frame running with no less gas: it cannot be, since every
+-- instruction of `local` that leaves the frame running lowers the gas.
 pub local-run-returns-then-gas_left-before-clause-meaning : goal.local-run-returns-then-gas_left-before-clause-meaning-goal
-local-run-returns-then-gas_left-before-clause-meaning known fuel outcome is =
-  let f = known.loop-frame.frame in
-  let inside : f.pc < length known.args.message.now.code =
-    grind only (known.loop-frame-test.is, known.len.ensures.value) in
-  let ends = at_fault fuel known.args.env.now known.args.message.now f outcome known.in-Some.field-0.now
+local-run-returns-then-gas_left-before-clause-meaning known =
+  let less = spends known.args.env.now known.args.message.now known.in-Some.field-0.now known.loop-frame.frame
     known.local.result known.in_ok-local.field-0 known.borrow-local.new
-    (known.loop-frame.invariant fuel outcome is) inside known.prove
-    (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) known.local.ensures.step known.in_ok-local.is
-    known.if-not-running.is known.if-gas_left-before.is in
-  let faulted = subst (λ e. Ends outcome (Err e) known.borrow-local.new)
-    (sym known.fault-then-gas_left-before.ensures.value) ends in
-  subst (λ x. Ends outcome (Err known.fault-then-gas_left-before.result) x) (sym known.end-frame) faulted
+    known.local.ensures.step known.in_ok-local.is known.if-not-running.is in
+  absurd (omega (less, known.if-gas_left-before.is))
+
+pub local-run-returns-then-gas_left-before-clause-whole : goal.local-run-returns-then-gas_left-before-clause-whole-goal
+local-run-returns-then-gas_left-before-clause-whole known =
+  let less = spends known.args.env.now known.args.message.now known.in-Some.field-0.now known.loop-frame.frame
+    known.local.result known.in_ok-local.field-0 known.borrow-local.new
+    known.local.ensures.step known.in_ok-local.is known.if-not-running.is in
+  absurd (omega (less, known.if-gas_left-before.is))
 
 -- Where the loop goes round.
 pub local-run-loop-frame-preserved : goal.local-run-loop-frame-preserved-goal
@@ -119,7 +121,7 @@ local-run-loop-frame-preserved known fuel outcome is =
     known.local.result known.in_ok-local.field-0 known.borrow-local.new
     (known.loop-frame.invariant fuel outcome is) inside known.prove
     (sym known.asks_host.ensures.value ∙ known.if-asks_host.is) known.local.ensures.step known.in_ok-local.is
-    known.if-not-running.is known.if-gas_left-before.is
+    known.if-not-running.is
 
 -- Where the loop ends past the end of the code.
 pub local-run-returns-clause-meaning : goal.local-run-returns-clause-meaning-goal

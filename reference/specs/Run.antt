@@ -139,17 +139,15 @@ Ends outcome result left =
 abbrev pub opcode : List ℕ → frame-Frame → ℕ
 opcode code f = get_or code f.pc 0
 
--- What the loop makes of an instruction that it ran on the frame `f`. A revert or a failure ends
--- the run. So does a frame that no longer runs (STOP, RETURN): the frame is done. A frame that
--- runs on must have less gas than before, and then `rest` is the run from it. The code checks
--- the gas, and where it did not go down it gives up with the fault, `Unsupported 10`.
-abbrev pub continued : (frame-Frame → Option Outcome) → frame-Frame → Step → Option Outcome
-continued rest f step =
+-- What the loop makes of an instruction that it ran. A revert or a failure ends the run. So does
+-- a frame that no longer runs (STOP, RETURN): the frame is done. For a frame that runs on, `rest`
+-- is the run from it. (The code also checks that such a frame has less gas than before, and
+-- would give up with the fault. Every instruction of `local` that leaves the frame running
+-- lowers the gas, `RunGas.spends`, so that never happens and is no case here.)
+abbrev pub continued : (frame-Frame → Option Outcome) → Step → Option Outcome
+continued rest step =
   elim step [
-    Goes next ↦
-      cond next.running
-        (cond (ltb next.gas_left f.gas_left) (rest next) (Some (Failed (Unsupported 10))))
-        (Some (Stopped next Done))
+    Goes next ↦ cond next.running (rest next) (Some (Stopped next Done))
   | Reverts kept ↦ Some (Reverted kept)
   | Fails exit ↦ Some (Failed exit)
   ]
@@ -164,11 +162,11 @@ run (suc fuel) env message f =
   cond (ltb f.pc (length message.code))
     (cond (asks_host (opcode message.code f))
       (Some (Stopped f (Host (opcode message.code f))))
-      (continued (λ next. run fuel env message next) f (local env message (opcode message.code f) f)))
+      (continued (λ next. run fuel env message next) (local env message (opcode message.code f) f)))
     (Some (Stopped f Done))
 
 -- The whole run of a frame. Each instruction that the run goes on from lowers the gas, so one
--- more fuel than the gas of the frame is enough: `RunLemmas.enough` proves that `run` is `Some`
+-- more fuel than the gas of the frame is enough: `RunGas.enough` proves that `run` is `Some`
 -- here, and the `None` case never comes.
 abbrev pub run_frame : Env → Message → frame-Frame → Outcome
 run_frame env message f =
