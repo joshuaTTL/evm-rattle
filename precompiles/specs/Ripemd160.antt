@@ -44,11 +44,19 @@ f j x y z =
 
 -- ---- The added constants K(j) and K_prime(j): one for each round of 16 steps
 
-abbrev pub k_left : ℕ → ℕ
-k_left j = word (0x00000000 ∷ 0x5a827999 ∷ 0x6ed9eba1 ∷ 0x8f1bbcdc ∷ 0xa953fd4e ∷ []) (j / 16)
+abbrev pub K_LEFT : List ℕ
+K_LEFT = 0x00000000 ∷ 0x5a827999 ∷ 0x6ed9eba1 ∷ 0x8f1bbcdc ∷ 0xa953fd4e ∷ []
 
+abbrev pub K_RIGHT : List ℕ
+K_RIGHT = 0x50a28be6 ∷ 0x5c4dd124 ∷ 0x6d703ef3 ∷ 0x7a6d76e9 ∷ 0x00000000 ∷ []
+
+-- K(j), for step j from 0 to 79.
+abbrev pub k_left : ℕ → ℕ
+k_left j = word K_LEFT (j / 16)
+
+-- K_prime(j).
 abbrev pub k_right : ℕ → ℕ
-k_right j = word (0x50a28be6 ∷ 0x5c4dd124 ∷ 0x6d703ef3 ∷ 0x7a6d76e9 ∷ 0x00000000 ∷ []) (j / 16)
+k_right j = word K_RIGHT (j / 16)
 
 -- ---- The selection of the message word, r(j) and r_prime(j)
 

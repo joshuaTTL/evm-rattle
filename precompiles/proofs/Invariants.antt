@@ -2,9 +2,13 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌-◌, ◌≤◌
 from Rattle.precompiles.crate.given use
-    sha256-compress-given, sha256-digest_of-given, sha256-hash_blocks-given, sha256-schedule-given
+    blake2-compress-given, blake2-output_of-given, ripemd160-compress-given, ripemd160-digest_of-given,
+    ripemd160-hash_blocks-given, sha256-compress-given, sha256-digest_of-given, sha256-hash_blocks-given,
+    sha256-schedule-given
+use Rattle.precompiles.specs.Ripemd160 as rmd
+use Rattle.precompiles.specs.Blake2 as b2
 from Rattle.precompiles.specs.Sha256 use be_words, block_word, extended, hashed, rounds, table
 from native.List use drop, take
 from std.List use ◌++◌
@@ -40,12 +44,6 @@ sha256-digest_of = record {
 
 -- ---- RIPEMD-160 and BLAKE2 F
 
-from Prim.Native.Nat use ◌%◌, ◌<◌
-from Rattle.precompiles.crate.given use
-    blake2-compress-given, blake2-output_of-given, ripemd160-compress-given, ripemd160-digest_of-given,
-    ripemd160-hash_blocks-given
-use Rattle.precompiles.specs.Ripemd160 as rmd
-use Rattle.precompiles.specs.Blake2 as b2
 
 -- Both lines have taken j steps from the hash value.
 abbrev pub ripemd160-compress {𝓁} : ripemd160-compress-given {𝓁, _}
@@ -74,7 +72,7 @@ abbrev pub blake2-compress {𝓁} : blake2-compress-given {𝓁, _}
 blake2-compress = record {
   loop-i = λ now.
     (now.row ≡ now.i % 10)
-    × (now.v ≡ b2.mixed now.i now.m.now (b2.start now.args.h.old now.t0 now.t1 now.last));
+    × (now.v ≡ b2.mixed now.i now.m.now (b2.start now.args.h.old now.t0 now.t1 now.args.last));
 }
 
 -- The output and the bytes of the words that are left make up the bytes of the state.

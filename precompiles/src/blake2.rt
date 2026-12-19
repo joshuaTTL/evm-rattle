@@ -33,8 +33,8 @@ fn at(words: &[u64], i: usize) -> u64
 fn put(words: &mut [u64], i: usize, value: u64)
     ensures { words.new ≡ set words.old i value }
 {
-    if let Some(place) = words.get_mut(i) {
-        *place = value;
+    if i < words.len() {
+        words[i] = value;
     }
 }
 
