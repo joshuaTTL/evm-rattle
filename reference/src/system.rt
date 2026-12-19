@@ -2,7 +2,7 @@
 //! SELFDESTRUCT. Each follows the specification's function of the same name.
 
 use crate::address::{create2_address, create_address};
-use crate::frame::{Exit, Frame, range, words_of};
+use crate::frame::{Exit, Frame, fault, range, words_of};
 use crate::ops::access_cost;
 use crate::{delegated_address, process_create_message, process_message};
 use common::{Env, HALT_OUT_OF_GAS, HALT_WRITE_IN_STATIC, MAX_INIT_CODE_SIZE, Message, STACK_DEPTH_LIMIT};
@@ -16,14 +16,14 @@ const CALL_STIPEND: u64 = 2300;
 /// `calculate_message_call_gas`: what the caller pays beside the memory, and what the callee gets.
 fn message_call_gas(value: U256, gas: U256, gas_left: u64, memory_cost: u64, extra: u64) -> Result<(u64, u64), Exit> {
     let stipend = if value.is_zero() { 0 } else { CALL_STIPEND };
-    if gas_left < extra + memory_cost {
+    let available = match gas_left.checked_sub(extra.saturating_add(memory_cost)) {
+        Some(available) => available,
         // The specification returns a cost that the charge after it can't meet.
-        return Err(Exit::Halt(HALT_OUT_OF_GAS));
-    }
-    let available = gas_left - memory_cost - extra;
-    let most = available - available / 64;
+        None => return Err(Exit::Halt(HALT_OUT_OF_GAS)),
+    };
+    let most = available.saturating_sub(available / 64);
     let gas = if gas.fits_u64() && gas.w0 < most { gas.w0 } else { most };
-    Ok((gas + extra, gas + stipend))
+    Ok((gas.saturating_add(extra), gas.saturating_add(stipend)))
 }
 
 /// `access_delegation`: whether the account delegates, the address whose code runs, that code, and
@@ -60,12 +60,12 @@ struct Call {
 /// `generic_call`
 fn generic_call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, call: Call) -> Result<(), Exit> {
     frame.return_data = Vec::new();
-    if message.depth + 1 > STACK_DEPTH_LIMIT {
-        frame.gas_left += call.gas;
+    if message.depth >= STACK_DEPTH_LIMIT {
+        frame.give_back(call.gas);
         frame.push(U256::ZERO)?;
         return Ok(());
     }
-    let data = frame.read(call.input_start, call.input_size);
+    let data = frame.read(call.input_start, call.input_size)?;
     let child = Message {
         caller: call.caller,
         is_create: false,
@@ -84,17 +84,16 @@ fn generic_call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message
         Ok(result) => result,
         Err(unsupported) => return Err(Exit::Unsupported(unsupported.reason)),
     };
-    frame.gas_left += result.gas_left;
+    frame.give_back(result.gas_left);
     if result.status.is_success() {
         frame.push(U256::ONE)?;
     } else {
         frame.push(U256::ZERO)?;
     }
     let copied = if call.output_size < result.output.len() { call.output_size } else { result.output.len() };
-    let mut i = 0;
-    while i < copied {
-        frame.memory[call.output_start + i] = result.output[i];
-        i += 1;
+    match result.output.get(..copied) {
+        Some(part) => frame.write(call.output_start, part)?,
+        None => return Err(fault()),
     }
     frame.return_data = result.output;
     Ok(())
@@ -132,14 +131,13 @@ pub fn call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) ->
     let value = frame.pop()?;
     let ranges = pop_ranges(frame)?;
     let to_index = host.index_of(to);
-    let mut access = access_cost(host, to_index);
+    let access = access_cost(host, to_index);
     let (disable_precompiles, code_address, code, delegate_cost) = access_delegation(host, to_index, to);
-    access += delegate_cost;
     let create_cost = if value.is_zero() || host.is_alive(to_index) { 0 } else { NEW_ACCOUNT };
     let transfer_cost = if value.is_zero() { 0 } else { CALL_VALUE };
-    let (cost, sub_call) =
-        message_call_gas(value, gas, frame.gas_left, ranges.cost, access + create_cost + transfer_cost)?;
-    frame.charge(cost + ranges.cost)?;
+    let extra = access.saturating_add(delegate_cost).saturating_add(create_cost).saturating_add(transfer_cost);
+    let (cost, sub_call) = message_call_gas(value, gas, frame.gas_left, ranges.cost, extra)?;
+    frame.charge(cost.saturating_add(ranges.cost))?;
     if message.is_static && !value.is_zero() {
         return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
     }
@@ -147,7 +145,7 @@ pub fn call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) ->
     if host.balance(frame.target).lt(value) {
         frame.push(U256::ZERO)?;
         frame.return_data = Vec::new();
-        frame.gas_left += sub_call;
+        frame.give_back(sub_call);
     } else {
         let call = Call {
             gas: sub_call,
@@ -166,7 +164,7 @@ pub fn call(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) ->
         };
         generic_call(frame, host, env, message, call)?;
     }
-    frame.pc += 1;
+    frame.advance(1);
     Ok(())
 }
 
@@ -177,17 +175,17 @@ pub fn callcode(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message
     let value = frame.pop()?;
     let ranges = pop_ranges(frame)?;
     let code_index = host.index_of(code_address);
-    let mut access = access_cost(host, code_index);
+    let access = access_cost(host, code_index);
     let (disable_precompiles, code_address, code, delegate_cost) = access_delegation(host, code_index, code_address);
-    access += delegate_cost;
     let transfer_cost = if value.is_zero() { 0 } else { CALL_VALUE };
-    let (cost, sub_call) = message_call_gas(value, gas, frame.gas_left, ranges.cost, access + transfer_cost)?;
-    frame.charge(cost + ranges.cost)?;
+    let extra = access.saturating_add(delegate_cost).saturating_add(transfer_cost);
+    let (cost, sub_call) = message_call_gas(value, gas, frame.gas_left, ranges.cost, extra)?;
+    frame.charge(cost.saturating_add(ranges.cost))?;
     frame.extend(ranges.grown);
     if host.balance(frame.target).lt(value) {
         frame.push(U256::ZERO)?;
         frame.return_data = Vec::new();
-        frame.gas_left += sub_call;
+        frame.give_back(sub_call);
     } else {
         let call = Call {
             gas: sub_call,
@@ -206,7 +204,7 @@ pub fn callcode(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message
         };
         generic_call(frame, host, env, message, call)?;
     }
-    frame.pc += 1;
+    frame.advance(1);
     Ok(())
 }
 
@@ -216,11 +214,11 @@ pub fn delegatecall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Mes
     let code_address = frame.pop()?.low_160();
     let ranges = pop_ranges(frame)?;
     let code_index = host.index_of(code_address);
-    let mut access = access_cost(host, code_index);
+    let access = access_cost(host, code_index);
     let (disable_precompiles, code_address, code, delegate_cost) = access_delegation(host, code_index, code_address);
-    access += delegate_cost;
-    let (cost, sub_call) = message_call_gas(U256::ZERO, gas, frame.gas_left, ranges.cost, access)?;
-    frame.charge(cost + ranges.cost)?;
+    let extra = access.saturating_add(delegate_cost);
+    let (cost, sub_call) = message_call_gas(U256::ZERO, gas, frame.gas_left, ranges.cost, extra)?;
+    frame.charge(cost.saturating_add(ranges.cost))?;
     frame.extend(ranges.grown);
     let call = Call {
         gas: sub_call,
@@ -238,7 +236,7 @@ pub fn delegatecall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Mes
         disable_precompiles,
     };
     generic_call(frame, host, env, message, call)?;
-    frame.pc += 1;
+    frame.advance(1);
     Ok(())
 }
 
@@ -248,11 +246,11 @@ pub fn staticcall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Messa
     let to = frame.pop()?.low_160();
     let ranges = pop_ranges(frame)?;
     let to_index = host.index_of(to);
-    let mut access = access_cost(host, to_index);
+    let access = access_cost(host, to_index);
     let (disable_precompiles, code_address, code, delegate_cost) = access_delegation(host, to_index, to);
-    access += delegate_cost;
-    let (cost, sub_call) = message_call_gas(U256::ZERO, gas, frame.gas_left, ranges.cost, access)?;
-    frame.charge(cost + ranges.cost)?;
+    let extra = access.saturating_add(delegate_cost);
+    let (cost, sub_call) = message_call_gas(U256::ZERO, gas, frame.gas_left, ranges.cost, extra)?;
+    frame.charge(cost.saturating_add(ranges.cost))?;
     frame.extend(ranges.grown);
     let call = Call {
         gas: sub_call,
@@ -270,7 +268,7 @@ pub fn staticcall(frame: &mut Frame, host: &mut Host, env: &Env, message: &Messa
         disable_precompiles,
     };
     generic_call(frame, host, env, message, call)?;
-    frame.pc += 1;
+    frame.advance(1);
     Ok(())
 }
 
@@ -287,8 +285,9 @@ fn generic_create(
     if init_code.len() > MAX_INIT_CODE_SIZE {
         return Err(Exit::Halt(HALT_OUT_OF_GAS));
     }
-    let create_gas = frame.gas_left - frame.gas_left / 64;
-    frame.gas_left -= create_gas;
+    let kept = frame.gas_left / 64;
+    let create_gas = frame.gas_left.saturating_sub(kept);
+    frame.gas_left = kept;
     if message.is_static {
         return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
     }
@@ -296,9 +295,9 @@ fn generic_create(
     let sender = frame.target;
     if host.balance(sender).lt(endowment)
         || host.nonce(sender) == 0xffff_ffff_ffff_ffff
-        || message.depth + 1 > STACK_DEPTH_LIMIT
+        || message.depth >= STACK_DEPTH_LIMIT
     {
-        frame.gas_left += create_gas;
+        frame.give_back(create_gas);
         frame.push(U256::ZERO)?;
         return Ok(());
     }
@@ -328,7 +327,7 @@ fn generic_create(
         Ok(result) => result,
         Err(unsupported) => return Err(Exit::Unsupported(unsupported.reason)),
     };
-    frame.gas_left += result.gas_left;
+    frame.give_back(result.gas_left);
     if result.status.is_success() {
         frame.return_data = Vec::new();
         frame.push(contract_address)?;
@@ -348,19 +347,19 @@ pub fn create(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, 
     let (start, size) = range(start, size)?;
     let grown = frame.size_with(frame.memory.len(), start, size);
     let words = words_of(size);
-    let init_code_gas = 2 * words;
-    let hash_gas = if salted { 6 * words } else { 0 };
-    let cost = 32000 + hash_gas + frame.extension_cost(grown) + init_code_gas;
+    let init_code_gas = words.saturating_mul(2);
+    let hash_gas = if salted { words.saturating_mul(6) } else { 0 };
+    let cost = hash_gas.saturating_add(32000).saturating_add(frame.extension_cost(grown)).saturating_add(init_code_gas);
     frame.charge(cost)?;
     frame.extend(grown);
-    let init_code = frame.read(start, size);
+    let init_code = frame.read(start, size)?;
     let contract_address = if salted {
         create2_address(message.current_target, salt, &init_code)
     } else {
         create_address(message.current_target, host.nonce(frame.target))
     };
     generic_create(frame, host, env, message, endowment, contract_address, init_code)?;
-    frame.pc += 1;
+    frame.advance(1);
     Ok(())
 }
 
@@ -369,14 +368,9 @@ pub fn selfdestruct(frame: &mut Frame, host: &mut Host, message: &Message) -> Re
     let beneficiary = frame.pop()?.low_160();
     let beneficiary_index = host.index_of(beneficiary);
     let originator = frame.target;
-    let mut cost = 5000;
-    if !host.warm_account(beneficiary_index) {
-        cost += 2600;
-    }
-    if !host.is_alive(beneficiary_index) && !host.balance(originator).is_zero() {
-        cost += 25000;
-    }
-    frame.charge(cost)?;
+    let access = if host.warm_account(beneficiary_index) { 0 } else { 2600 };
+    let create_cost = if !host.is_alive(beneficiary_index) && !host.balance(originator).is_zero() { 25000 } else { 0 };
+    frame.charge(5000u64.saturating_add(access).saturating_add(create_cost))?;
     if message.is_static {
         return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
     }

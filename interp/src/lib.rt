@@ -30,27 +30,37 @@ use precompiles::Outcome;
 use u256::U256;
 
 const CODE_DEPOSIT_PER_BYTE: u64 = 200;
-const AUTH_PER_EMPTY_ACCOUNT: i64 = 25000;
-const REFUND_AUTH_PER_EXISTING_ACCOUNT: i64 = 12500;
+const AUTH_PER_EMPTY_ACCOUNT: u64 = 25000;
+const REFUND_AUTH_PER_EXISTING_ACCOUNT: u64 = 12500;
+/// What an authorization for an account that exists gives back.
+const AUTH_REFUND: u64 = AUTH_PER_EMPTY_ACCOUNT - REFUND_AUTH_PER_EXISTING_ACCOUNT;
 
 /// `is_valid_delegation`: the code is `0xef0100` and an address.
 pub fn is_valid_delegation(code: &[u8]) -> bool {
-    code.len() == 23 && code[0] == 0xef && code[1] == 0x01 && code[2] == 0x00
+    if code.len() != 23 {
+        return false;
+    }
+    match code {
+        [0xef, 0x01, 0x00, ..] => true,
+        _ => false,
+    }
 }
 
 /// `get_delegated_code_address`
 pub fn delegated_address(code: &[u8]) -> Option<U256> {
-    if is_valid_delegation(code) { Some(U256::from_be_slice(&code[3..23])) } else { None }
+    if !is_valid_delegation(code) {
+        return None;
+    }
+    match code.get(3..23) {
+        Some(address) => Some(U256::from_be_slice(address)),
+        None => None,
+    }
 }
 
 /// `set_delegation`: applies the transaction's authorizations, then reloads the message's code.
 /// The refund goes to the host's counter.
 fn set_delegation(host: &mut Host, env: &Env, message: &mut Message) -> Result<(), Unsupported> {
-    let mut i = 0;
-    while i < env.authorizations.len() {
-        let auth = &env.authorizations[i];
-        i += 1;
-
+    for auth in &env.authorizations {
         // `validate_authorization`
         if !(auth.chain_id.eq(env.chain_id) || auth.chain_id.is_zero()) {
             continue;
@@ -83,7 +93,7 @@ fn set_delegation(host: &mut Host, env: &Env, message: &mut Message) -> Result<(
         }
 
         if host.exists(index) {
-            host.add_refund(AUTH_PER_EMPTY_ACCOUNT - REFUND_AUTH_PER_EXISTING_ACCOUNT);
+            host.add_refund(AUTH_REFUND);
         }
         let mut code_to_set = Vec::new();
         if !auth.address.is_zero() {
@@ -137,23 +147,23 @@ pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> 
     host.increment_nonce(target);
     let mut result = process_message(host, env, message)?;
     if result.status.is_success() {
+        // The checks in the specification's order: the first byte, the deposit, the size.
         let size = result.output.len();
-        let deposit = (size as u64) * CODE_DEPOSIT_PER_BYTE;
-        let halt = if size > 0 && result.output[0] == 0xef {
-            Some(HALT_INVALID_CONTRACT_PREFIX)
-        } else if result.gas_left < deposit || size > MAX_CODE_SIZE {
-            Some(HALT_OUT_OF_GAS)
-        } else {
-            None
+        let deposit = (size as u64).saturating_mul(CODE_DEPOSIT_PER_BYTE);
+        let has_prefix = match result.output.first() {
+            Some(byte) => *byte == 0xef,
+            None => false,
         };
-        match halt {
-            Some(reason) => {
-                host.revert(checkpoint);
-                result = FrameResult { status: Status::Halt(reason), gas_left: 0, output: Vec::new() };
+        let reason = if has_prefix { HALT_INVALID_CONTRACT_PREFIX } else { HALT_OUT_OF_GAS };
+        let paid = if has_prefix || size > MAX_CODE_SIZE { None } else { result.gas_left.checked_sub(deposit) };
+        match paid {
+            Some(left) => {
+                result.gas_left = left;
+                host.set_code(target, result.output.clone());
             }
             None => {
-                result.gas_left -= deposit;
-                host.set_code(target, result.output.clone());
+                host.revert(checkpoint);
+                result = FrameResult { status: Status::Halt(reason), gas_left: 0, output: Vec::new() };
             }
         }
     } else {

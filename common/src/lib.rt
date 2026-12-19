@@ -99,6 +99,9 @@ pub const HALT_PRECOMPILE: u32 = 10;
 /// Reasons for `Unsupported`, beside those of the crate `precompiles` (1 to 7).
 pub const UNSUPPORTED_AUTHORITY_RECOVERY: u32 = 8;
 pub const UNSUPPORTED_SENDER_RECOVERY: u32 = 9;
+/// Not out of scope, but a broken promise of this program's own: a check that can't fail did.
+/// The run has no answer, and the harness counts it as a failure.
+pub const UNSUPPORTED_INTERNAL_FAULT: u32 = 10;
 
 /// What a frame leaves: the part of the specification's `Evm` that its caller reads.
 /// Logs, refunds, pending deletions and the accessed sets are in the host, which a failed frame

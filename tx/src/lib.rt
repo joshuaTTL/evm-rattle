@@ -9,7 +9,8 @@
 #![targets("x86_64-linux")]
 
 use common::{
-    Authorization, Env, MAX_INIT_CODE_SIZE, Message, SECP256K1N, SECP256K1N_HALF, Status, UNSUPPORTED_SENDER_RECOVERY,
+    Authorization, Env, MAX_INIT_CODE_SIZE, Message, SECP256K1N, SECP256K1N_HALF, Status, UNSUPPORTED_INTERNAL_FAULT,
+    UNSUPPORTED_SENDER_RECOVERY,
 };
 use host::Host;
 use u256::U256;
@@ -127,37 +128,49 @@ pub enum Failure {
 
 /// `ceil32(len) // 32`
 fn words(len: usize) -> u64 {
-    ((len as u64) + 31) / 32
+    (len as u64).saturating_add(31) / 32
 }
+
+/// More terms than the series of `taylor_exponential` can have before a term is zero or too
+/// large for a word.
+const TAYLOR_TERMS: u32 = 4096;
 
 /// `taylor_exponential(factor, numerator, denominator)`: an approximation of
 /// `factor * e ** (numerator / denominator)`. A value that does not fit in a word gives the
 /// largest word: the specification has no such blob gas price, since it could not push it.
-fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> U256 {
+///
+/// `None` if the series is still going after `TAYLOR_TERMS` terms, which it can't be.
+fn taylor_exponential(factor: U256, numerator: U256, denominator: U256) -> Option<U256> {
     let mut i = U256::ONE;
     let mut output = U256::ZERO;
-    let Some(mut accumulated) = factor.checked_mul(denominator) else {
-        return U256::MAX;
+    let mut accumulated = match factor.checked_mul(denominator) {
+        Some(first) => first,
+        None => return Some(U256::MAX),
     };
-    while !accumulated.is_zero() {
-        let Some(sum) = output.checked_add(accumulated) else {
-            return U256::MAX;
+    for _ in 0..TAYLOR_TERMS {
+        if accumulated.is_zero() {
+            return Some(output.div(denominator));
+        }
+        output = match output.checked_add(accumulated) {
+            Some(sum) => sum,
+            None => return Some(U256::MAX),
         };
-        output = sum;
-        let Some(scaled) = accumulated.checked_mul(numerator) else {
-            return U256::MAX;
+        let scaled = match accumulated.checked_mul(numerator) {
+            Some(scaled) => scaled,
+            None => return Some(U256::MAX),
         };
-        let Some(divisor) = denominator.checked_mul(i) else {
-            return U256::MAX;
+        let divisor = match denominator.checked_mul(i) {
+            Some(divisor) => divisor,
+            None => return Some(U256::MAX),
         };
         accumulated = scaled.div(divisor);
         i = i.add(U256::ONE);
     }
-    output.div(denominator)
+    None
 }
 
 /// `calculate_blob_gas_price`
-pub fn blob_gas_price(excess_blob_gas: U256) -> U256 {
+pub fn blob_gas_price(excess_blob_gas: U256) -> Option<U256> {
     taylor_exponential(
         U256::from_u64(BLOB_MIN_GASPRICE),
         excess_blob_gas,
@@ -168,30 +181,32 @@ pub fn blob_gas_price(excess_blob_gas: U256) -> U256 {
 /// `calculate_intrinsic_cost`: the regular cost and the calldata floor.
 fn intrinsic_cost(tx: &Transaction) -> (u64, u64) {
     let mut zeros = 0u64;
-    let mut i = 0;
-    while i < tx.data.len() {
-        if tx.data[i] == 0 {
-            zeros += 1;
+    for &byte in &tx.data {
+        if byte == 0 {
+            zeros = zeros.saturating_add(1);
         }
-        i += 1;
     }
-    let non_zeros = (tx.data.len() as u64) - zeros;
-    let tokens = zeros + non_zeros * 4;
-    let floor = tokens * TX_DATA_TOKEN_FLOOR + TX_BASE;
-    let data_cost = tokens * TX_DATA_TOKEN_STANDARD;
+    let non_zeros = (tx.data.len() as u64).saturating_sub(zeros);
+    let tokens = non_zeros.saturating_mul(4).saturating_add(zeros);
+    let floor = tokens.saturating_mul(TX_DATA_TOKEN_FLOOR).saturating_add(TX_BASE);
+    let data_cost = tokens.saturating_mul(TX_DATA_TOKEN_STANDARD);
     let create_cost = match tx.to {
-        None => TX_CREATE + 2 * words(tx.data.len()),
+        None => words(tx.data.len()).saturating_mul(2).saturating_add(TX_CREATE),
         Some(_) => 0,
     };
     let mut access_list_cost = 0u64;
-    let mut i = 0;
-    while i < tx.access_list.len() {
-        access_list_cost += TX_ACCESS_LIST_ADDRESS;
-        access_list_cost += (tx.access_list[i].keys.len() as u64) * TX_ACCESS_LIST_STORAGE_KEY;
-        i += 1;
+    for access in &tx.access_list {
+        let keys = (access.keys.len() as u64).saturating_mul(TX_ACCESS_LIST_STORAGE_KEY);
+        access_list_cost = access_list_cost.saturating_add(TX_ACCESS_LIST_ADDRESS).saturating_add(keys);
     }
-    let auth_cost = if tx.tx_type == 4 { AUTH_PER_EMPTY_ACCOUNT * (tx.authorizations.len() as u64) } else { 0 };
-    (TX_BASE + data_cost + create_cost + access_list_cost + auth_cost, floor)
+    let auth_cost =
+        if tx.tx_type == 4 { (tx.authorizations.len() as u64).saturating_mul(AUTH_PER_EMPTY_ACCOUNT) } else { 0 };
+    let regular = data_cost
+        .saturating_add(TX_BASE)
+        .saturating_add(create_cost)
+        .saturating_add(access_list_cost)
+        .saturating_add(auth_cost);
+    (regular, floor)
 }
 
 /// The checks of `chain_id` and `recover_sender` that come before the recovery itself.
@@ -225,9 +240,7 @@ fn check_signature(block: &Block, tx: &Transaction) -> Result<(), u32> {
 
 fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
     let mut copy = Vec::new();
-    let mut i = 0;
-    while i < list.len() {
-        let a = &list[i];
+    for a in list {
         copy.push(Authorization {
             chain_id: a.chain_id,
             address: a.address,
@@ -237,7 +250,6 @@ fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
             s: a.s,
             signer: a.signer,
         });
-        i += 1;
     }
     copy
 }
@@ -248,7 +260,8 @@ fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
 /// all and has no known sender is out of scope: the checks that are left read the sender's account.
 pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure> {
     let prepared = match check(block, tx) {
-        Ok(prepared) => prepared,
+        Ok(Some(prepared)) => prepared,
+        Ok(None) => return Err(Failure::Unsupported(UNSUPPORTED_INTERNAL_FAULT)),
         Err(reason) => return Err(Failure::Rejected(reason)),
     };
     if !tx.sender_known {
@@ -257,18 +270,17 @@ pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure> {
     Ok(prepared)
 }
 
-fn check(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
+/// The checks, with the reason of the first that fails. `Ok(None)` is a fault: see
+/// `taylor_exponential`.
+fn check(block: &Block, tx: &Transaction) -> Result<Option<Prepared>, u32> {
     if tx.tx_type > 4 {
         return Err(UNKNOWN_TYPE);
     }
     // A tuple whose nonce or y_parity is out of its type's range can't be decoded.
-    let mut i = 0;
-    while i < tx.authorizations.len() {
-        let a = &tx.authorizations[i];
+    for a in &tx.authorizations {
         if !a.nonce.fits_u64() || !(a.y_parity.fits_u64() && a.y_parity.w0 < 256) {
             return Err(AUTHORIZATION_UNDECODABLE);
         }
-        i += 1;
     }
 
     // validate_transaction
@@ -296,7 +308,7 @@ fn check(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
     if tx.gas_limit.gt(block.gas_limit) {
         return Err(GAS_LIMIT_EXCEEDS_BLOCK);
     }
-    let blob_gas_used = if tx.tx_type == 3 { GAS_PER_BLOB * (tx.blob_hashes.len() as u64) } else { 0 };
+    let blob_gas_used = if tx.tx_type == 3 { (tx.blob_hashes.len() as u64).saturating_mul(GAS_PER_BLOB) } else { 0 };
     if blob_gas_used > MAX_BLOB_GAS_PER_BLOCK {
         return Err(BLOB_GAS_EXCEEDED);
     }
@@ -326,7 +338,10 @@ fn check(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
         max_gas_fee = gas_word.checked_mul(tx.gas_price);
     }
 
-    let price_of_blob_gas = blob_gas_price(block.excess_blob_gas);
+    let price_of_blob_gas = match blob_gas_price(block.excess_blob_gas) {
+        Some(price) => price,
+        None => return Ok(None),
+    };
     let mut blob_gas_fee = U256::ZERO;
     if tx.tx_type == 3 {
         if tx.blob_hashes.len() == 0 {
@@ -335,13 +350,11 @@ fn check(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
         if tx.blob_hashes.len() > BLOB_COUNT_LIMIT {
             return Err(BLOB_COUNT_EXCEEDED);
         }
-        let mut i = 0;
-        while i < tx.blob_hashes.len() {
+        for hash in &tx.blob_hashes {
             // The version is the first byte, which has to be 0x01.
-            if tx.blob_hashes[i].w3 >> 56 != 1 {
+            if hash.w3 >> 56 != 1 {
                 return Err(BLOB_HASH_VERSION);
             }
-            i += 1;
         }
         if tx.max_fee_per_blob_gas.lt(price_of_blob_gas) {
             return Err(MAX_FEE_PER_BLOB_GAS_TOO_LOW);
@@ -367,16 +380,12 @@ fn check(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
     }
 
     let mut blob_hashes = Vec::new();
-    let mut i = 0;
-    while i < tx.blob_hashes.len() {
-        blob_hashes.push(tx.blob_hashes[i]);
-        i += 1;
+    for hash in &tx.blob_hashes {
+        blob_hashes.push(*hash);
     }
     let mut block_hashes = Vec::new();
-    let mut i = 0;
-    while i < block.block_hashes.len() {
-        block_hashes.push(block.block_hashes[i]);
-        i += 1;
+    for hash in &block.block_hashes {
+        block_hashes.push(*hash);
     }
     let env = Env {
         chain_id: block.chain_id,
@@ -394,7 +403,7 @@ fn check(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
         blob_hashes,
         authorizations: copy_authorizations(&tx.authorizations),
     };
-    Ok(Prepared { env, gas, intrinsic_regular: regular, calldata_floor: floor, max_gas_fee, blob_gas_fee })
+    Ok(Some(Prepared { env, gas, intrinsic_regular: regular, calldata_floor: floor, max_gas_fee, blob_gas_fee }))
 }
 
 /// The rest of `check_transaction`, and `process_transaction`.
@@ -432,7 +441,7 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     let start = host.checkpoint();
     let gas_word = U256::from_u64(prepared.gas);
     let effective_gas_fee = gas_word.mul(env.gas_price);
-    let gas = prepared.gas - prepared.intrinsic_regular;
+    let gas = prepared.gas.saturating_sub(prepared.intrinsic_regular);
     host.increment_nonce(sender);
     let balance_after = host.balance(sender).sub(effective_gas_fee).sub(prepared.blob_gas_fee);
     host.set_balance(sender, balance_after);
@@ -441,24 +450,17 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     // the target.
     let coinbase = host.index_of(env.coinbase);
     host.warm_account(coinbase);
-    let mut i = 0;
-    while i < tx.access_list.len() {
-        let access = &tx.access_list[i];
+    for access in &tx.access_list {
         let index = host.index_of(access.address);
         host.warm_account(index);
-        let mut k = 0;
-        while k < access.keys.len() {
-            host.warm_slot(index, access.keys[k]);
-            k += 1;
+        for key in &access.keys {
+            host.warm_slot(index, *key);
         }
-        i += 1;
     }
     host.warm_account(sender);
-    let mut precompile = 1u64;
-    while precompile <= 0x11 {
+    for precompile in 1..0x12u64 {
         let index = host.index_of(U256::from_u64(precompile));
         host.warm_account(index);
-        precompile += 1;
     }
     let p256 = host.index_of(U256::from_u64(0x100));
     host.warm_account(p256);
@@ -466,7 +468,8 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     // prepare_message
     let message = match tx.to {
         None => {
-            let current_target = engine::create_address(tx.sender, host.nonce(sender) - 1);
+            // The nonce before it went up, which the check above found equal to the transaction's.
+            let current_target = engine::create_address(tx.sender, tx.nonce.w0);
             Message {
                 caller: tx.sender,
                 is_create: true,
@@ -512,15 +515,13 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     };
 
     // Refunds and fees
-    let used_before_refund = prepared.gas - output.gas_left;
-    let counter = if host.refund > 0 { host.refund as u64 } else { 0 };
+    let used_before_refund = prepared.gas.saturating_sub(output.gas_left);
+    let counter = host.refund();
     let fifth = used_before_refund / 5;
     let refund = if fifth < counter { fifth } else { counter };
-    let mut used = used_before_refund - refund;
-    if used < prepared.calldata_floor {
-        used = prepared.calldata_floor;
-    }
-    let gas_left = prepared.gas - used;
+    let after_refund = used_before_refund.saturating_sub(refund);
+    let used = if after_refund < prepared.calldata_floor { prepared.calldata_floor } else { after_refund };
+    let gas_left = prepared.gas.saturating_sub(used);
     let refund_amount = U256::from_u64(gas_left).mul(env.gas_price);
     let priority_fee_per_gas = env.gas_price.sub(env.base_fee);
     let transaction_fee = U256::from_u64(used).mul(priority_fee_per_gas);
@@ -528,11 +529,12 @@ pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Rec
     host.add_balance(coinbase, transaction_fee);
 
     // The accounts that SELFDESTRUCT marked
-    let mut i = 0;
-    while i < host.doomed.len() {
-        let index = host.doomed[i];
+    for i in 0..host.doomed.len() {
+        let index = match host.doomed.get(i) {
+            Some(index) => *index,
+            None => continue,
+        };
         host.destroy_account(index);
-        i += 1;
     }
 
     Ok(Receipt { status: output.status, gas_used: used, output: output.output })

@@ -3,7 +3,7 @@
 //! This is the fast interpreter's. Jump destinations are a bitmap, and the stack has its room from
 //! the start.
 
-use common::{HALT_OUT_OF_GAS, HALT_STACK_OVERFLOW, HALT_STACK_UNDERFLOW};
+use common::{HALT_OUT_OF_GAS, HALT_STACK_OVERFLOW, HALT_STACK_UNDERFLOW, UNSUPPORTED_INTERNAL_FAULT};
 use u256::U256;
 
 /// Why an instruction did not complete.
@@ -14,6 +14,11 @@ pub enum Exit {
     Revert,
     /// Out of scope, with its reason.
     Unsupported(u32),
+}
+
+/// A check that can't fail did: the run has no answer.
+pub fn fault() -> Exit {
+    Exit::Unsupported(UNSUPPORTED_INTERNAL_FAULT)
 }
 
 pub struct Frame {
@@ -89,13 +94,14 @@ pub fn range(start: U256, size: U256) -> Result<(usize, usize), Exit> {
 
 /// `buffer_read`: `size` bytes of `buffer` from `start`, padded with zeros on the right.
 pub fn buffer_read(buffer: &[u8], start: usize, size: usize) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut i = 0;
-    while i < size {
-        let at = start + i;
-        bytes.push(if at < buffer.len() { buffer[at] } else { 0 });
-        i += 1;
+    let mut bytes = Vec::with_capacity(size);
+    if let Some(rest) = buffer.get(start..) {
+        let count = if size < rest.len() { size } else { rest.len() };
+        if let Some(part) = rest.get(..count) {
+            bytes.extend_from_slice(part);
+        }
     }
+    bytes.resize(size, 0);
     bytes
 }
 
@@ -128,6 +134,35 @@ impl Frame {
             self.gas_left -= amount;
             Ok(())
         }
+    }
+
+    /// Moves the program counter on.
+    pub fn advance(&mut self, count: usize) {
+        self.pc += count;
+    }
+
+    /// Gives back gas that was set aside for a frame.
+    pub fn give_back(&mut self, amount: u64) {
+        self.gas_left += amount;
+    }
+
+    /// The item that is `depth` below the top of the stack.
+    pub fn peek(&self, depth: usize) -> Result<U256, Exit> {
+        let len = self.stack.len();
+        if depth >= len {
+            return Err(Exit::Halt(HALT_STACK_UNDERFLOW));
+        }
+        Ok(self.stack[len - 1 - depth])
+    }
+
+    /// Replaces the item that is `depth` below the top of the stack.
+    pub fn poke(&mut self, depth: usize, value: U256) -> Result<(), Exit> {
+        let len = self.stack.len();
+        if depth >= len {
+            return Err(Exit::Halt(HALT_STACK_UNDERFLOW));
+        }
+        self.stack[len - 1 - depth] = value;
+        Ok(())
     }
 
     /// `pop`
@@ -168,23 +203,30 @@ impl Frame {
         }
     }
 
-    /// `memory_read_bytes`. The range is inside the memory.
-    pub fn read(&self, start: usize, size: usize) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        let mut i = 0;
-        while i < size {
-            bytes.push(self.memory[start + i]);
-            i += 1;
+    /// The bytes of a range of the memory, which the frame has grown to hold it.
+    pub fn slice(&self, start: usize, size: usize) -> Result<&[u8], Exit> {
+        match self.memory.get(start..start + size) {
+            Some(part) => Ok(part),
+            None => Err(fault()),
         }
-        bytes
     }
 
-    /// `memory_write`. The range is inside the memory.
-    pub fn write(&mut self, start: usize, bytes: &[u8]) {
-        let mut i = 0;
-        while i < bytes.len() {
-            self.memory[start + i] = bytes[i];
-            i += 1;
+    /// `memory_read_bytes`
+    pub fn read(&self, start: usize, size: usize) -> Result<Vec<u8>, Exit> {
+        let part = self.slice(start, size)?;
+        let mut bytes = Vec::with_capacity(size);
+        bytes.extend_from_slice(part);
+        Ok(bytes)
+    }
+
+    /// `memory_write`, into memory that the frame has grown to hold the bytes.
+    pub fn write(&mut self, start: usize, bytes: &[u8]) -> Result<(), Exit> {
+        match self.memory.get_mut(start..start + bytes.len()) {
+            Some(part) => {
+                part.copy_from_slice(bytes);
+                Ok(())
+            }
+            None => Err(fault()),
         }
     }
 }

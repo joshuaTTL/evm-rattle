@@ -226,7 +226,7 @@ fn pre_state(reader: &mut Reader) -> Option<Host> {
         while k < slots {
             let key = reader.u256()?;
             let value = reader.u256()?;
-            if host.find_slot(index, key).is_some() {
+            if host.has_slot(index, key) {
                 return None;
             }
             host.load_slot(index, key, value);

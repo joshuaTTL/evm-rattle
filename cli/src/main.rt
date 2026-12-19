@@ -89,7 +89,8 @@ fn unsupported(reason: u32) -> &'static str {
         precompiles::BLS12_381 => "precompile-bls12-381",
         precompiles::P256VERIFY => "precompile-p256verify",
         common::UNSUPPORTED_SENDER_RECOVERY => "sender-recovery",
-        _ => "authority-recovery",
+        common::UNSUPPORTED_AUTHORITY_RECOVERY => "authority-recovery",
+        _ => "internal-fault",
     }
 }
 
@@ -125,7 +126,12 @@ fn execute(input: Vec<u8>) -> (Vec<u8>, u8) {
     let mut round = 1;
     loop {
         let start = host.checkpoint();
-        match tx::run(&mut host, &prepared, &job.transaction) {
+        let outcome = tx::run(&mut host, &prepared, &job.transaction);
+        if host.fault {
+            // A check that can't fail did. There is no answer to give.
+            return (result::bare(result::UNSUPPORTED, "internal-fault"), EXIT_UNSUPPORTED);
+        }
+        match outcome {
             Err(Failure::Rejected(reason)) => return (result::bare(result::REJECTED, rejection(reason)), DONE),
             Err(Failure::Unsupported(reason)) => {
                 return (result::bare(result::UNSUPPORTED, unsupported(reason)), EXIT_UNSUPPORTED);

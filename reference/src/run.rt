@@ -1,15 +1,28 @@
 //! The loop over instructions, as the specification writes it.
 
-use crate::frame::{Exit, Frame};
+use crate::frame::{Exit, Frame, fault};
 use crate::ops;
 use common::{Env, Message};
 use host::Host;
 
 /// Runs instructions until one stops the frame or the code ends.
+///
+/// The loop ends because the gas that is left goes down. Every instruction that leaves the frame
+/// running charges gas, and the loop checks that it did.
 pub fn run(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
-    while frame.running && frame.pc < message.code.len() {
-        let op = message.code[frame.pc];
+    while frame.pc < message.code.len() {
+        let op = match message.code.get(frame.pc) {
+            Some(op) => *op,
+            None => return Err(fault()),
+        };
+        let before = frame.gas_left;
         ops::step(frame, host, env, message, op)?;
+        if !frame.running {
+            return Ok(());
+        }
+        if frame.gas_left >= before {
+            return Err(fault());
+        }
     }
     Ok(())
 }

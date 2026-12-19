@@ -1,6 +1,9 @@
 //! One frame's machine state: the specification's `Evm`, with its stack, memory and gas.
+//!
+//! Nothing here can fail at run time. Gas arithmetic saturates, which is exact for every amount
+//! that a transaction can pay, and every position is looked up with a check.
 
-use common::{HALT_OUT_OF_GAS, HALT_STACK_OVERFLOW, HALT_STACK_UNDERFLOW};
+use common::{HALT_OUT_OF_GAS, HALT_STACK_OVERFLOW, HALT_STACK_UNDERFLOW, UNSUPPORTED_INTERNAL_FAULT};
 use u256::U256;
 
 /// Why an instruction did not complete.
@@ -11,6 +14,11 @@ pub enum Exit {
     Revert,
     /// Out of scope, with its reason.
     Unsupported(u32),
+}
+
+/// A check that can't fail did: the run has no answer.
+pub fn fault() -> Exit {
+    Exit::Unsupported(UNSUPPORTED_INTERNAL_FAULT)
 }
 
 pub struct Frame {
@@ -30,33 +38,31 @@ pub struct Frame {
 /// The specification's `get_valid_jump_destinations`, as one flag for each byte of the code.
 pub fn valid_jump_destinations(code: &[u8]) -> Vec<bool> {
     let mut valid = Vec::new();
-    let mut i = 0;
-    while i < code.len() {
-        valid.push(false);
-        i += 1;
-    }
-    let mut pc = 0;
-    while pc < code.len() {
-        let op = code[pc];
-        if op == 0x5b {
-            valid[pc] = true;
-        } else if op >= 0x60 && op <= 0x7f {
-            pc += (op - 0x5f) as usize;
+    // How many of the next bytes are the data of a PUSH.
+    let mut data: u8 = 0;
+    for &op in code {
+        if data > 0 {
+            data = data.wrapping_sub(1);
+            valid.push(false);
+        } else {
+            valid.push(op == 0x5b);
+            if op >= 0x60 && op <= 0x7f {
+                data = op.wrapping_sub(0x5f);
+            }
         }
-        pc += 1;
     }
     valid
 }
 
-/// `calculate_memory_gas_cost`, for a size of at most 2^32 bytes.
+/// `calculate_memory_gas_cost`
 pub fn memory_cost(size_in_bytes: u64) -> u64 {
-    let words = (size_in_bytes + 31) / 32;
-    words * 3 + words * words / 512
+    let words = size_in_bytes.saturating_add(31) / 32;
+    words.saturating_mul(3).saturating_add(words.saturating_mul(words) / 512)
 }
 
 /// `ceil32(size) // 32`
 pub fn words_of(size: usize) -> u64 {
-    ((size as u64) + 31) / 32
+    (size as u64).saturating_add(31) / 32
 }
 
 /// The number as a size, if it is at most 2^32. A larger one can't be paid for.
@@ -87,12 +93,13 @@ pub fn range(start: U256, size: U256) -> Result<(usize, usize), Exit> {
 /// `buffer_read`: `size` bytes of `buffer` from `start`, padded with zeros on the right.
 pub fn buffer_read(buffer: &[u8], start: usize, size: usize) -> Vec<u8> {
     let mut bytes = Vec::new();
-    let mut i = 0;
-    while i < size {
-        let at = start + i;
-        bytes.push(if at < buffer.len() { buffer[at] } else { 0 });
-        i += 1;
+    if let Some(rest) = buffer.get(start..) {
+        let count = if size < rest.len() { size } else { rest.len() };
+        if let Some(part) = rest.get(..count) {
+            bytes.extend_from_slice(part);
+        }
     }
+    bytes.resize(size, 0);
     bytes
 }
 
@@ -113,17 +120,31 @@ impl Frame {
 
     /// Whether a jump may land on `target`.
     pub fn is_jump_destination(&self, target: usize) -> bool {
-        target < self.jump_destinations.len() && self.jump_destinations[target]
+        match self.jump_destinations.get(target) {
+            Some(valid) => *valid,
+            None => false,
+        }
+    }
+
+    /// Moves the program counter on.
+    pub fn advance(&mut self, count: usize) {
+        self.pc = self.pc.saturating_add(count);
     }
 
     /// `charge_gas`
     pub fn charge(&mut self, amount: u64) -> Result<(), Exit> {
-        if self.gas_left < amount {
-            Err(Exit::Halt(HALT_OUT_OF_GAS))
-        } else {
-            self.gas_left -= amount;
-            Ok(())
+        match self.gas_left.checked_sub(amount) {
+            Some(left) => {
+                self.gas_left = left;
+                Ok(())
+            }
+            None => Err(Exit::Halt(HALT_OUT_OF_GAS)),
         }
+    }
+
+    /// Gives back gas that was set aside for a frame.
+    pub fn give_back(&mut self, amount: u64) {
+        self.gas_left = self.gas_left.saturating_add(amount);
     }
 
     /// `pop`
@@ -143,44 +164,82 @@ impl Frame {
         Ok(())
     }
 
+    /// The item that is `depth` below the top of the stack.
+    pub fn peek(&self, depth: usize) -> Result<U256, Exit> {
+        let len = self.stack.len();
+        if depth >= len {
+            return Err(Exit::Halt(HALT_STACK_UNDERFLOW));
+        }
+        match self.stack.get(len.wrapping_sub(1).wrapping_sub(depth)) {
+            Some(value) => Ok(*value),
+            None => Err(fault()),
+        }
+    }
+
+    /// Replaces the item that is `depth` below the top of the stack.
+    pub fn poke(&mut self, depth: usize, value: U256) -> Result<(), Exit> {
+        let len = self.stack.len();
+        if depth >= len {
+            return Err(Exit::Halt(HALT_STACK_UNDERFLOW));
+        }
+        match self.stack.get_mut(len.wrapping_sub(1).wrapping_sub(depth)) {
+            Some(item) => {
+                *item = value;
+                Ok(())
+            }
+            None => Err(fault()),
+        }
+    }
+
     /// The memory size, a multiple of 32, that covers the range and what is there already.
     pub fn size_with(&self, current: usize, start: usize, size: usize) -> usize {
         if size == 0 {
             return current;
         }
-        let end = (start + size + 31) / 32 * 32;
+        let end = (start.saturating_add(size).saturating_add(31) / 32).saturating_mul(32);
         if end > current { end } else { current }
     }
 
     /// `calculate_gas_extend_memory(..).cost`, for growing the memory to `size`.
     pub fn extension_cost(&self, size: usize) -> u64 {
-        memory_cost(size as u64) - memory_cost(self.memory.len() as u64)
+        memory_cost(size as u64).saturating_sub(memory_cost(self.memory.len() as u64))
     }
 
-    /// Grows the memory with zeros to `size`, which is at least its length.
+    /// Grows the memory with zeros to `size`.
     pub fn extend(&mut self, size: usize) {
         if self.memory.len() < size {
             self.memory.resize(size, 0);
         }
     }
 
-    /// `memory_read_bytes`. The range is inside the memory.
-    pub fn read(&self, start: usize, size: usize) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        let mut i = 0;
-        while i < size {
-            bytes.push(self.memory[start + i]);
-            i += 1;
+    /// The bytes of a range of the memory, which the frame has grown to hold it.
+    pub fn slice(&self, start: usize, size: usize) -> Result<&[u8], Exit> {
+        match self.memory.get(start..start.saturating_add(size)) {
+            Some(part) => Ok(part),
+            None => Err(fault()),
         }
-        bytes
     }
 
-    /// `memory_write`. The range is inside the memory.
-    pub fn write(&mut self, start: usize, bytes: &[u8]) {
-        let mut i = 0;
-        while i < bytes.len() {
-            self.memory[start + i] = bytes[i];
-            i += 1;
+    /// `memory_read_bytes`
+    pub fn read(&self, start: usize, size: usize) -> Result<Vec<u8>, Exit> {
+        let part = self.slice(start, size)?;
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(part);
+        Ok(bytes)
+    }
+
+    /// `memory_write`, into memory that the frame has grown to hold the bytes.
+    pub fn write(&mut self, start: usize, bytes: &[u8]) -> Result<(), Exit> {
+        let mut at = start;
+        for &byte in bytes {
+            match self.memory.get_mut(at) {
+                Some(place) => {
+                    *place = byte;
+                }
+                None => return Err(fault()),
+            }
+            at = at.saturating_add(1);
         }
+        Ok(())
     }
 }
