@@ -53,10 +53,6 @@ for _ in range(count):
     out("mulwide", [a, b], [(a * b) % M, (a * b) >> 256])
     out("div", [a, b], [a // b if b else 0])
     out("rem", [a, b], [a % b if b else 0])
-    if b:
-        out("longdiv", [a, b], [a // b, a % b])
-        n = a | (c << 256)
-        out("longrem", [a, c, b], [n % b])
     sa, sb = signed(a), signed(b)
     out("sdiv", [a, b], [tdiv(sa, sb) % M if b else 0])
     out("smod", [a, b], [(sa - sb * tdiv(sa, sb)) % M if b else 0])

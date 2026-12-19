@@ -14,7 +14,6 @@ mod modular;
 mod signed;
 mod wide;
 
-pub use division::{long_division, long_remainder};
 pub use wide::U512;
 
 #[derive(Clone, Copy)]
