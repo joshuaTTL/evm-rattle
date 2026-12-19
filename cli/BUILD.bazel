@@ -1,18 +1,40 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# The shipped program. `--define=variant=reference` or `--define=variant=fast` chooses the interpreter.
+DEPS = [
+    "//:engine",
+    "//common",
+    "//host",
+    "//precompiles",
+    "//tx",
+    "//u256",
+    "@rattle//library/std",
+]
+
+# The shipped program, proved. `--define=variant=reference` or `--define=variant=fast` chooses the
+# interpreter. A crate's name has to be an identifier, so the file `evm-rattle` is a copy of it.
 rattle_binary(
-    name = "evm-rattle",
+    name = "evm_rattle",
     fallback = False,
     o3 = True,
     whole_program = True,
-    deps = [
-        "//:engine",
-        "//common",
-        "//host",
-        "//precompiles",
-        "//tx",
-        "//u256",
-        "@rattle//library/std",
-    ],
+    deps = DEPS,
+)
+
+genrule(
+    name = "evm-rattle",
+    srcs = [":evm_rattle"],
+    outs = ["bin/evm-rattle"],
+    cmd = "cp $< $@",
+    executable = True,
+)
+
+# The same program without its proofs, for development and for the builds that RESULTS.md labels
+# `unproved`. It is never shipped.
+rattle_binary(
+    name = "evm_rattle.unproved",
+    fallback = False,
+    o3 = True,
+    proved = False,
+    whole_program = True,
+    deps = DEPS,
 )

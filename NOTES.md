@@ -5,6 +5,9 @@ Times are UTC, read with `date` on the server.
 ## Clock
 
 - 13:54 compiler bootstrap started (`~/logs/bootstrap.log`). The 24-hour budget starts when it ends.
+- **16:06:37 bootstrap ended, exit 0** ("Stages 4 and 5 are equal. The compiler is build/rattle").
+  The budget runs from 2026-12-19 16:06:37 to 2026-12-20 16:06:37 UTC. Climbing stops at
+  2026-12-20 13:06 UTC, and the final measurements start then.
 
 ## Decisions made without asking
 
