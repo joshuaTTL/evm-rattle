@@ -1,0 +1,32 @@
+-- What the one-pass functions for SLOAD and SSTORE add to the functions of `State`: the place of a
+-- slot, and writing at a place.
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Option, Some, true
+from Rattle.host.types use Account, Host, Slot, Storage
+from Rattle.host.specs.State use slot_position, with_accounts, with_fault, with_journal, with_storage, with_value
+from Rattle.u256.types use U256
+from native.List use get_elem?, length, set
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- Where the slot of the key is in the storage of the account at `index`: its place among the
+-- slots, and the number of slots (where it is added) when the account has none for the key. 0 for
+-- an index that is out of range.
+abbrev pub slot_place : Host → ℕ → U256 → ℕ
+slot_place h index key =
+  elim (get_elem? h.accounts index) [ Some account ↦ slot_position account.storage key | None ↦ 0 ]
+
+-- `set_storage_at`: the slot at `place` gets the value, and the journal the entry that puts the
+-- old value back. A place or an index that is out of range sets `fault`.
+abbrev pub set_storage_at : Host → ℕ → ℕ → U256 → Host
+set_storage_at h index place value =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      elim (get_elem? account.storage place) [
+        Some slot ↦
+          with_journal
+            (with_accounts h (set h.accounts index (with_storage account (set account.storage place (with_value slot value)))))
+            (h.journal ++ Storage index place slot.value ∷ [])
+      | None ↦ with_fault h true
+      ]
+  | None ↦ with_fault h true
+  ]

@@ -1,0 +1,521 @@
+-- The one-pass functions for SLOAD and SSTORE: `sload`, `sstore_reads` and `set_storage_at`.
+from RattleGenerated.Prelude use ThisTarget
+mod Store {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.host.crate.needs {𝓁} as goal
+from Rattle.host.crate.proofs.Lists use
+    absent_at, changed_at, kept_at, original_at, position_found, position_within, value_at, warm_at, warm_is_there
+from Rattle.host.specs.State use changed_slot, slot_position, stored, stored_warm, with_slot, with_slot_warm, with_value
+from Rattle.host.specs.State use zero as zero_word
+from Rattle.host.specs.Lemmas.Storage use storage_after_warm_slot
+from Rattle.host.specs.Lemmas.Store use checked_after_warm_slot, slot_warm_checked, storage_checked, warm_slot_checked
+
+-- ---- `sload`: with the slot that `slot_of` gave in hand, the value, the warmth and the host are
+-- those of `warm_slot` and then `storage`.
+
+-- The value.
+pub impl-Host-sload-returns : goal.impl-Host-sload-returns-goal
+impl-Host-sload-returns known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- Whether the slot was warm.
+pub impl-Host-sload-returns-clause-was : goal.impl-Host-sload-returns-clause-was-goal
+impl-Host-sload-returns-clause-was known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- The host, as `warm_slot` leaves it.
+pub impl-Host-sload-returns-clause-warmed : goal.impl-Host-sload-returns-clause-warmed-goal
+impl-Host-sload-returns-clause-warmed known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- The host, as the check of `storage` after that leaves it: the same.
+pub impl-Host-sload-returns-clause-host : goal.impl-Host-sload-returns-clause-host-goal
+impl-Host-sload-returns-clause-host known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- ---- `sstore_reads`: the same slot gives what `original_storage`, `storage` and `warm_slot` give.
+
+-- The value before the transaction.
+pub impl-Host-sstore_reads-returns-clause-original : goal.impl-Host-sstore_reads-returns-clause-original-goal
+impl-Host-sstore_reads-returns-clause-original known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          let before = original_at slots key entry.old has in
+          let original : inner.if-created.original ≡ cond way.in-Some.field-0.old.created zero_word entry.old.original =
+            elim inner.if-created.branch [
+              inl made ↦ grind (made.if-created.is, made.original-is)
+            | inr plain ↦ grind (plain.if-created.is, plain.original-is)
+            ] in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- The value now.
+pub impl-Host-sstore_reads-returns-clause-current : goal.impl-Host-sstore_reads-returns-clause-current-goal
+impl-Host-sstore_reads-returns-clause-current known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          let before = original_at slots key entry.old has in
+          let original : inner.if-created.original ≡ cond way.in-Some.field-0.old.created zero_word entry.old.original =
+            elim inner.if-created.branch [
+              inl made ↦ grind (made.if-created.is, made.original-is)
+            | inr plain ↦ grind (plain.if-created.is, plain.original-is)
+            ] in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- Whether the slot was warm.
+pub impl-Host-sstore_reads-returns-clause-was : goal.impl-Host-sstore_reads-returns-clause-was-goal
+impl-Host-sstore_reads-returns-clause-was known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          let before = original_at slots key entry.old has in
+          let original : inner.if-created.original ≡ cond way.in-Some.field-0.old.created zero_word entry.old.original =
+            elim inner.if-created.branch [
+              inl made ↦ grind (made.if-created.is, made.original-is)
+            | inr plain ↦ grind (plain.if-created.is, plain.original-is)
+            ] in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- The place of the slot.
+pub impl-Host-sstore_reads-returns-clause-place : goal.impl-Host-sstore_reads-returns-clause-place-goal
+impl-Host-sstore_reads-returns-clause-place known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          let before = original_at slots key entry.old has in
+          let original : inner.if-created.original ≡ cond way.in-Some.field-0.old.created zero_word entry.old.original =
+            elim inner.if-created.branch [
+              inl made ↦ grind (made.if-created.is, made.original-is)
+            | inr plain ↦ grind (plain.if-created.is, plain.original-is)
+            ] in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- The host.
+pub impl-Host-sstore_reads-returns-clause-host : goal.impl-Host-sstore_reads-returns-clause-host-goal
+impl-Host-sstore_reads-returns-clause-host known =
+  let old = known.args.self.old in
+  let index = known.args.index in
+  let key = known.args.key in
+  let unchanged = storage_after_warm_slot old index index key key in
+  let closed = checked_after_warm_slot old index key in
+  let read = storage_checked old index key in
+  let was_warm = slot_warm_checked old index key in
+  let warmed = warm_slot_checked old index key in
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let slots = way.in-Some.field-0.old.storage in
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let entry = inner.in-Some-get_mut.field-0 in
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          let has : get_elem? (with_slot slots key) (slot_position slots key) ≡ Some entry.old =
+            grind (with_elements, picked.1.0, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          let warm = warm_at slots key entry.old has in
+          let value = value_at slots key entry.old has in
+          let before = original_at slots key entry.old has in
+          let original : inner.if-created.original ≡ cond way.in-Some.field-0.old.created zero_word entry.old.original =
+            elim inner.if-created.branch [
+              inl made ↦ grind (made.if-created.is, made.original-is)
+            | inr plain ↦ grind (plain.if-created.is, plain.original-is)
+            ] in
+          elim inner.if-not-was.branch [
+            inl cold ↦
+              let changed = changed_at (λ slot. with_slot_warm slot true) slots key entry.old has in
+              let new_slots : way.borrow-deref_mut-in-Some.new ≡ changed_slot (λ slot. with_slot_warm slot true) slots key =
+                grind (with_elements, changed, picked.1.1, cold.end-entry, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              grind (with_elements, got.0, got.1.0, got.1.1, warm, value, new_slots, cold.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          | inr hot ↦
+              let there = warm_is_there slots key (grind (warm, hot.if-not-was.is)) in
+              let same_slots : way.borrow-deref_mut-in-Some.new ≡ slots =
+                grind (with_elements, there, picked.1.1, hot.end-entry, kept_at (with_slot slots key) (slot_position slots key) entry.old has, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+              let same_account : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (same_slots, hot.end-account) in
+              let kept = kept_at known.deref_mut.result.old index way.in-Some.field-0.old got.1.0 in
+              grind (with_elements, got.0, got.1.0, got.1.1, kept, same_account, warm, value, hot.if-not-was.is, unchanged, closed, read, was_warm, warmed, before, original, way.slot_of-slot.ensures.index)
+          ]
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let fits : way.slot_of-slot.result < length way.deref_mut-in-Some.result.old =
+            grind (with_elements, position_found slots key, way.slot_of-slot.ensures.index, way.slot_of-slot.ensures.slots) in
+          absurd (none.0 fits)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old index none.0 in
+      grind (with_elements, gone, none.1, unchanged, closed, read, was_warm, warmed)
+  ]
+
+-- ---- `set_storage_at`
+
+-- The slot at the place gets the value, and the journal the value that it had.
+pub impl-Host-set_storage_at-returns : goal.impl-Host-set_storage_at-returns-goal
+impl-Host-set_storage_at-returns known =
+  elim known.match-get_mut.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get_mut.ensures.value in
+      elim way.match-get_mut-in-Some.branch [
+        inl inner ↦
+          let picked = rw inner.in-Some-get_mut.is at way.get_mut-in-Some.ensures.value in
+          grind (with_elements, got.0, got.1.0, got.1.1, picked.0, picked.1.0, picked.1.1)
+      | inr inner ↦
+          let none = rw inner.in-None.is at way.get_mut-in-Some.ensures.value in
+          let gone = absent_at way.deref_mut-in-Some.result.old known.args.place none.0 in
+          let same : way.in-Some.field-0.new ≡ way.in-Some.field-0.old = grind (with_elements, none.1) in
+          let kept = kept_at known.deref_mut.result.old known.args.index way.in-Some.field-0.old got.1.0 in
+          grind (with_elements, got.0, got.1.0, got.1.1, gone, same, kept)
+      ]
+  | inr way ↦
+      let none = rw way.in-None-get_mut.is at known.get_mut.ensures.value in
+      let gone = absent_at known.deref_mut.result.old known.args.index none.0 in
+      grind (with_elements, gone, none.1)
+  ]

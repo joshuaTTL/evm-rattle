@@ -7,6 +7,7 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.host.specs.Lemmas.Store use set_after_reads
 from Rattle.u256.specs.Lemmas.Limbs use of_word_is
 from Rattle.u256.specs.OfWord use of_word
 from Rattle.u256.specs.Words use M, word
@@ -30,3 +31,11 @@ ops-extcodehash-returns-clause-step known =
         of_word_is it.result (of_big_endian way.code_hash.result) it.range-w0 it.range-w1 it.range-w2 it.range-w3 it.ensures.value in
       grind (auto, address, hash, way.if-is_blank.is, way.hash-is, way.code_hash.ensures.value, way.code_hash.ensures.host)
   ]
+
+-- SSTORE, the write. The value is written at the place that `sstore_reads` gave for the key
+-- (`set_storage_at`), with no second search. After the reads and the two changes of the refund
+-- counters, that is `set_storage` of the key (`set_after_reads`).
+pub ops-sstore-returns-clause-step : goal.ops-sstore-returns-clause-step-goal
+ops-sstore-returns-clause-step known =
+  grind (auto, set_after_reads known.args.host.old known.args.frame.old.target known.in_ok-key.field-0
+    known.in_ok-new_value.field-0 known.sstore_refund-added.result.0 known.sstore_refund-added.result.1)

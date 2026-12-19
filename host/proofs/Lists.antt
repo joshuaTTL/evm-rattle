@@ -252,3 +252,17 @@ unwound_next (suc count) h some = grind
 pub account_within : (accounts : List Account) (address : U256) → account_position accounts address ≤ length accounts
 account_within [] address = grind
 account_within (account ∷ rest) address = grind (account_within rest address)
+
+-- The slot at the place of the key, after `slot_of`, has the value before the transaction that
+-- `stored_original` reads.
+pub original_at : (slots : List Slot) (key : U256) (found : Slot) →
+  get_elem? (with_slot slots key) (slot_position slots key) ≡ Some found → found.original ≡ stored_original slots key
+original_at [] key found has = grind
+original_at (slot ∷ rest) key found has =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = with_slot_next slot rest key miss in
+      grind (next, original_at rest key found (grind (next)))
+  ]

@@ -12,3 +12,7 @@ pub mod Accounts
 pub from Rattle.host.specs.Accounts use *
 -- What the specification functions say together: a read after a write, and what stays the same.
 pub mod Lemmas
+-- The one-pass functions for SLOAD and SSTORE.
+pub mod Store
+
+pub from Rattle.host.specs.Store use *
