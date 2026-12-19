@@ -56,18 +56,32 @@ CHUNK = 12  # entries per worker task (small: a few entries take seconds)
 
 
 def _scan_file(arg):
+    """For one file: [(test name, [flag per post entry])]. The flag caches
+    the harness's sender recovery, which is the slow part of building a job:
+    1 the signature recovers to the fixture's sender, 2 it does not, 0 the
+    question could not be answered (the converter will say why)."""
     path, fork = arg
     with open(path) as f:
         doc = json.load(f)
-    return path, [(name, len(t.get("post", {}).get(fork, []))) for name, t in doc.items()]
+    out = []
+    for name, t in doc.items():
+        flags = []
+        for entry in t.get("post", {}).get(fork, []):
+            try:
+                flags.append(1 if convert.sender_vouched(t, entry) else 2)
+            except Exception:
+                flags.append(0)
+        out.append((name, flags))
+    return path, out
 
 
 def build_index(root, fork, jobs, cache_dir=None):
-    """[(path, [(test name, number of post entries)])] in sorted file order.
-    Cached on disk, keyed by the file list with sizes and mtimes."""
+    """[(path, [(test name, [sender flag per post entry])])] in sorted file
+    order (see _scan_file). Cached on disk, keyed by the file list with sizes
+    and mtimes."""
     files = convert.fixture_files(root)
     h = hashlib.sha1()
-    h.update(("%s\0%s\0" % (os.path.abspath(root), fork)).encode())
+    h.update(("v2\0%s\0%s\0" % (os.path.abspath(root), fork)).encode())
     for p in files:
         st = os.stat(p)
         h.update(("%s\0%d\0%d\0" % (p, st.st_size, st.st_mtime_ns)).encode())
@@ -77,7 +91,7 @@ def build_index(root, fork, jobs, cache_dir=None):
         if os.path.exists(cache):
             try:
                 with open(cache) as f:
-                    return [(p, [tuple(x) for x in tests]) for p, tests in json.load(f)]
+                    return [(p, [(n, fl) for n, fl in tests]) for p, tests in json.load(f)]
             except (ValueError, OSError):
                 pass
     if jobs > 1 and len(files) > 1:
@@ -99,15 +113,16 @@ def build_index(root, fork, jobs, cache_dir=None):
 
 
 def select_entries(index, root, substring, limit):
-    """[(path, rel, name, i)] after --filter and --limit, in fixture order."""
+    """[(path, rel, name, i, sender flag)] after --filter and --limit, in
+    fixture order."""
     out = []
     for path, tests in index:
         rel = os.path.relpath(path, root) if os.path.isdir(root) else os.path.basename(path)
-        for name, n in tests:
-            for i in range(n):
+        for name, flags in tests:
+            for i, flag in enumerate(flags):
                 if substring and substring not in "%s %s" % (rel, convert.entry_id(name, i)):
                     continue
-                out.append((path, rel, name, i))
+                out.append((path, rel, name, i, flag))
                 if limit and len(out) >= limit:
                     return out
     return out
@@ -343,7 +358,10 @@ def describe_failure(eid, rel, test, entry, cls, info, res):
     if "status" in receipt:
         out.append(
             "  fixture receipt status: %s (result status %d)"
-            % ("success" if receipt["status"] else "failure", res["status"])
+            % (
+                "success" if receipt["status"] in (True, "0x1", "0x01") else "failure",
+                res["status"],
+            )
         )
     if res["status"] == 3:
         out.append("  fixture expects the transaction to execute")
@@ -385,11 +403,13 @@ def _load(path):
     return _loaded[1]
 
 
-def run_entry(cmd, timeout, test, entry):
+def run_entry(cmd, timeout, test, entry, flag=0):
     """Build the job, run the binary. Returns (class, info, result, job bytes
-    or None, raw stdout or None)."""
+    or None, raw stdout or None). `flag` is the cached sender flag of the
+    index (0: not known, recover now)."""
     try:
-        job = evmfmt.encode_job(convert.build_job(test, entry))
+        vouched = {1: True, 2: False}.get(flag)
+        job = evmfmt.encode_job(convert.build_job(test, entry, vouched=vouched))
     except convert.ConvertError as e:
         return "harness-error", {"cause": "convert: %s" % e}, None, None, None
     except evmfmt.FormatError as e:
@@ -411,15 +431,17 @@ def run_chunk(task):
     path, rel, items, cmd, timeout, fork, want_diff = task
     doc = _load(path)
     records = []
-    for name, i in items:
+    for name, i, flag in items:
         test = doc[name]
         entry = test["post"][fork][i]
         eid = convert.entry_id(name, i)
         try:
-            cls, info, res, _, _ = run_entry(cmd, timeout, test, entry)
+            cls, info, res, _, _ = run_entry(cmd, timeout, test, entry, flag)
         except Exception as e:  # a bug in the harness itself: report, do not die
             cls, info, res = "harness-error", {"cause": "harness exception: %r" % (e,)}, None
         rec = {"id": eid, "file": rel, "class": cls}
+        if flag == 2:
+            rec["has_signature"] = 2
         rec.update(info)
         if want_diff and cls != "pass":
             try:
@@ -442,7 +464,9 @@ def make_report(args, cmd, records, elapsed, started):
         counts[r["class"]] += 1
         if r["class"] == "fail":
             fail_by_kind[r["kind"]] = fail_by_kind.get(r["kind"], 0) + 1
-            failures.append({k: v for k, v in r.items() if k not in ("class", "diff", "seconds")})
+            failures.append(
+                {k: v for k, v in r.items() if k not in ("class", "diff", "seconds", "has_signature")}
+            )
         elif r["class"] == "harness-error":
             harness_errors.append({k: r[k] for k in ("id", "file", "cause", "stderr") if k in r})
         elif r["class"] == "unsupported":
@@ -469,6 +493,11 @@ def make_report(args, cmd, records, elapsed, started):
         "harness_errors": harness_errors,
         "unsupported": unsupported,
         "warnings": {"pass_but_gas_used_differs_from_receipt": gas_warnings},
+        # Entries whose signature the harness could not recover to the
+        # fixture's sender: their jobs carry has_signature 2 and no sender.
+        "has_signature_2": [
+            {"id": r["id"], "class": r["class"]} for r in records if r.get("has_signature") == 2
+        ],
         "slowest": [{"id": r["id"], "seconds": r.get("seconds", 0)} for r in slow],
     }
     if args.all_entries:
@@ -518,7 +547,7 @@ def main(argv=None):
         return 1
 
     if args.list:
-        for _, rel, name, i in selected:
+        for _, rel, name, i, _ in selected:
             print("%s  [%s]" % (convert.entry_id(name, i), rel))
         return 0
 
@@ -531,7 +560,7 @@ def main(argv=None):
             cmd[0] = os.path.abspath(cmd[0])
 
     if args.dump_job or args.dump_result:
-        path, rel, name, i = selected[0]
+        path, rel, name, i, flag = selected[0]
         test = _load(path)[name]
         entry = test["post"][args.fork][i]
         eid = convert.entry_id(name, i)
@@ -545,7 +574,7 @@ def main(argv=None):
                 ap.error("--dump-result needs a binary")
             return 0
         if args.dump_result:
-            cls, info, res, job, raw = run_entry(cmd, args.timeout, test, entry)
+            cls, info, res, job, raw = run_entry(cmd, args.timeout, test, entry, flag)
             with open(args.dump_result, "wb") as f:
                 f.write(raw or b"")
             print("result of %s: %d bytes -> %s (%s)" % (eid, len(raw or b""), args.dump_result, cls),
@@ -557,8 +586,8 @@ def main(argv=None):
     # Tasks: chunks of entries of one file, biggest files first so that they
     # do not end up alone at the tail.
     by_file = {}
-    for path, rel, name, i in selected:
-        by_file.setdefault((path, rel), []).append((name, i))
+    for path, rel, name, i, flag in selected:
+        by_file.setdefault((path, rel), []).append((name, i, flag))
     tasks = []
     for (path, rel), items in sorted(by_file.items(), key=lambda kv: -len(kv[1])):
         for k in range(0, len(items), CHUNK):
@@ -590,7 +619,7 @@ def main(argv=None):
             pool.join()
     elapsed = time.monotonic() - t0
 
-    order = {(rel, convert.entry_id(name, i)): n for n, (_, rel, name, i) in enumerate(selected)}
+    order = {(rel, convert.entry_id(name, i)): n for n, (_, rel, name, i, _) in enumerate(selected)}
     records.sort(key=lambda r: order[(r["file"], r["id"])])
 
     report = make_report(args, cmd, records, elapsed, started)

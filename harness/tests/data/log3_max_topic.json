@@ -1,0 +1,140 @@
+{
+    "tests/ported_static/stLogTests/test_log3_max_topic.py::test_log3_max_topic[fork_Osaka-state_test]": {
+        "env": {
+            "currentCoinbase": "0x2adc25665018aa1fe0e6bc666dac8fc2697ff9ba",
+            "currentGasLimit": "0x07270e00",
+            "currentNumber": "0x01",
+            "currentTimestamp": "0x03e8",
+            "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "currentDifficulty": "0x00",
+            "currentBaseFee": "0x07",
+            "currentExcessBlobGas": "0x00"
+        },
+        "pre": {
+            "0xd66f224cbd2fabb21b17bb53c56118f32f62ebd6": {
+                "nonce": "0x00",
+                "balance": "0x0de0b6b3a7640000",
+                "code": "0x",
+                "storage": {}
+            },
+            "0xcb7a7c6b058861cb80966b14728c1e6a4888b3e0": {
+                "nonce": "0x01",
+                "balance": "0x0de0b6b3a7640000",
+                "code": "0x7faabbffffffffffffffffffffffffffffffffffffffffffffffffffffffffccdd6000527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff60206000a300",
+                "storage": {}
+            },
+            "0x26c802b3da50077c9b1f198b398fd3133162e2a3": {
+                "nonce": "0x01",
+                "balance": "0x0de0b6b3a7640000",
+                "code": "0x6000600060006000601773cb7a7c6b058861cb80966b14728c1e6a4888b3e06103e8f160005500",
+                "storage": {}
+            }
+        },
+        "transaction": {
+            "chainId": "0x01",
+            "nonce": "0x00",
+            "gasPrice": "0x0a",
+            "gasLimit": [
+                "0x033450"
+            ],
+            "to": "0x26c802b3da50077c9b1f198b398fd3133162e2a3",
+            "value": [
+                "0x0186a0"
+            ],
+            "data": [
+                "0x"
+            ],
+            "sender": "0xd66f224cbd2fabb21b17bb53c56118f32f62ebd6",
+            "secretKey": "0xe8acc1a8f26a3abe602745465e7593164a3af85247e8452ce1bdf3807601d1fa"
+        },
+        "post": {
+            "Osaka": [
+                {
+                    "hash": "0x93c89d38fddc98c1e84160247acbb4f27a684edf669643aa4cf752972fb58a39",
+                    "logs": "0x09fc725f67dcda4792184636b401ea259b2d2900e70df6f4e58473aa185c9bea",
+                    "receipt": {
+                        "transactionHash": "0x583609e6633bb222315d0c9d9e16dad2315f33c1c9d417eb7e3cb17ef1391579",
+                        "type": "0x00",
+                        "cumulativeGasUsed": "0xd3bf",
+                        "bloom": "0x00000000000000040000000000000000400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000",
+                        "logs": [
+                            {
+                                "address": "0xcb7a7c6b058861cb80966b14728c1e6a4888b3e0",
+                                "topics": [
+                                    "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                                    "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                                    "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+                                ],
+                                "data": "0xaabbffffffffffffffffffffffffffffffffffffffffffffffffffffffffccdd"
+                            }
+                        ],
+                        "status": true,
+                        "rlp": "0xf901a60182d3bfb9010000000000000000040000000000000000400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000f89df89b94cb7a7c6b058861cb80966b14728c1e6a4888b3e0f863a0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa0aabbffffffffffffffffffffffffffffffffffffffffffffffffffffffffccdd"
+                    },
+                    "txbytes": "0xf863800a830334509426c802b3da50077c9b1f198b398fd3133162e2a3830186a08026a00f40a3049fe86e7ed6668dda9202dfe9cfbbe12fa90696f8529d9653ec37b6fea0565d8c4733a9c80babbb6b0e6a8d4d21df471ee24ad0c9aac741bd12c50fc95b",
+                    "indexes": {
+                        "data": 0,
+                        "gas": 0,
+                        "value": 0
+                    },
+                    "state": {
+                        "0xd66f224cbd2fabb21b17bb53c56118f32f62ebd6": {
+                            "nonce": "0x01",
+                            "balance": "0x0de0b6b3a75a33ea",
+                            "code": "0x",
+                            "storage": {}
+                        },
+                        "0xcb7a7c6b058861cb80966b14728c1e6a4888b3e0": {
+                            "nonce": "0x01",
+                            "balance": "0x0de0b6b3a7640017",
+                            "code": "0x7faabbffffffffffffffffffffffffffffffffffffffffffffffffffffffffccdd6000527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff60206000a300",
+                            "storage": {}
+                        },
+                        "0x26c802b3da50077c9b1f198b398fd3133162e2a3": {
+                            "nonce": "0x01",
+                            "balance": "0x0de0b6b3a7658689",
+                            "code": "0x6000600060006000601773cb7a7c6b058861cb80966b14728c1e6a4888b3e06103e8f160005500",
+                            "storage": {
+                                "0x00": "0x01"
+                            }
+                        },
+                        "0x2adc25665018aa1fe0e6bc666dac8fc2697ff9ba": {
+                            "nonce": "0x00",
+                            "balance": "0x027b3d",
+                            "code": "0x",
+                            "storage": {}
+                        }
+                    }
+                }
+            ]
+        },
+        "config": {
+            "blobSchedule": {
+                "Cancun": {
+                    "target": "0x03",
+                    "max": "0x06",
+                    "baseFeeUpdateFraction": "0x32f0ed"
+                },
+                "Prague": {
+                    "target": "0x06",
+                    "max": "0x09",
+                    "baseFeeUpdateFraction": "0x4c6964"
+                },
+                "Osaka": {
+                    "target": "0x06",
+                    "max": "0x09",
+                    "baseFeeUpdateFraction": "0x4c6964"
+                }
+            },
+            "chainid": "0x01"
+        },
+        "_info": {
+            "hash": "0x67aa91c87446232f0141b36fe2d3dd95a491e292ff52594a43ca87dadd13ef70",
+            "fixture-format": "state_test",
+            "comment": "`execution-specs` generated test",
+            "filling-transition-tool": "2.19.0",
+            "description": "Test_log3_max_topic.",
+            "url": "https://github.com/ethereum/execution-specs/blob/391d8a05d5cb182542ac7e7330c858b6ee03f990/tests/ported_static/stLogTests/test_log3_max_topic.py#L22"
+        }
+    }
+}

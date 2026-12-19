@@ -9,6 +9,15 @@
 //! either rejects (when the specification would reject for certain) or
 //! answers UNSUPPORTED with a `revm-range-*` reason.
 //!
+//! has_signature 2 (a signature, but no sender is supplied): the stub
+//! follows FORMAT.md's rule and does not recover the sender either. It
+//! rejects when a check that needs no sender fails, and otherwise answers
+//! UNSUPPORTED `sender-recovery`. To find out whether revm's own
+//! sender-independent checks pass, it runs the transaction once from a
+//! stand-in sender that cannot fail the sender-dependent ones (nonce equal
+//! to the transaction's, balance 2^256 - 1, no code) and looks only at
+//! whether revm rejected it.
+//!
 //! Options:
 //!   --mutate balance|log|status   corrupt the result (to show the harness can fail)
 //!   --check-signers               instead of executing, recover every
@@ -97,7 +106,9 @@ struct Job {
     access_list: Vec<(Address, Vec<B256>)>,
     blob_hashes: Vec<B256>,
     authorizations: Vec<JobAuth>,
-    has_signature: bool,
+    /// 0: no signature, the sender is vouched for. 1: signature and sender.
+    /// 2: signature, no sender supplied.
+    has_signature: u8,
     sig_v: U256,
     sig_r: U256,
     sig_s: U256,
@@ -175,6 +186,9 @@ fn parse_job(data: &[u8]) -> PResult<Job> {
     let chain_id = r.u256("chain_id")?;
     let coinbase = r.address("coinbase")?;
     let number = r.u256("number")?;
+    if number > U256::from(u64::MAX) {
+        return Err("block number is 2^64 or more".into());
+    }
     let timestamp = r.u256("timestamp")?;
     let block_gas_limit = r.u256("block_gas_limit")?;
     let base_fee = r.u256("base_fee")?;
@@ -233,7 +247,10 @@ fn parse_job(data: &[u8]) -> PResult<Job> {
             signer: r.address("signer")?,
         });
     }
-    let has_signature = r.flag("has_signature")?;
+    let has_signature = r.u8("has_signature")?;
+    if has_signature > 2 {
+        return Err(format!("has_signature is {has_signature}, not 0, 1 or 2"));
+    }
     let sig_v = r.u256("sig_v")?;
     let sig_r = r.u256("sig_r")?;
     let sig_s = r.u256("sig_s")?;
@@ -247,6 +264,9 @@ fn parse_job(data: &[u8]) -> PResult<Job> {
             return Err(format!("account {address} listed twice"));
         }
         let nonce = r.u256("account nonce")?;
+        if nonce > U256::from(u64::MAX) {
+            return Err(format!("nonce of account {address} is 2^64 or more"));
+        }
         let balance = r.u256("account balance")?;
         let code = r.bytes("account code")?;
         let ns = r.count(64, "storage")?;
@@ -407,8 +427,9 @@ fn rs_in_range(r: U256, s: U256) -> bool {
 /// need no curve arithmetic, and the typed transaction's chain id check.
 fn check_signature_and_chain_id(job: &Job) -> Result<(), &'static str> {
     let u64_max = U256::from(u64::MAX);
+    let signed = job.has_signature != 0;
     if job.tx_type == 0 {
-        if job.has_signature {
+        if signed {
             let v = job.sig_v;
             if v != U256::from(27) && v != U256::from(28) {
                 if v < U256::from(35) {
@@ -427,11 +448,11 @@ fn check_signature_and_chain_id(job: &Job) -> Result<(), &'static str> {
         if job.tx_chain_id != job.chain_id {
             return Err("wrong-chain-id");
         }
-        if job.has_signature && job.sig_v > U256::from(1) {
+        if signed && job.sig_v > U256::from(1) {
             return Err("invalid-signature");
         }
     }
-    if job.has_signature && !rs_in_range(job.sig_r, job.sig_s) {
+    if signed && !rs_in_range(job.sig_r, job.sig_s) {
         return Err("invalid-signature");
     }
     Ok(())
@@ -573,6 +594,10 @@ fn run(job: &Job) -> Result<Outcome, String> {
         if typed_fee && prio > fee {
             return Ok(Outcome::rejected("priority-fee-above-max-fee"));
         }
+        if job.has_signature == 2 {
+            // What is left to decide needs the sender's balance.
+            return Ok(Outcome::unsupported("sender-recovery"));
+        }
         let balance = job
             .accounts
             .iter()
@@ -672,9 +697,6 @@ fn run(job: &Job) -> Result<Outcome, String> {
     // the cache, code in the contracts map keyed by hash.
     let mut cache = CacheState::new();
     for a in &job.accounts {
-        if a.nonce > u64_max {
-            return Ok(Outcome::unsupported("revm-range-account-nonce"));
-        }
         let code = Bytes::copy_from_slice(&a.code);
         let code_hash = if code.is_empty() { KECCAK_EMPTY } else { keccak256(&code) };
         if !code.is_empty() {
@@ -697,10 +719,40 @@ fn run(job: &Job) -> Result<Outcome, String> {
             .collect();
         cache.insert_account_with_storage(a.address, info, storage);
     }
+    if job.has_signature == 2 {
+        // No sender. Stand-in sender (the job's zero address) that passes
+        // every sender-dependent check, whatever the pre-state says about
+        // that address; only revm's verdict on the transaction is used.
+        cache.insert_account_with_storage(
+            job.sender,
+            AccountInfo {
+                balance: U256::MAX,
+                nonce: job.nonce.to::<u64>(),
+                code_hash: KECCAK_EMPTY,
+                code: None,
+                ..Default::default()
+            },
+            Default::default(),
+        );
+    }
     let mut state = State::builder()
         .with_database(JobDb { number: job.number, block_hashes: job.block_hashes.clone() })
         .with_cached_prestate(cache)
         .build();
+
+    if job.has_signature == 2 {
+        let mut evm = Context::mainnet()
+            .with_db(&mut state)
+            .with_block(&block)
+            .with_tx(&tx)
+            .with_cfg(cfg)
+            .build_mainnet();
+        return match evm.transact(&tx) {
+            Err(EVMError::Transaction(e)) => Ok(Outcome::rejected(reason_of(&e))),
+            Err(e) => Err(format!("revm error: {e}")),
+            Ok(_) => Ok(Outcome::unsupported("sender-recovery")),
+        };
+    }
 
     // ---- execute. Every execution starts from the same pre-state: all but
     // the last are not committed, so the state they see is the job's.

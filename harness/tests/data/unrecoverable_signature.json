@@ -1,0 +1,306 @@
+{
+    "tests/frontier/validation/test_transaction.py::test_unrecoverable_signature[fork_Osaka-state_test-eip1559]": {
+        "env": {
+            "currentCoinbase": "0x2adc25665018aa1fe0e6bc666dac8fc2697ff9ba",
+            "currentGasLimit": "0x07270e00",
+            "currentNumber": "0x01",
+            "currentTimestamp": "0x03e8",
+            "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "currentDifficulty": "0x00",
+            "currentBaseFee": "0x07",
+            "currentExcessBlobGas": "0x00"
+        },
+        "pre": {
+            "0xf89a03b42ea1412874da2cf1ae48956f73d06039": {
+                "nonce": "0x00",
+                "balance": "0xdeadbeee",
+                "code": "0x",
+                "storage": {}
+            },
+            "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff": {
+                "nonce": "0x00",
+                "balance": "0x033b2e3c9fd0803ce8000000",
+                "code": "0x",
+                "storage": {}
+            }
+        },
+        "transaction": {
+            "chainId": "0x01",
+            "nonce": "0x00",
+            "maxPriorityFeePerGas": "0x00",
+            "maxFeePerGas": "0x07",
+            "gasLimit": [
+                "0x01000000"
+            ],
+            "to": "0xf89a03b42ea1412874da2cf1ae48956f73d06039",
+            "value": [
+                "0x01"
+            ],
+            "data": [
+                "0x"
+            ],
+            "accessLists": [
+                []
+            ],
+            "sender": "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff"
+        },
+        "post": {
+            "Osaka": [
+                {
+                    "hash": "0x94f17be47be2e27f90e110c9c2d405b7c70a9910f766f0af7c8c2ffc521c4667",
+                    "logs": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+                    "txbytes": "0x02e401808007840100000094f89a03b42ea1412874da2cf1ae48956f73d060390180c0800501",
+                    "indexes": {
+                        "data": 0,
+                        "gas": 0,
+                        "value": 0
+                    },
+                    "state": {
+                        "0xf89a03b42ea1412874da2cf1ae48956f73d06039": {
+                            "nonce": "0x00",
+                            "balance": "0xdeadbeee",
+                            "code": "0x",
+                            "storage": {}
+                        },
+                        "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff": {
+                            "nonce": "0x00",
+                            "balance": "0x033b2e3c9fd0803ce8000000",
+                            "code": "0x",
+                            "storage": {}
+                        }
+                    },
+                    "expectException": "TransactionException.INVALID_SIGNATURE_VRS"
+                }
+            ]
+        },
+        "config": {
+            "blobSchedule": {
+                "Cancun": {
+                    "target": "0x03",
+                    "max": "0x06",
+                    "baseFeeUpdateFraction": "0x32f0ed"
+                },
+                "Prague": {
+                    "target": "0x06",
+                    "max": "0x09",
+                    "baseFeeUpdateFraction": "0x4c6964"
+                },
+                "Osaka": {
+                    "target": "0x06",
+                    "max": "0x09",
+                    "baseFeeUpdateFraction": "0x4c6964"
+                }
+            },
+            "chainid": "0x01"
+        },
+        "_info": {
+            "hash": "0x0aa10b5f7e4e95b3ef55dd389682d1ed0cf6c3ccafed45390b063f9b5da9c0c5",
+            "fixture-format": "state_test",
+            "comment": "`execution-specs` generated test",
+            "filling-transition-tool": "2.19.0",
+            "description": "A signature whose components are each individually in range but which\nrecovers no public key must be rejected.\n\n`test_bad_v_r_s` covers the RANGE rules (`v` below 27/35, `r` or `s` at or\nabove secp256k1n, `s` above the EIP-2 halfway point). This is the distinct\nfailure that lies inside those ranges: `r` is read as the x-coordinate of\nthe ephemeral point R, and only about half of the values in [1, n) are\nx-coordinates of a curve point at all. For the other half there is no R,\nhence no public key and no sender -- with no range check violated anywhere.\n\nA client that guards recovery by range-checking alone, or that treats the\ntwo failures as different kinds of error, reaches this case through an\nunintended path.",
+            "url": "https://github.com/ethereum/execution-specs/blob/391d8a05d5cb182542ac7e7330c858b6ee03f990/tests/frontier/validation/test_transaction.py#L343"
+        }
+    },
+    "tests/frontier/validation/test_transaction.py::test_unrecoverable_signature[fork_Osaka-state_test-eip2930]": {
+        "env": {
+            "currentCoinbase": "0x2adc25665018aa1fe0e6bc666dac8fc2697ff9ba",
+            "currentGasLimit": "0x07270e00",
+            "currentNumber": "0x01",
+            "currentTimestamp": "0x03e8",
+            "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "currentDifficulty": "0x00",
+            "currentBaseFee": "0x07",
+            "currentExcessBlobGas": "0x00"
+        },
+        "pre": {
+            "0xf89a03b42ea1412874da2cf1ae48956f73d06039": {
+                "nonce": "0x00",
+                "balance": "0xdeadbeee",
+                "code": "0x",
+                "storage": {}
+            },
+            "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff": {
+                "nonce": "0x00",
+                "balance": "0x033b2e3c9fd0803ce8000000",
+                "code": "0x",
+                "storage": {}
+            }
+        },
+        "transaction": {
+            "chainId": "0x01",
+            "nonce": "0x00",
+            "gasPrice": "0x0a",
+            "gasLimit": [
+                "0x01000000"
+            ],
+            "to": "0xf89a03b42ea1412874da2cf1ae48956f73d06039",
+            "value": [
+                "0x01"
+            ],
+            "data": [
+                "0x"
+            ],
+            "accessLists": [
+                []
+            ],
+            "sender": "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff"
+        },
+        "post": {
+            "Osaka": [
+                {
+                    "hash": "0x94f17be47be2e27f90e110c9c2d405b7c70a9910f766f0af7c8c2ffc521c4667",
+                    "logs": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+                    "txbytes": "0x01e301800a840100000094f89a03b42ea1412874da2cf1ae48956f73d060390180c0800501",
+                    "indexes": {
+                        "data": 0,
+                        "gas": 0,
+                        "value": 0
+                    },
+                    "state": {
+                        "0xf89a03b42ea1412874da2cf1ae48956f73d06039": {
+                            "nonce": "0x00",
+                            "balance": "0xdeadbeee",
+                            "code": "0x",
+                            "storage": {}
+                        },
+                        "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff": {
+                            "nonce": "0x00",
+                            "balance": "0x033b2e3c9fd0803ce8000000",
+                            "code": "0x",
+                            "storage": {}
+                        }
+                    },
+                    "expectException": "TransactionException.INVALID_SIGNATURE_VRS"
+                }
+            ]
+        },
+        "config": {
+            "blobSchedule": {
+                "Cancun": {
+                    "target": "0x03",
+                    "max": "0x06",
+                    "baseFeeUpdateFraction": "0x32f0ed"
+                },
+                "Prague": {
+                    "target": "0x06",
+                    "max": "0x09",
+                    "baseFeeUpdateFraction": "0x4c6964"
+                },
+                "Osaka": {
+                    "target": "0x06",
+                    "max": "0x09",
+                    "baseFeeUpdateFraction": "0x4c6964"
+                }
+            },
+            "chainid": "0x01"
+        },
+        "_info": {
+            "hash": "0x608f2e76e93a4ebeb4e655f765aaa37733dbc5358d8c5d048ba8d96414d65b94",
+            "fixture-format": "state_test",
+            "comment": "`execution-specs` generated test",
+            "filling-transition-tool": "2.19.0",
+            "description": "A signature whose components are each individually in range but which\nrecovers no public key must be rejected.\n\n`test_bad_v_r_s` covers the RANGE rules (`v` below 27/35, `r` or `s` at or\nabove secp256k1n, `s` above the EIP-2 halfway point). This is the distinct\nfailure that lies inside those ranges: `r` is read as the x-coordinate of\nthe ephemeral point R, and only about half of the values in [1, n) are\nx-coordinates of a curve point at all. For the other half there is no R,\nhence no public key and no sender -- with no range check violated anywhere.\n\nA client that guards recovery by range-checking alone, or that treats the\ntwo failures as different kinds of error, reaches this case through an\nunintended path.",
+            "url": "https://github.com/ethereum/execution-specs/blob/391d8a05d5cb182542ac7e7330c858b6ee03f990/tests/frontier/validation/test_transaction.py#L343"
+        }
+    },
+    "tests/frontier/validation/test_transaction.py::test_unrecoverable_signature[fork_Osaka-state_test-legacy]": {
+        "env": {
+            "currentCoinbase": "0x2adc25665018aa1fe0e6bc666dac8fc2697ff9ba",
+            "currentGasLimit": "0x07270e00",
+            "currentNumber": "0x01",
+            "currentTimestamp": "0x03e8",
+            "currentRandom": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "currentDifficulty": "0x00",
+            "currentBaseFee": "0x07",
+            "currentExcessBlobGas": "0x00"
+        },
+        "pre": {
+            "0xf89a03b42ea1412874da2cf1ae48956f73d06039": {
+                "nonce": "0x00",
+                "balance": "0xdeadbeee",
+                "code": "0x",
+                "storage": {}
+            },
+            "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff": {
+                "nonce": "0x00",
+                "balance": "0x033b2e3c9fd0803ce8000000",
+                "code": "0x",
+                "storage": {}
+            }
+        },
+        "transaction": {
+            "chainId": "0x01",
+            "nonce": "0x00",
+            "gasPrice": "0x0a",
+            "gasLimit": [
+                "0x01000000"
+            ],
+            "to": "0xf89a03b42ea1412874da2cf1ae48956f73d06039",
+            "value": [
+                "0x01"
+            ],
+            "data": [
+                "0x"
+            ],
+            "sender": "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff"
+        },
+        "post": {
+            "Osaka": [
+                {
+                    "hash": "0x94f17be47be2e27f90e110c9c2d405b7c70a9910f766f0af7c8c2ffc521c4667",
+                    "logs": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+                    "txbytes": "0xe1800a840100000094f89a03b42ea1412874da2cf1ae48956f73d0603901801b0501",
+                    "indexes": {
+                        "data": 0,
+                        "gas": 0,
+                        "value": 0
+                    },
+                    "state": {
+                        "0xf89a03b42ea1412874da2cf1ae48956f73d06039": {
+                            "nonce": "0x00",
+                            "balance": "0xdeadbeee",
+                            "code": "0x",
+                            "storage": {}
+                        },
+                        "0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff": {
+                            "nonce": "0x00",
+                            "balance": "0x033b2e3c9fd0803ce8000000",
+                            "code": "0x",
+                            "storage": {}
+                        }
+                    },
+                    "expectException": "TransactionException.INVALID_SIGNATURE_VRS"
+                }
+            ]
+        },
+        "config": {
+            "blobSchedule": {
+                "Cancun": {
+                    "target": "0x03",
+                    "max": "0x06",
+                    "baseFeeUpdateFraction": "0x32f0ed"
+                },
+                "Prague": {
+                    "target": "0x06",
+                    "max": "0x09",
+                    "baseFeeUpdateFraction": "0x4c6964"
+                },
+                "Osaka": {
+                    "target": "0x06",
+                    "max": "0x09",
+                    "baseFeeUpdateFraction": "0x4c6964"
+                }
+            },
+            "chainid": "0x01"
+        },
+        "_info": {
+            "hash": "0x05dfb7491b20ddd284f5505d0f721c1ab7bd1c1718bf22158d7598143758be71",
+            "fixture-format": "state_test",
+            "comment": "`execution-specs` generated test",
+            "filling-transition-tool": "2.19.0",
+            "description": "A signature whose components are each individually in range but which\nrecovers no public key must be rejected.\n\n`test_bad_v_r_s` covers the RANGE rules (`v` below 27/35, `r` or `s` at or\nabove secp256k1n, `s` above the EIP-2 halfway point). This is the distinct\nfailure that lies inside those ranges: `r` is read as the x-coordinate of\nthe ephemeral point R, and only about half of the values in [1, n) are\nx-coordinates of a curve point at all. For the other half there is no R,\nhence no public key and no sender -- with no range check violated anywhere.\n\nA client that guards recovery by range-checking alone, or that treats the\ntwo failures as different kinds of error, reaches this case through an\nunintended path.",
+            "url": "https://github.com/ethereum/execution-specs/blob/391d8a05d5cb182542ac7e7330c858b6ee03f990/tests/frontier/validation/test_transaction.py#L343"
+        }
+    }
+}

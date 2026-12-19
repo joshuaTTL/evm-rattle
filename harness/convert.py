@@ -10,13 +10,15 @@ Where each job field comes from (see NOTES-harness.md for the reasoning):
                   keccak256(decimal string of k), for the last
                   min(number, 256) blocks
   tx_type         first byte of the entry's txbytes
-  sender          test["transaction"]["sender"]
+  sender          test["transaction"]["sender"] when the harness's own
+                  recovery from txbytes gives that address (has_signature 1);
+                  otherwise 20 zero bytes and has_signature 2
   data/gas/value  test["transaction"][...][entry["indexes"][...]]
   access_list     test["transaction"]["accessLists"][indexes.data]
   other tx fields test["transaction"]
   authorizations  test["transaction"]["authorizationList"]; has_signer is 1
                   exactly when the tuple has a "signer"
-  sig v/r/s       RLP-decoded from the entry's txbytes; has_signature is 1
+  sig v/r/s       RLP-decoded from the entry's txbytes
   tx_chain_id     the typed transaction's chain id from txbytes; 0 for legacy
   pre-state       test["pre"], zero-valued storage slots left out
 
@@ -33,9 +35,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import evmfmt  # noqa: E402
+import secp256k1  # noqa: E402
 from stateroot import RLPError, keccak256, rlp_decode  # noqa: E402
 
 U256_MAX = (1 << 256) - 1
+U64_MAX = (1 << 64) - 1
 
 
 class ConvertError(Exception):
@@ -228,6 +232,25 @@ def block_hashes(number):
     return [keccak256(str(k).encode("ascii")) for k in range(number - n, number)]
 
 
+def _pre_nonce(s, address):
+    v = hex_u256(s, "pre nonce")
+    if v > U64_MAX:
+        # FORMAT.md: a pre-state nonce of 2^64 or more makes the job malformed.
+        raise ConvertError("field-does-not-fit", "pre nonce of %s is 2^64 or more" % address)
+    return v
+
+
+def sender_vouched(test, entry):
+    """True when the harness's own secp256k1 recovery on the entry's txbytes
+    succeeds (range checks included, as the specification's recover_sender)
+    and gives the fixture's `sender`. Then the job carries has_signature 1
+    and the sender; otherwise has_signature 2 and a zero sender."""
+    raw = hex_bytes(entry["txbytes"], "txbytes")
+    decode_txbytes(raw)  # raises ConvertError if this is not a transaction
+    sender = hex_fixed(test["transaction"]["sender"], 20, "sender")
+    return secp256k1.recover_tx_sender(raw) == sender
+
+
 def _pre_accounts(pre):
     accounts = []
     seen = set()
@@ -252,7 +275,7 @@ def _pre_accounts(pre):
         accounts.append(
             {
                 "address": addr,
-                "nonce": hex_u256(a.get("nonce", "0x0"), "pre nonce"),
+                "nonce": _pre_nonce(a.get("nonce", "0x0"), address),
                 "balance": hex_u256(a.get("balance", "0x0"), "pre balance"),
                 "code": hex_bytes(a.get("code", "0x"), "pre code"),
                 "storage": storage,
@@ -267,8 +290,11 @@ def _index(lst, i, what):
     return lst[i]
 
 
-def build_job(test, entry, repeat=1):
-    """Build the job dict for one post entry of one fixture test."""
+def build_job(test, entry, repeat=1, vouched=None):
+    """Build the job dict for one post entry of one fixture test.
+
+    `vouched` is the cached answer of sender_vouched(test, entry); None means
+    compute it now (a few milliseconds of pure-Python curve arithmetic)."""
     env = test["env"]
     txf = test["transaction"]
     idx = entry["indexes"]
@@ -280,6 +306,9 @@ def build_job(test, entry, repeat=1):
     job["chain_id"] = hex_u256(config.get("chainid", "0x01"), "config.chainid")
     job["coinbase"] = hex_fixed(env["currentCoinbase"], 20, "currentCoinbase")
     job["number"] = hex_u256(env["currentNumber"], "currentNumber")
+    if job["number"] > U64_MAX:
+        # FORMAT.md: a block number of 2^64 or more makes the job malformed.
+        raise ConvertError("field-does-not-fit", "currentNumber is 2^64 or more")
     job["timestamp"] = hex_u256(env["currentTimestamp"], "currentTimestamp")
     job["block_gas_limit"] = hex_u256(env["currentGasLimit"], "currentGasLimit")
     job["base_fee"] = hex_u256(env.get("currentBaseFee", "0x0"), "currentBaseFee")
@@ -296,7 +325,13 @@ def build_job(test, entry, repeat=1):
     dec = decode_txbytes(raw)
     tx_type = dec["type"]
     job["tx_type"] = tx_type
-    job["sender"] = hex_fixed(txf["sender"], 20, "sender")
+    if vouched is None:
+        vouched = secp256k1.recover_tx_sender(raw) == hex_fixed(txf["sender"], 20, "sender")
+    if vouched:
+        job["sender"] = hex_fixed(txf["sender"], 20, "sender")
+    else:
+        # Recovery failed or gave another address: nobody vouches for a sender.
+        job["sender"] = b"\x00" * 20
     to = txf.get("to", "")
     if to in ("", "0x", None):
         job["to"] = None
@@ -389,7 +424,7 @@ def build_job(test, entry, repeat=1):
             raise ConvertError(
                 "field-does-not-fit", "signature %s exceeds 256 bits" % name
             )
-    job["has_signature"] = 1
+    job["has_signature"] = 1 if vouched else 2
     job["sig_v"] = dec["v"]
     job["sig_r"] = dec["r"]
     job["sig_s"] = dec["s"]
@@ -494,6 +529,9 @@ def _check_file(arg):
             c["roundtrip-mismatch"] += 1
             notes.append((eid, "roundtrip-mismatch", "", None))
         c["jobs"] += 1
+        c["has_signature_%d" % job["has_signature"]] += 1
+        if job["has_signature"] == 2:
+            notes.append((eid, "has-signature-2", "", entry.get("expectException")))
         c["tx_type_%d" % job["tx_type"]] += 1
         if "expectException" in entry:
             c["expect_exception"] += 1

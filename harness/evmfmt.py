@@ -13,7 +13,7 @@ job = {
   "access_list": [(bytes20, [bytes32])], "blob_hashes": [bytes32],
   "authorizations": [{"chain_id", "address", "nonce", "y_parity", "r", "s",
                       "signer": bytes20 | None}],
-  "has_signature": 0 | 1, "sig_v": int, "sig_r": int, "sig_s": int,
+  "has_signature": 0 | 1 | 2, "sig_v": int, "sig_r": int, "sig_s": int,
   "tx_chain_id": int,
   "accounts": [{"address": bytes20, "nonce": int, "balance": int,
                 "code": bytes, "storage": [(bytes32, bytes32)]}],
@@ -277,9 +277,13 @@ def decode_job(data):
         raise FormatError("wrong job version")
     job = {}
     job["repeat"] = r.u32("repeat")
+    if job["repeat"] == 0:
+        raise FormatError("repeat is 0")
     job["chain_id"] = r.u256("chain_id")
     job["coinbase"] = r.take(20, "coinbase")
     job["number"] = r.u256("number")
+    if job["number"] >= 1 << 64:
+        raise FormatError("block number is 2^64 or more")
     job["timestamp"] = r.u256("timestamp")
     job["block_gas_limit"] = r.u256("block_gas_limit")
     job["base_fee"] = r.u256("base_fee")
@@ -329,7 +333,9 @@ def decode_job(data):
         a["signer"] = signer if has_signer else None
         auths.append(a)
     job["authorizations"] = auths
-    job["has_signature"] = r.flag("has_signature")
+    job["has_signature"] = r.u8("has_signature")
+    if job["has_signature"] not in (0, 1, 2):
+        raise FormatError("has_signature must be 0, 1 or 2, got %d" % job["has_signature"])
     job["sig_v"] = r.u256("sig_v")
     job["sig_r"] = r.u256("sig_r")
     job["sig_s"] = r.u256("sig_s")
@@ -340,6 +346,8 @@ def decode_job(data):
         acc = {}
         acc["address"] = r.take(20, "account address")
         acc["nonce"] = r.u256("account nonce")
+        if acc["nonce"] >= 1 << 64:
+            raise FormatError("pre-state nonce is 2^64 or more")
         acc["balance"] = r.u256("account balance")
         acc["code"] = r.bytes_("account code")
         acc["storage"] = _read_slots(r, "storage")
@@ -474,7 +482,10 @@ def format_job(job, full=False):
         out.append("  block_hashes     0 entries")
     out.append("transaction:")
     out.append("  tx_type          %d" % job["tx_type"])
-    out.append("  sender           %s" % _hx(job["sender"]))
+    out.append(
+        "  sender           %s%s"
+        % (_hx(job["sender"]), "  (not supplied: has_signature 2)" if job["has_signature"] == 2 else "")
+    )
     out.append(
         "  to               %s"
         % ("(contract creation)" if job["to"] is None else _hx(job["to"]))

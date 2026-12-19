@@ -1,8 +1,9 @@
 """Keccak-256, RLP, the Merkle Patricia trie root, the state root and the
 logs hash, as the Ethereum execution specification defines them.
 
-Reference: execution-specs, src/ethereum/forks/osaka/trie.py (`root`,
-`patricialize`, `encode_internal_node`) and src/ethereum/forks/osaka/fork.py.
+Reference: execution-specs, src/ethereum/merkle_patricia_trie.py (`root`,
+`patricialize`, `encode_internal_node`, `encode_account`), src/ethereum/state_mpt.py
+(`state_root`) and src/ethereum/forks/osaka/fork.py (the receipt and its logs).
 
   state root = root of the secured trie  keccak256(address) -> rlp([nonce,
                balance, storage_root, keccak256(code)])

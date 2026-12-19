@@ -1,0 +1,89 @@
+evm-rattle: pinned sources and build settings of the baselines and the test data
+================================================================================
+Recorded on the build server on 2026-12-19. Every value below was read from the
+checkouts and tools on that machine (git log / git describe, --version output,
+CMakeCache.txt, ~/baselines.sh), not copied from documentation.
+
+Machine
+-------
+CPU       Intel(R) Xeon(R) Platinum 8488C, 32 logical CPUs (2 threads per core)
+Memory    61 GiB
+OS        Ubuntu 24.04, kernel 7.0.0-1021-aws, x86_64
+
+revm (baseline)
+---------------
+Repository   https://github.com/bluealloy/revm
+Tag          v120
+Commit       6b2e655b91f21c3a21770bed78def5b379ed1d17  (2026-09-24)
+Crate        revm 43.0.3 (revme 43.0.3)
+Checkout     ~/work/baselines/revm (clean working tree)
+Binary       ~/work/baselines/revm/target/release/revme
+             sha256 fef1ee923d875e65c3a53d8ea1eab82b76634b938d7d78617eb86c0327b193c6
+Build        (from ~/baselines.sh)
+             RUSTFLAGS="-C target-cpu=native" cargo build -j 8 --release -p revme \
+               --config 'profile.release.lto="fat"' \
+               --config 'profile.release.codegen-units=1' \
+               --config 'profile.release.strip=false'
+             The rest of the release profile is revm's own Cargo.toml:
+             opt-level 3, panic "abort", debug "line-tables-only".
+             Features: revme's defaults (revm with std, c-kzg, blst, serde,
+             tracer, parse, test-types, map-foldhash). Dependencies as locked by
+             the checkout's Cargo.lock.
+
+revm-job (the stub in bench/revm-job, built against the same checkout)
+----------------------------------------------------------------------
+Depends on   ../../../baselines/revm/crates/revm by path, default-features off,
+             features std, c-kzg, blst, map-foldhash (revme's set minus serde,
+             tracer, parse, test-types, which only revme's own code uses)
+Lock file    bench/revm-job/Cargo.lock, started from the revm checkout's
+             Cargo.lock: every dependency resolves to the version revme uses
+             (the only package it adds is revm-job itself)
+Build        bench/revm-job/build.sh:
+             RUSTFLAGS="-C target-cpu=native" cargo build -j 8 --release
+             with [profile.release] opt-level 3, lto "fat", codegen-units 1,
+             panic "abort", debug "line-tables-only", strip false
+Binary       bench/revm-job/target/release/revm-job (not committed)
+
+evmone (baseline)
+-----------------
+Repository   https://github.com/ethereum/evmone
+Tag          v0.26.0
+Commit       ec946179872b3b9827b855e52b0840c4ea4cb165  (2026-11-27)
+Submodule    test/evm-benchmarks d8b88f4046a87d6b902378cef752591f95427b43
+Checkout     ~/work/baselines/evmone, build tree in build/
+Build        (from ~/baselines.sh)
+             cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+               -DCMAKE_CXX_FLAGS="-O3 -march=native" \
+               -DCMAKE_C_FLAGS="-O3 -march=native" -DEVMONE_TESTING=ON
+             cmake --build build -j 8
+Binaries     build/bin: evmone, evmone-bench, evmone-bench-internal,
+             evmone-precompiles-bench, evmone-unittests
+
+Toolchains
+----------
+rustc        1.100.1 (20ddd0171 2026-11-25), LLVM 23.1.5, host x86_64-unknown-linux-gnu
+cargo        1.100.1 (3acc79c0c 2026-11-05)
+gcc / g++    13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.2)   (/usr/bin/cc, /usr/bin/c++)
+cmake        3.28.3
+ninja        1.11.1
+GNU ld       2.42 (GNU Binutils for Ubuntu)
+Python       3.12.3, venv at ~/work/venv (harness only): pycryptodome 4.8.0;
+             ethereum-rlp 0.1.7, ethereum-types 0.4.1, mypy_extensions 1.1.0,
+             typing_extensions 4.15.0 (the last four only so that one harness
+             unit test can import the specification's trie)
+
+Test fixtures
+-------------
+Release      execution-specs  tests@v21.0.3
+URL          https://github.com/ethereum/execution-specs/releases/download/tests%40v21.0.3/fixtures.tar.gz
+SHA-256      46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24  fixtures.tar.gz
+Size         944748649 bytes
+Used         fixtures/state_tests/for_osaka: 2,192 JSON files, 14,664 post
+             entries, all under the fork key "Osaka"
+
+Executable specification (reference for the rules)
+--------------------------------------------------
+Repository   https://github.com/ethereum/execution-specs
+Tag          tests@v21.0.3
+Commit       391d8a05d5cb182542ac7e7330c858b6ee03f990  (2026-11-20)
+Fork used    src/ethereum/forks/osaka

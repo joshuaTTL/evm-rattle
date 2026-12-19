@@ -1,0 +1,42 @@
+# Second run, single-threaded, with one JSON outcome line per executed post entry:
+#   nice -n 10 baselines/revm/target/release/revme statetest -o --keep-going --omit-progress fixtures/fixtures/state_tests/for_osaka
+# stdout:
+
+Running tests in fixtures/fixtures/state_tests/for_osaka...
+Finished execution. Total CPU time: 6.188381s
+All tests passed!
+REVME_EXIT=0
+# stderr (the outcome lines) is in revme-statetest-outcomes.jsonl.gz. Summary by bench/revme_summary.py:
+fixture post entries (Osaka):        14664
+entries revme executed (JSON lines): 14636
+  pass: 14636
+  fail: 0
+entries revme did not execute:       28
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_0-state_test-s=SECP256K1N//2+1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_0-state_test-s=SECP256K1N]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_0-state_test-v_27-r_115792089237316195423570985008687907852837564279074904382605163141518161494337-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_0-state_test-v_34-r_1-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS|TransactionException.INVALID_CHAINID  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_1-state_test-s=SECP256K1N//2+1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_1-state_test-s=SECP256K1N]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_1-state_test-v_27-r_115792089237316195423570985008687907852837564279074904382605163141518161494337-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_1-state_test-v_34-r_1-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_2-state_test-s=SECP256K1N//2+1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_2-state_test-s=SECP256K1N]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_2-state_test-v_27-r_115792089237316195423570985008687907852837564279074904382605163141518161494337-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_2-state_test-v_34-r_1-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_3-state_test-s=SECP256K1N//2+1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_3-state_test-s=SECP256K1N]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_3-state_test-v_27-r_115792089237316195423570985008687907852837564279074904382605163141518161494337-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_3-state_test-v_34-r_1-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_4-state_test-s=SECP256K1N//2+1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_4-state_test-s=SECP256K1N]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_4-state_test-v_27-r_115792089237316195423570985008687907852837564279074904382605163141518161494337-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_bad_v_r_s[fork_Osaka-tx_type_4-state_test-v_34-r_1-s_1]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_unrecoverable_signature[fork_Osaka-state_test-eip1559]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_unrecoverable_signature[fork_Osaka-state_test-eip2930]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/frontier/validation/test_transaction.py::test_unrecoverable_signature[fork_Osaka-state_test-legacy]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS  secretKey=absent
+NOT-EXECUTED tests/ported_static/stEIP4844_blobtransactions/test_create_blobhash_tx.py::test_create_blobhash_tx[fork_Osaka-state_test]#0  expectException=TransactionException.TYPE_3_TX_CONTRACT_CREATION  secretKey=present
+NOT-EXECUTED tests/prague/eip7702_set_code_tx/test_set_code_txs.py::test_contract_create[fork_Osaka-state_test]#0  expectException=TransactionException.TYPE_4_TX_CONTRACT_CREATION  secretKey=present
+NOT-EXECUTED tests/spurious_dragon/eip155_simple_replay_attack_protection/test_chain_id.py::test_legacy_chain_id_over_64_bits[fork_Osaka-state_test-case_chain_id_plus_2_64]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS|TransactionException.INVALID_CHAINID  secretKey=absent
+NOT-EXECUTED tests/spurious_dragon/eip155_simple_replay_attack_protection/test_chain_id.py::test_legacy_chain_id_over_64_bits[fork_Osaka-state_test-case_largest_64_bit_chain_id]#0  expectException=TransactionException.INVALID_CHAINID  secretKey=absent
+NOT-EXECUTED tests/spurious_dragon/eip155_simple_replay_attack_protection/test_chain_id.py::test_legacy_chain_id_over_64_bits[fork_Osaka-state_test-case_smallest_65_bit_chain_id]#0  expectException=TransactionException.INVALID_SIGNATURE_VRS|TransactionException.INVALID_CHAINID  secretKey=absent
