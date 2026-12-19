@@ -50,7 +50,7 @@ def before_arm(op, new):
     return ("before-arm", op, None, new)
 
 
-FAST = "interp/src/local.rt"
+FAST = "interp/fast/src/local.rt"
 SLOAD_ARM = """            0x54 => {
                 let len = frame.stack.len();
                 if gas >= 100 && len >= 1 && len <= LIMIT {
@@ -238,11 +238,8 @@ def main():
             print("%-16s NOT PLANTED: %s" % (name, problem), flush=True)
             continue
         entry["planted"] = True
-        # A file that the fast variant shares is the same text in `interp/`: tools/sync_interp.sh
-        # (if the repository has it) copies it there, as the build of the fast variant expects.
-        if os.path.exists(os.path.join(work, "tools/sync_interp.sh")):
-            subprocess.call("tools/sync_interp.sh", cwd=work, shell=True,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Nothing to do for the fast variant: its build takes the files of `reference/` itself
+        # (interp/BUILD.bazel), so a bug planted in a shared file is in both variants.
         for variant in variants:
             if path.startswith("interp/") and variant != "fast":
                 continue

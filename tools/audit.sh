@@ -3,6 +3,9 @@
 # targets built without proofs, axioms, unsafe blocks, foreign functions, and the functions that
 # carry a `requires` (each must be private to its crate: its callers prove the condition).
 cd "$(dirname "$0")/.." || exit 1
+# `interp` (the fast variant) stores only its own files, under interp/fast/; the rest of its crate
+# is the files of `reference`, which its build copies (interp/BUILD.bazel), so they are counted
+# once, under `reference`.
 crates="u256 keccak common host precompiles reference interp tx cli"
 echo "targets with proved = False:"
 grep -n "proved *= *False" -B4 $(find $crates -name BUILD.bazel) BUILD.bazel 2>/dev/null | grep "name *=" || echo "  none"

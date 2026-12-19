@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes interp/proofs/FastNumbers.antt: the numbers that the bytes of a PUSH spell."""
+"""Writes interp/fast/proofs/FastNumbers.antt: the numbers that the bytes of a PUSH spell."""
 import sys
 out = sys.argv[1]
 W = 2 ** 64

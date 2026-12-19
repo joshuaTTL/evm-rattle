@@ -26,6 +26,12 @@ about is at the end. Times are UTC of 2026-12-19, from `date` on the server.
   `--check` reports any difference, and for the two proof files any difference outside the
   paragraphs that name `local-run` or `local-plain`.
 
+**Later (20 December, after the loop was proved): the layout above is replaced.** `interp/`
+no longer stores a copy of any file of the reference; its build takes them from `//reference`,
+its own files are under `interp/fast/`, and the two sync tools are gone. See `SHARED.md`. Where
+these notes say `src/local.rt` or `proofs/Fast*.antt`, the files are now
+`fast/src/local.rt` and `fast/proofs/Fast*.antt`.
+
 `src/local.rt` is written by `~/work/scratch/l3fast/gen2.py` (the arms are uniform text) and
 `proofs/FastRun.antt` and `proofs/FastNumbers.antt` by scripts next to it (see below); the files
 are the source, the scripts are a convenience and are not in the repository.

@@ -1,0 +1,19 @@
+-- The invariant of the loop inside the frame (`local::run`).
+from RattleGenerated.Prelude use ThisTarget
+mod Local ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.engine.crate.given use local-run-given
+from Rattle.engine.specs.Run use Outcome, run
+from RattleGenerated.Prelude use Some
+from std.Path use ◌≡◌
+
+-- The loop inside the frame. Whatever the specification says of the frame at the start, with
+-- whatever fuel, it says of the frame now with the same fuel: each turn uses one instruction of
+-- the fuel, and more fuel never changes an answer.
+abbrev pub local-run {𝓁} : local-run-given {𝓁, _}
+local-run = record {
+  loop-frame = λ now.
+    (fuel : ℕ) (outcome : Outcome)
+      → run fuel now.env.now now.message.now now.args.frame.old ≡ Some outcome
+      → run fuel now.env.now now.message.now now.frame.old ≡ Some outcome;
+  loop-frame-measure = λ now. now.frame.gas_left }

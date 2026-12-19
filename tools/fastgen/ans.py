@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes interp/proofs/FastRun.antt: the answers for the goals of `local::run` and its helpers.
+"""Writes interp/fast/proofs/FastRun.antt: the answers for the goals of `local::run` and its helpers.
 Usage: ans.py DEVLOG ARMS.json fixed.antt OUT
 The names of an arm's facts are read from the output of the `.dev` tool."""
 import sys, json, re

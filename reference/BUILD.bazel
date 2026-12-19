@@ -14,3 +14,12 @@ rattle_library(
         "@rattle//library/std",
     ],
 )
+
+# The fast interpreter (//interp) is built from these files too: every one but the loop inside
+# the frame (`src/local.rt`, `proofs/Invariants/Local.antt`, `proofs/Local.antt`), of which it has
+# its own.
+exports_files(glob([
+    "src/**",
+    "specs/**",
+    "proofs/**",
+]))
