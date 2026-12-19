@@ -1,0 +1,180 @@
+-- RIPEMD-160, written from the pseudo-code of "RIPEMD-160: A Strengthened Version of RIPEMD"
+-- (Dobbertin, Bosselaers and Preneel, 1996, appendix A). Bytes are numbers below 256, words are
+-- numbers below 2^32, and a message is a list of bytes.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use ltb
+from native.List use drop, get_or, length, replicate, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Words
+
+-- Addition modulo 2^32.
+abbrev pub add32 : ℕ → ℕ → ℕ
+add32 x y = (x + y) % 2 ^ 32
+
+-- The complement of a word.
+abbrev pub not32 : ℕ → ℕ
+not32 x = 2 ^ 32 - 1 - x
+
+-- rol_s: a word turned left by s places, for s from 0 to 32.
+abbrev pub rol32 : ℕ → ℕ → ℕ
+rol32 x s = (x * 2 ^ s + x / 2 ^ (32 - s)) % 2 ^ 32
+
+-- ---- Lists of words
+
+-- Word i of a list. Past the end it is 0.
+abbrev pub word : List ℕ → ℕ → ℕ
+word words i = get_or words i 0
+
+-- The list f 0, f 1, .. f (n - 1).
+abbrev pub table : ℕ → (ℕ → ℕ) → List ℕ
+table zero f = []
+table (suc n) f = f 0 ∷ table n (λ i. f (suc i))
+
+-- ---- The functions of the five rounds: f(j, x, y, z) for step j from 0 to 79
+
+abbrev pub f : ℕ → ℕ → ℕ → ℕ → ℕ
+f j x y z =
+  cond (ltb j 16) (bit_xor (bit_xor x y) z)
+    (cond (ltb j 32) (bit_or (bit_and x y) (bit_and (not32 x) z))
+      (cond (ltb j 48) (bit_xor (bit_or x (not32 y)) z)
+        (cond (ltb j 64) (bit_or (bit_and x z) (bit_and y (not32 z)))
+          (bit_xor x (bit_or y (not32 z))))))
+
+-- ---- The added constants K(j) and K_prime(j): one for each round of 16 steps
+
+abbrev pub k_left : ℕ → ℕ
+k_left j = word (0x00000000 ∷ 0x5a827999 ∷ 0x6ed9eba1 ∷ 0x8f1bbcdc ∷ 0xa953fd4e ∷ []) (j / 16)
+
+abbrev pub k_right : ℕ → ℕ
+k_right j = word (0x50a28be6 ∷ 0x5c4dd124 ∷ 0x6d703ef3 ∷ 0x7a6d76e9 ∷ 0x00000000 ∷ []) (j / 16)
+
+-- ---- The selection of the message word, r(j) and r_prime(j)
+
+abbrev pub r_left : List ℕ
+r_left =
+  0 ∷ 1 ∷ 2 ∷ 3 ∷ 4 ∷ 5 ∷ 6 ∷ 7 ∷ 8 ∷ 9 ∷ 10 ∷ 11 ∷ 12 ∷ 13 ∷ 14 ∷ 15 ∷
+  7 ∷ 4 ∷ 13 ∷ 1 ∷ 10 ∷ 6 ∷ 15 ∷ 3 ∷ 12 ∷ 0 ∷ 9 ∷ 5 ∷ 2 ∷ 14 ∷ 11 ∷ 8 ∷
+  3 ∷ 10 ∷ 14 ∷ 4 ∷ 9 ∷ 15 ∷ 8 ∷ 1 ∷ 2 ∷ 7 ∷ 0 ∷ 6 ∷ 13 ∷ 11 ∷ 5 ∷ 12 ∷
+  1 ∷ 9 ∷ 11 ∷ 10 ∷ 0 ∷ 8 ∷ 12 ∷ 4 ∷ 13 ∷ 3 ∷ 7 ∷ 15 ∷ 14 ∷ 5 ∷ 6 ∷ 2 ∷
+  4 ∷ 0 ∷ 5 ∷ 9 ∷ 7 ∷ 12 ∷ 2 ∷ 10 ∷ 14 ∷ 1 ∷ 3 ∷ 8 ∷ 11 ∷ 6 ∷ 15 ∷ 13 ∷ []
+
+abbrev pub r_right : List ℕ
+r_right =
+  5 ∷ 14 ∷ 7 ∷ 0 ∷ 9 ∷ 2 ∷ 11 ∷ 4 ∷ 13 ∷ 6 ∷ 15 ∷ 8 ∷ 1 ∷ 10 ∷ 3 ∷ 12 ∷
+  6 ∷ 11 ∷ 3 ∷ 7 ∷ 0 ∷ 13 ∷ 5 ∷ 10 ∷ 14 ∷ 15 ∷ 8 ∷ 12 ∷ 4 ∷ 9 ∷ 1 ∷ 2 ∷
+  15 ∷ 5 ∷ 1 ∷ 3 ∷ 7 ∷ 14 ∷ 6 ∷ 9 ∷ 11 ∷ 8 ∷ 12 ∷ 2 ∷ 10 ∷ 0 ∷ 4 ∷ 13 ∷
+  8 ∷ 6 ∷ 4 ∷ 1 ∷ 3 ∷ 11 ∷ 15 ∷ 0 ∷ 5 ∷ 12 ∷ 2 ∷ 13 ∷ 9 ∷ 7 ∷ 10 ∷ 14 ∷
+  12 ∷ 15 ∷ 10 ∷ 4 ∷ 1 ∷ 5 ∷ 8 ∷ 7 ∷ 6 ∷ 2 ∷ 13 ∷ 14 ∷ 0 ∷ 3 ∷ 9 ∷ 11 ∷ []
+
+-- ---- The amounts of the left rotations, s(j) and s_prime(j)
+
+abbrev pub s_left : List ℕ
+s_left =
+  11 ∷ 14 ∷ 15 ∷ 12 ∷ 5 ∷ 8 ∷ 7 ∷ 9 ∷ 11 ∷ 13 ∷ 14 ∷ 15 ∷ 6 ∷ 7 ∷ 9 ∷ 8 ∷
+  7 ∷ 6 ∷ 8 ∷ 13 ∷ 11 ∷ 9 ∷ 7 ∷ 15 ∷ 7 ∷ 12 ∷ 15 ∷ 9 ∷ 11 ∷ 7 ∷ 13 ∷ 12 ∷
+  11 ∷ 13 ∷ 6 ∷ 7 ∷ 14 ∷ 9 ∷ 13 ∷ 15 ∷ 14 ∷ 8 ∷ 13 ∷ 6 ∷ 5 ∷ 12 ∷ 7 ∷ 5 ∷
+  11 ∷ 12 ∷ 14 ∷ 15 ∷ 14 ∷ 15 ∷ 9 ∷ 8 ∷ 9 ∷ 14 ∷ 5 ∷ 6 ∷ 8 ∷ 6 ∷ 5 ∷ 12 ∷
+  9 ∷ 15 ∷ 5 ∷ 11 ∷ 6 ∷ 8 ∷ 13 ∷ 12 ∷ 5 ∷ 12 ∷ 13 ∷ 14 ∷ 11 ∷ 8 ∷ 5 ∷ 6 ∷ []
+
+abbrev pub s_right : List ℕ
+s_right =
+  8 ∷ 9 ∷ 9 ∷ 11 ∷ 13 ∷ 15 ∷ 15 ∷ 5 ∷ 7 ∷ 7 ∷ 8 ∷ 11 ∷ 14 ∷ 14 ∷ 12 ∷ 6 ∷
+  9 ∷ 13 ∷ 15 ∷ 7 ∷ 12 ∷ 8 ∷ 9 ∷ 11 ∷ 7 ∷ 7 ∷ 12 ∷ 7 ∷ 6 ∷ 15 ∷ 13 ∷ 11 ∷
+  9 ∷ 7 ∷ 15 ∷ 11 ∷ 8 ∷ 6 ∷ 6 ∷ 14 ∷ 12 ∷ 13 ∷ 5 ∷ 14 ∷ 13 ∷ 13 ∷ 7 ∷ 5 ∷
+  15 ∷ 5 ∷ 8 ∷ 11 ∷ 14 ∷ 14 ∷ 6 ∷ 14 ∷ 6 ∷ 9 ∷ 12 ∷ 9 ∷ 12 ∷ 5 ∷ 15 ∷ 8 ∷
+  8 ∷ 5 ∷ 12 ∷ 9 ∷ 12 ∷ 5 ∷ 14 ∷ 6 ∷ 8 ∷ 13 ∷ 6 ∷ 5 ∷ 15 ∷ 13 ∷ 11 ∷ 11 ∷ []
+
+-- ---- The initial value
+
+abbrev pub H0 : List ℕ
+H0 = 0x67452301 ∷ 0xefcdab89 ∷ 0x98badcfe ∷ 0x10325476 ∷ 0xc3d2e1f0 ∷ []
+
+-- ---- Bytes and words: the lowest byte comes first
+
+-- The number that bytes stand for.
+abbrev pub of_le_bytes : List ℕ → ℕ
+of_le_bytes [] = 0
+of_le_bytes (byte ∷ rest) = byte + 256 * of_le_bytes rest
+
+-- The count lowest bytes of a number.
+abbrev pub le_bytes : ℕ → ℕ → List ℕ
+le_bytes zero n = []
+le_bytes (suc count) n = n % 256 ∷ le_bytes count (n / 256)
+
+-- Word i of a block, X[i]: four bytes from place 4 * i.
+abbrev pub block_word : List ℕ → ℕ → ℕ
+block_word block i = of_le_bytes (take 4 (drop (4 * i) block))
+
+-- The 16 words of a block.
+abbrev pub block_words : List ℕ → List ℕ
+block_words block = table 16 (block_word block)
+
+-- The bytes of a list of words.
+abbrev pub le_words : List ℕ → List ℕ
+le_words [] = []
+le_words (w ∷ rest) = le_bytes 4 w ++ le_words rest
+
+-- ---- The compression function
+
+-- One step of a line on its variables A, B, C, D, E, with the step number of the function, the
+-- message word X, the constant K and the amount s:
+--   T := rol_s(A + f(j, B, C, D) + X + K) + E;  A := E;  E := D;  D := rol_10(C);  C := B;  B := T.
+abbrev pub step : ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ
+step j x k s v =
+  let a = word v 0 in
+  let b = word v 1 in
+  let c = word v 2 in
+  let d = word v 3 in
+  let e = word v 4 in
+  let t = add32 (rol32 (add32 (add32 (add32 a (f j b c d)) x) k) s) e in
+  e ∷ t ∷ b ∷ rol32 c 10 ∷ d ∷ []
+
+-- The variables of the left line after its first j steps: step j takes f(j), X[r(j)], K(j), s(j).
+abbrev pub left : ℕ → List ℕ → List ℕ → List ℕ
+left zero x v = v
+left (suc j) x v = step j (word x (word r_left j)) (k_left j) (word s_left j) (left j x v)
+
+-- The variables of the right line after its first j steps: step j takes f(79 - j), X[r_prime(j)],
+-- K_prime(j), s_prime(j).
+abbrev pub right : ℕ → List ℕ → List ℕ → List ℕ
+right zero x v = v
+right (suc j) x v = step (79 - j) (word x (word r_right j)) (k_right j) (word s_right j) (right j x v)
+
+-- The hash value after one more block: both lines start from the hash value and take 80 steps, and
+--   T := h1 + C + D_prime;  h1 := h2 + D + E_prime;  h2 := h3 + E + A_prime;  h3 := h4 + A + B_prime;
+--   h4 := h0 + B + C_prime;  h0 := T.
+abbrev pub compress : List ℕ → List ℕ → List ℕ
+compress h block =
+  let x = block_words block in
+  let l = left 80 x h in
+  let r = right 80 x h in
+  add32 (add32 (word h 1) (word l 2)) (word r 3)
+  ∷ add32 (add32 (word h 2) (word l 3)) (word r 4)
+  ∷ add32 (add32 (word h 3) (word l 4)) (word r 0)
+  ∷ add32 (add32 (word h 4) (word l 0)) (word r 1)
+  ∷ add32 (add32 (word h 0) (word l 1)) (word r 2) ∷ []
+
+-- ---- The whole message
+
+-- The start of the padding of a message of the given size in bytes, as in MD4: the bit 1 (the
+-- byte 0x80), then zeros up to 8 bytes short of a whole number of blocks.
+abbrev pub marks : ℕ → List ℕ
+marks size = 0x80 ∷ replicate ((64 - (size + 9) % 64) % 64) 0
+
+-- The padding: those marks, then the size in bits as 8 bytes, the lowest first.
+abbrev pub padding : ℕ → List ℕ
+padding size = marks size ++ le_bytes 8 (8 * size)
+
+-- The hash value after the first count blocks of a string of bytes.
+abbrev pub hashed : ℕ → List ℕ → List ℕ → List ℕ
+hashed zero hash bytes = hash
+hashed (suc count) hash bytes = compress (hashed count hash bytes) (take 64 (drop (64 * count) bytes))
+
+-- RIPEMD-160 of a message: the padded message is hashed block by block from the initial value, and
+-- the digest is the bytes of the last hash value.
+abbrev pub ripemd160 : List ℕ → List ℕ
+ripemd160 message =
+  let padded = message ++ padding (length message) in
+  le_words (hashed (length padded / 64) H0 padded)

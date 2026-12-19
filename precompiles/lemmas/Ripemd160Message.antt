@@ -1,0 +1,131 @@
+-- RIPEMD-160 of a whole message: hashing block by block, the padding and the digest.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.precompiles.specs.Ripemd160 use H0, le_bytes, le_words, compress, hashed, marks, padding, ripemd160
+from native.List use
+    drop, drop-append, drop-append_of_le, drop-drop, drop_of_length-le, length, length-append, length-drop,
+    length-replicate, length-take_of_le, lengths, replicate, take, take-append-drop, take-append_of_le,
+    take_of_length-le
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Hashing block by block
+
+-- One turn of the loop over the whole blocks: the block is the next one, and the hash value has
+-- taken one block more.
+pub blocks_step : (bytes rest block after start state next : List ℕ) (done index : ℕ)
+  → rest ≡ drop (64 * done) bytes → state ≡ hashed done start bytes
+  → block ≡ take 64 rest → after ≡ drop 64 rest → next ≡ compress state block → index ≡ suc done
+  → (after ≡ drop (64 * index) bytes) × (next ≡ hashed index start bytes)
+blocks_step bytes rest block after start state next done index left so_far first others compressed one_more =
+  let moved : drop 64 (drop (64 * done) bytes) ≡ drop (64 * suc done) bytes = grind (drop-drop) in
+  ( others ∙ ap (drop 64) left ∙ moved ∙ ap (λ n. drop (64 * n) bytes) (sym one_more)
+  , compressed
+    ∙ ap (λ s. compress s block) so_far
+    ∙ ap (λ b. compress (hashed done start bytes) b) (first ∙ ap (take 64) left)
+    ∙ ap (λ n. hashed n start bytes) (sym one_more) )
+
+-- Bytes after the blocks play no part.
+pub hashed_front : (count : ℕ) (hash bytes more : List ℕ) → 64 * count ≤ length bytes
+  → hashed count hash (bytes ++ more) ≡ hashed count hash bytes
+hashed_front zero hash bytes more fits = refl
+hashed_front (suc count) hash bytes more fits =
+  let before : 64 * count ≤ length bytes = omega in
+  let whole : 64 ≤ length (drop (64 * count) bytes) = omega (length-drop (64 * count) bytes) in
+  let block : take 64 (drop (64 * count) (bytes ++ more)) ≡ take 64 (drop (64 * count) bytes) =
+    ap (take 64) (drop-append_of_le (64 * count) bytes more before)
+    ∙ take-append_of_le 64 (drop (64 * count) bytes) more whole in
+  ap (λ s. compress s (take 64 (drop (64 * count) (bytes ++ more)))) (hashed_front count hash bytes more before)
+  ∙ ap (λ b. compress (hashed count hash bytes) b) block
+
+-- Blocks that follow whole blocks are hashed from the hash value of those.
+pub hashed_append : (more count : ℕ) (hash front back : List ℕ) → length front ≡ 64 * count
+  → hashed (count + more) hash (front ++ back) ≡ hashed more (hashed count hash front) back
+hashed_append zero count hash front back whole =
+  let same : count + 0 ≡ count = omega in
+  let fits : 64 * count ≤ length front = omega in
+  ap (λ n. hashed n hash (front ++ back)) same ∙ hashed_front count hash front back fits
+hashed_append (suc more) count hash front back whole =
+  let index : count + suc more ≡ suc (count + more) = omega in
+  let past : length front ≤ 64 * (count + more) = omega in
+  let place : 64 * (count + more) - length front ≡ 64 * more = omega in
+  let block : drop (64 * (count + more)) (front ++ back) ≡ drop (64 * more) back =
+    drop-append (64 * (count + more)) front back
+    ∙ ap (λ f. f ++ drop (64 * (count + more) - length front) back) (drop_of_length-le front past)
+    ∙ ap (λ n. drop n back) place in
+  ap (λ n. hashed n hash (front ++ back)) index
+  ∙ ap (λ s. compress s (take 64 (drop (64 * (count + more)) (front ++ back))))
+      (hashed_append more count hash front back whole)
+  ∙ ap (λ b. compress (hashed more (hashed count hash front) back) (take 64 b)) block
+
+-- ---- The padding
+
+-- The marks are 0x80 and the zeros.
+pub marks_length : (size : ℕ) → length (marks size) ≡ 1 + (64 - (size + 9) % 64) % 64
+marks_length size = grind lengths
+
+-- The marks depend on the size of what is left after the whole blocks.
+pub marks_rest : (size : ℕ) → marks (size % 64) ≡ marks size
+marks_rest size =
+  let same : (64 - (size % 64 + 9) % 64) % 64 ≡ (64 - (size + 9) % 64) % 64 = omega in
+  ap (λ n. 0x80 ∷ replicate n 0) same
+
+-- What the code builds before the size: the rest of the message with 0x80, filled with zeros up to
+-- 56 bytes, or up to 120 if that is too short.
+pub padded_front : (rest : List ℕ) (size : ℕ) → length rest < 64
+  → (length rest < 56 → size ≡ 56) → (56 ≤ length rest → size ≡ 120)
+  → take size (rest ++ (0x80 ∷ [])) ++ replicate (size - length (rest ++ (0x80 ∷ []))) 0
+    ≡ rest ++ marks (length rest)
+padded_front rest size short low high =
+  let one : length (rest ++ (0x80 ∷ [])) ≡ length rest + 1 = length-append rest (0x80 ∷ []) in
+  let cases : (length rest < 56) ⊎ (56 ≤ length rest) = omega in
+  let sized : (size ≡ 56) × (length rest < 56) ⊎ (size ≡ 120) × (56 ≤ length rest) =
+    elim cases [ inl below ↦ inl (low below, below) | inr above ↦ inr (high above, above) ] in
+  let fits : length (rest ++ (0x80 ∷ [])) ≤ size = omega in
+  let count : size - length (rest ++ (0x80 ∷ [])) ≡ (64 - (length rest + 9) % 64) % 64 = omega in
+  ap (λ f. f ++ replicate (size - length (rest ++ (0x80 ∷ []))) 0) (take_of_length-le (rest ++ (0x80 ∷ [])) fits)
+  ∙ ap (λ n. (rest ++ (0x80 ∷ [])) ++ replicate n 0) count
+  ∙ append_assoc rest (0x80 ∷ []) (replicate ((64 - (length rest + 9) % 64) % 64) 0)
+
+-- The size in bits, as the code computes it in 64 bits: the bits above them are not among the 8 bytes.
+pub bits_same : (n : ℕ) → le_bytes 8 ((n * 2 ^ 3) % 2 ^ 64) ≡ le_bytes 8 (8 * n)
+bits_same n = grind
+
+-- ---- The whole message
+
+-- RIPEMD-160 as the code computes it: the whole blocks of the message, then the blocks of what is left
+-- with the padding.
+pub rmd_last : (message rest last : List ℕ) → rest ≡ drop (64 * (length message / 64)) message
+  → last ≡ (rest ++ marks (length rest)) ++ le_bytes 8 (8 * length message)
+  → ripemd160 message ≡ le_words (hashed (length last / 64) (hashed (length message / 64) H0 message) last)
+rmd_last message rest last left tail =
+  let count = length message / 64 in
+  let more = length last / 64 in
+  let bits = le_bytes 8 (8 * length message) in
+  let front = take (64 * count) message in
+  let padded = message ++ padding (length message) in
+  let size : length rest ≡ length message % 64 = ap length left ∙ length-drop (64 * count) message ∙ omega in
+  let same_marks : marks (length rest) ≡ marks (length message) = ap marks size ∙ marks_rest (length message) in
+  let split : message ≡ front ++ rest =
+    sym (take-append-drop (64 * count) message) ∙ ap (λ r. front ++ r) (sym left) in
+  let whole : padded ≡ front ++ last =
+    ap (λ m. m ++ padding (length message)) split
+    ∙ append_assoc front rest (padding (length message))
+    ∙ ap (λ t. front ++ t) (sym (append_assoc rest (marks (length message)) bits))
+    ∙ ap (λ m. front ++ ((rest ++ m) ++ bits)) (sym same_marks)
+    ∙ ap (λ t. front ++ t) (sym tail) in
+  let inside : 64 * count ≤ length message = omega in
+  let front_size : length front ≡ 64 * count = length-take_of_le (64 * count) message inside in
+  let fits : 64 * count ≤ length front = omega in
+  let last_size : length last ≡ length rest + (1 + (64 - (length rest + 9) % 64) % 64) + 8 =
+    ap length tail ∙ length-append (rest ++ marks (length rest)) bits
+    ∙ ap (λ n. n + 8) (length-append rest (marks (length rest)))
+    ∙ ap (λ n. length rest + n + 8) (marks_length (length rest)) in
+  let blocks_of_last : length last ≡ 64 * more = omega in
+  let padded_size : length padded ≡ length front + length last = ap length whole ∙ length-append front last in
+  let blocks : length padded / 64 ≡ count + more = omega in
+  ap (λ n. le_words (hashed n H0 padded)) blocks
+  ∙ ap (λ p. le_words (hashed (count + more) H0 p)) whole
+  ∙ ap le_words (hashed_append more count H0 front last front_size)
+  ∙ ap (λ s. le_words (hashed more s last))
+      (sym (hashed_front count H0 front rest fits) ∙ ap (hashed count H0) (sym split))

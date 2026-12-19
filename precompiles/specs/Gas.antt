@@ -157,3 +157,68 @@ modexp_charged input gas =
       (modexp_gas (modexp_field input 0) (modexp_field input 64) (modexp_field input 32)
         (modexp_head input (modexp_field input 0) (modexp_field input 32))))
     None
+
+-- ---- The whole runs of RIPEMD-160 and BLAKE2 F, the contracts that are out of scope, and the addresses
+
+from RattleGenerated.Prelude use ◌||◌
+from Rattle.precompiles.specs.Ripemd160 use ripemd160
+from Rattle.precompiles.specs.Blake2 use output as blake2f_output
+from Rattle.precompiles.types use Unsupported
+
+-- The RIPEMD-160 contract (address 3). With less gas than the cost it is an exceptional halt (out
+-- of gas), which leaves no gas. Else the output is the digest of the input (20 bytes) after 12
+-- zeros, which make 32 bytes, and the gas left is the gas less the cost. The cost is held at the
+-- largest `u64`, as the code holds it: that is the cost itself for an input of fewer than 2^62
+-- bytes (`ripemd160_run_plain` in `proofs/Runs.antt`), and whenever the gas is below `LIMIT`.
+abbrev pub ripemd160_run : List ℕ → ℕ → ℕ × Outcome
+ripemd160_run input gas =
+  cond (leb (min (ripemd160_gas (length input)) LIMIT) gas)
+    (gas - min (ripemd160_gas (length input)) LIMIT, Success (replicate 12 0 ++ ripemd160 input))
+    (0, Halt)
+
+-- What a run gives from the gas that it leaves, if it is not an exceptional halt, and its output.
+abbrev pub finished : Option ℕ → List ℕ → ℕ × Outcome
+finished (Some left) output = (left, Success output)
+finished None output = (0, Halt)
+
+-- The BLAKE2 F contract (address 9): an exceptional halt, which leaves no gas, for an input that
+-- is not 213 bytes, too little gas for the rounds, or a flag that is neither 0 nor 1
+-- (`blake2f_charged`). Else the output is the new state of the compression function (EIP-152,
+-- `specs/Blake2.antt`), and the gas left is the gas less the rounds.
+abbrev pub blake2f_run : List ℕ → ℕ → ℕ × Outcome
+blake2f_run input gas = finished (blake2f_charged input gas) (blake2f_output input)
+
+-- The contracts that need an elliptic curve are not implemented. Each charges at least this much
+-- before it looks at its input: ECRECOVER (1) 3000, the BN254 addition (6) 150, multiplication (7)
+-- 6000 and pairing (8) 45000, the KZG point evaluation (10) 50000, P256VERIFY (0x100) 6900, and
+-- nothing is assumed of the BLS12-381 contracts (11 to 17) or of any other address.
+abbrev pub unsupported_floor : ℕ → ℕ
+unsupported_floor address =
+  cond (eqb address 1) 3000
+    (cond (eqb address 6) 150
+      (cond (eqb address 7) 6000
+        (cond (eqb address 8) 45000
+          (cond (eqb address 10) 50000
+            (cond (eqb address 0x100) 6900 0)))))
+
+-- The reason that the code reports for such an address: the constants ECRECOVER (1), BN254_ADD (2),
+-- BN254_MUL (3), BN254_PAIRING (4), KZG_POINT_EVALUATION (5), BLS12_381 (6) and P256VERIFY (7) of
+-- `lib.rt`.
+abbrev pub unsupported_reason : ℕ → ℕ
+unsupported_reason address =
+  cond (eqb address 1) 1
+    (cond (eqb address 6) 2
+      (cond (eqb address 7) 3
+        (cond (eqb address 8) 4
+          (cond (eqb address 10) 5
+            (cond (eqb address 0x100) 7 6)))))
+
+-- A run at an address that is not 2, 3, 4, 5 or 9: with less gas than the floor it is an
+-- exceptional halt, whatever the input; else the run is reported as unsupported, with the reason.
+abbrev pub unsupported_run : ℕ → ℕ → ℕ × Outcome
+unsupported_run address gas =
+  cond (ltb gas (unsupported_floor address)) (0, Halt) (0, Unsupported (unsupported_reason address))
+
+-- The addresses of the precompiled contracts of Osaka: 0x01 to 0x11, and 0x100.
+abbrev pub is_precompile_address : ℕ → Bool
+is_precompile_address address = (leb 1 address && leb address 0x11) || eqb address 0x100

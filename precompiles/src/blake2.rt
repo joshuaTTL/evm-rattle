@@ -2,18 +2,7 @@
 
 use crate::Outcome;
 
-ghost { from native.List use get_or };
-
-const IV: [u64; 8] = [
-    0x6a09e667f3bcc908,
-    0xbb67ae8584caa73b,
-    0x3c6ef372fe94f82b,
-    0xa54ff53a5f1d36f1,
-    0x510e527fade682d1,
-    0x9b05688c2b3e6c1f,
-    0x1f83d9abfb41bd6b,
-    0x5be0cd19137e2179,
-];
+ghost { from native.List use get_or, set };
 
 const SIGMA: [[usize; 16]; 10] = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
@@ -30,7 +19,9 @@ const SIGMA: [[usize; 16]; 10] = [
 
 /// The word at `i`, or zero outside the slice.
 #[inline]
-fn at(words: &[u64], i: usize) -> u64 {
+fn at(words: &[u64], i: usize) -> u64
+    ensures { result ≡ get_or words.now i 0 }
+{
     match words.get(i) {
         Some(word) => *word,
         None => 0,
@@ -39,7 +30,9 @@ fn at(words: &[u64], i: usize) -> u64 {
 
 /// Sets the word at `i`, if there is one.
 #[inline]
-fn put(words: &mut [u64], i: usize, value: u64) {
+fn put(words: &mut [u64], i: usize, value: u64)
+    ensures { words.new ≡ set words.old i value }
+{
     if let Some(place) = words.get_mut(i) {
         *place = value;
     }
@@ -47,14 +40,19 @@ fn put(words: &mut [u64], i: usize, value: u64) {
 
 /// The index at `i`, or zero outside the slice.
 #[inline]
-fn index_at(indices: &[usize], i: usize) -> usize {
+fn index_at(indices: &[usize], i: usize) -> usize
+    ensures { result ≡ get_or indices.now i 0 }
+{
     match indices.get(i) {
         Some(index) => *index,
         None => 0,
     }
 }
 
-fn g(v: &mut [u64], a: usize, b: usize, c: usize, d: usize, x: u64, y: u64) {
+/// The mixing function G, on the words `a`, `b`, `c` and `d` of the vector.
+fn g(v: &mut [u64], a: usize, b: usize, c: usize, d: usize, x: u64, y: u64)
+    ensures { v.new ≡ specs.b2.G v.old a b c d x y }
+{
     put(v, a, at(v, a).wrapping_add(at(v, b)).wrapping_add(x));
     put(v, d, (at(v, d) ^ at(v, a)).rotate_right(32));
     put(v, c, at(v, c).wrapping_add(at(v, d)));
@@ -65,46 +63,96 @@ fn g(v: &mut [u64], a: usize, b: usize, c: usize, d: usize, x: u64, y: u64) {
     put(v, b, (at(v, b) ^ at(v, c)).rotate_right(63));
 }
 
+/// One round: G on the four columns and the four diagonals, with the message words that the row
+/// `s` of the schedule selects.
+#[inline]
+fn round(v: &mut [u64], m: &[u64], s: &[usize])
+    ensures { v.new ≡ specs.b2.round m.now s.now v.old }
+{
+    g(v, 0, 4, 8, 12, at(m, index_at(s, 0)), at(m, index_at(s, 1)));
+    g(v, 1, 5, 9, 13, at(m, index_at(s, 2)), at(m, index_at(s, 3)));
+    g(v, 2, 6, 10, 14, at(m, index_at(s, 4)), at(m, index_at(s, 5)));
+    g(v, 3, 7, 11, 15, at(m, index_at(s, 6)), at(m, index_at(s, 7)));
+    g(v, 0, 5, 10, 15, at(m, index_at(s, 8)), at(m, index_at(s, 9)));
+    g(v, 1, 6, 11, 12, at(m, index_at(s, 10)), at(m, index_at(s, 11)));
+    g(v, 2, 7, 8, 13, at(m, index_at(s, 12)), at(m, index_at(s, 13)));
+    g(v, 3, 4, 9, 14, at(m, index_at(s, 14)), at(m, index_at(s, 15)));
+}
+
 /// F, with `rounds` rounds.
-fn compress(rounds: u32, h: &mut [u64], m: &[u64], t0: u64, t1: u64, last: bool) {
-    let mut v = [0u64; 16];
-    for i in 0..8usize {
-        put(&mut v, i, at(h, i));
-        put(&mut v, i.wrapping_add(8), at(&IV, i));
-    }
-    v[12] ^= t0;
-    v[13] ^= t1;
-    if last {
-        v[14] = !v[14];
-    }
+fn compress(rounds: u32, h: &mut [u64; 8], m: &[u64], t0: u64, t1: u64, last: bool)
+    ensures { h.new ≡ specs.b2.F rounds h.old m.now t0 t1 last }
+{
+    let [h0, h1, h2, h3, h4, h5, h6, h7] = *h;
+    // The state, then the IV, with the offset counter in words 12 and 13; word 14 is inverted for
+    // a final block.
+    let v14: u64 = if last { 0x1f83d9abfb41bd6b ^ 0xffffffffffffffff } else { 0x1f83d9abfb41bd6b };
+    let mut v: [u64; 16] = [
+        h0, h1, h2, h3, h4, h5, h6, h7,
+        0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
+        0x510e527fade682d1 ^ t0, 0x9b05688c2b3e6c1f ^ t1, v14, 0x5be0cd19137e2179,
+    ];
     // The schedule's row for a round: they repeat after ten.
     let mut row: usize = 0;
-    for _ in 0..rounds {
+    for i in 0..rounds {
         let s: &[usize] = match SIGMA.get(row) {
             Some(s) => s,
             None => &[],
         };
-        g(&mut v, 0, 4, 8, 12, at(m, index_at(s, 0)), at(m, index_at(s, 1)));
-        g(&mut v, 1, 5, 9, 13, at(m, index_at(s, 2)), at(m, index_at(s, 3)));
-        g(&mut v, 2, 6, 10, 14, at(m, index_at(s, 4)), at(m, index_at(s, 5)));
-        g(&mut v, 3, 7, 11, 15, at(m, index_at(s, 6)), at(m, index_at(s, 7)));
-        g(&mut v, 0, 5, 10, 15, at(m, index_at(s, 8)), at(m, index_at(s, 9)));
-        g(&mut v, 1, 6, 11, 12, at(m, index_at(s, 10)), at(m, index_at(s, 11)));
-        g(&mut v, 2, 7, 8, 13, at(m, index_at(s, 12)), at(m, index_at(s, 13)));
-        g(&mut v, 3, 4, 9, 14, at(m, index_at(s, 14)), at(m, index_at(s, 15)));
+        round(&mut v, m, s);
         row = if row >= 9 { 0 } else { row.wrapping_add(1) };
     }
-    for i in 0..8usize {
-        put(h, i, at(h, i) ^ at(&v, i) ^ at(&v, i.wrapping_add(8)));
+    let [v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15] = v;
+    *h = [
+        h0 ^ v0 ^ v8, h1 ^ v1 ^ v9, h2 ^ v2 ^ v10, h3 ^ v3 ^ v11,
+        h4 ^ v4 ^ v12, h5 ^ v5 ^ v13, h6 ^ v6 ^ v14, h7 ^ v7 ^ v15,
+    ];
+}
+
+/// The eight bytes at `start` as a little-endian word.
+fn word_at(input: &[u8], start: usize) -> u64
+    requires { start + 8 ≤ length input.now }
+    ensures { result ≡ specs.b2.le_word input.now start }
+{
+    let (_, tail) = input.split_at(start);
+    match tail.first_chunk::<8>() {
+        Some(word) => u64::from_le_bytes(*word),
+        None => 0,
     }
 }
 
-/// The eight bytes at `start` as a little-endian word. Zero if they are not all there.
-fn word_at(input: &[u8], start: usize) -> u64 {
-    match input.get(start..) {
-        Some([b0, b1, b2, b3, b4, b5, b6, b7, ..]) => u64::from_le_bytes([*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7]),
-        _ => 0,
+/// The bytes of the state: each word as eight little-endian bytes.
+fn output_of(h: &[u64; 8]) -> Vec<u8>
+    ensures { result ≡ specs.b2.le_words h.now }
+{
+    let mut output = Vec::new();
+    let words: &[u64] = h;
+    for &word in words {
+        output.extend_from_slice(&word.to_le_bytes());
     }
+    output
+}
+
+/// The output for an input of 213 bytes: h, m, t0 and t1 are read from it and compressed with
+/// `rounds` rounds, and the new h is written out.
+fn compressed(input: &[u8], rounds: u32, last: bool) -> Vec<u8>
+    requires { length input.now ≡ 213 }
+    ensures { result ≡ specs.b2.compressed rounds last input.now }
+{
+    let mut h: [u64; 8] = [
+        word_at(input, 4), word_at(input, 12), word_at(input, 20), word_at(input, 28),
+        word_at(input, 36), word_at(input, 44), word_at(input, 52), word_at(input, 60),
+    ];
+    let m: [u64; 16] = [
+        word_at(input, 68), word_at(input, 76), word_at(input, 84), word_at(input, 92),
+        word_at(input, 100), word_at(input, 108), word_at(input, 116), word_at(input, 124),
+        word_at(input, 132), word_at(input, 140), word_at(input, 148), word_at(input, 156),
+        word_at(input, 164), word_at(input, 172), word_at(input, 180), word_at(input, 188),
+    ];
+    let t0 = word_at(input, 196);
+    let t1 = word_at(input, 204);
+    compress(rounds, &mut h, &m, t0, t1, last);
+    output_of(&h)
 }
 
 /// Whether the input has the one length that the contract takes: 213 bytes.
@@ -149,10 +197,11 @@ fn flag_of(input: &[u8]) -> Option<u8>
     }
 }
 
-/// The precompiled contract at 0x09. Gives the gas left and the outcome. The clause says nothing
-/// of the output: the compression function has no specification here.
+/// The precompiled contract at 0x09. Gives the gas left and the outcome: an exceptional halt for an
+/// input that is not 213 bytes, too little gas for the rounds or a flag that is not 0 or 1; else
+/// the new state of the compression function.
 pub fn run(input: &[u8], gas: u64) -> (u64, Outcome)
-    ensures gas_left { elim (specs.blake2f_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+    ensures whole { result ≡ specs.blake2f_run input.now gas }
 {
     if !length_ok(input.len()) {
         return (0, Outcome::Halt);
@@ -172,22 +221,6 @@ pub fn run(input: &[u8], gas: u64) -> (u64, Outcome)
     if !flag_ok(flag) {
         return (0, Outcome::Halt);
     }
-    let mut h = [0u64; 8];
-    for i in 0..8usize {
-        put(&mut h, i, word_at(input, i.wrapping_mul(8).wrapping_add(4)));
-    }
-    let mut m = [0u64; 16];
-    for i in 0..16usize {
-        put(&mut m, i, word_at(input, i.wrapping_mul(8).wrapping_add(68)));
-    }
-    let t0 = word_at(input, 196);
-    let t1 = word_at(input, 204);
-    compress(rounds, &mut h, &m, t0, t1, flag == 1);
-
-    let mut output = Vec::new();
-    let words: &[u64] = &h;
-    for &word in words {
-        output.extend_from_slice(&word.to_le_bytes());
-    }
+    let output = compressed(input, rounds, flag == 1);
     (left, Outcome::Success(output))
 }

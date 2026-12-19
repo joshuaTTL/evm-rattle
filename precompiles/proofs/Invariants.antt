@@ -37,3 +37,48 @@ abbrev pub sha256-digest_of {𝓁} : sha256-digest_of-given {𝓁, _}
 sha256-digest_of = record {
   loop-word = λ now. now.digest ++ be_words now.word-iterator ≡ be_words now.state.now;
 }
+
+-- ---- RIPEMD-160 and BLAKE2 F
+
+from Prim.Native.Nat use ◌%◌, ◌<◌
+from Rattle.precompiles.crate.given use
+    blake2-compress-given, blake2-output_of-given, ripemd160-compress-given, ripemd160-digest_of-given,
+    ripemd160-hash_blocks-given
+use Rattle.precompiles.specs.Ripemd160 as rmd
+use Rattle.precompiles.specs.Blake2 as b2
+
+-- Both lines have taken j steps from the hash value.
+abbrev pub ripemd160-compress {𝓁} : ripemd160-compress-given {𝓁, _}
+ripemd160-compress = record {
+  loop-j = λ now.
+    (now.l ≡ rmd.left now.j now.x now.args.state.old)
+    × (now.r ≡ rmd.right now.j now.x now.args.state.old);
+}
+
+-- After `done` blocks the state is their hash value, and `rest` is what follows them.
+abbrev pub ripemd160-hash_blocks {𝓁} : ripemd160-hash_blocks-given {𝓁, _}
+ripemd160-hash_blocks = record {
+  loop-done = λ now.
+    (now.rest.now ≡ drop (64 * now.done) now.bytes.now)
+    × (now.state.old ≡ rmd.hashed now.done now.args.state.old now.bytes.now);
+}
+
+-- The digest and the bytes of the words that are left make up the bytes of the state.
+abbrev pub ripemd160-digest_of {𝓁} : ripemd160-digest_of-given {𝓁, _}
+ripemd160-digest_of = record {
+  loop-word = λ now. now.digest ++ rmd.le_words now.word-iterator ≡ rmd.le_words now.state.now;
+}
+
+-- The local vector has gone through i rounds, and `row` is the row of the next one.
+abbrev pub blake2-compress {𝓁} : blake2-compress-given {𝓁, _}
+blake2-compress = record {
+  loop-i = λ now.
+    (now.row ≡ now.i % 10)
+    × (now.v ≡ b2.mixed now.i now.m.now (b2.start now.args.h.old now.t0 now.t1 now.last));
+}
+
+-- The output and the bytes of the words that are left make up the bytes of the state.
+abbrev pub blake2-output_of {𝓁} : blake2-output_of-given {𝓁, _}
+blake2-output_of = record {
+  loop-word = λ now. now.output ++ b2.le_words now.word-iterator ≡ b2.le_words now.h.now;
+}

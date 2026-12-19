@@ -2,6 +2,8 @@
 
 use crate::sha256::padded;
 
+ghost { from native.List use get_or };
+
 const LEFT_WORD: [usize; 80] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3,
     10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2, 4, 0,
@@ -29,15 +31,17 @@ const RIGHT_SHIFT: [u32; 80] = [
 const LEFT_K: [u32; 5] = [0x00000000, 0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xa953fd4e];
 const RIGHT_K: [u32; 5] = [0x50a28be6, 0x5c4dd124, 0x6d703ef3, 0x7a6d76e9, 0x00000000];
 
-/// The boolean function of round `round` (0 to 4).
-fn mix(round: usize, x: u32, y: u32, z: u32) -> u32 {
-    if round == 0 {
+/// The boolean function of step `j` (0 to 79): one for each round of 16 steps.
+fn mix(j: usize, x: u32, y: u32, z: u32) -> u32
+    ensures { result ≡ specs.rmd.f j x y z }
+{
+    if j < 16 {
         x ^ y ^ z
-    } else if round == 1 {
+    } else if j < 32 {
         (x & y) | (!x & z)
-    } else if round == 2 {
+    } else if j < 48 {
         (x | !y) ^ z
-    } else if round == 3 {
+    } else if j < 64 {
         (x & z) | (y & !z)
     } else {
         x ^ (y | !z)
@@ -46,7 +50,9 @@ fn mix(round: usize, x: u32, y: u32, z: u32) -> u32 {
 
 /// The word at `i`, or zero outside the slice.
 #[inline]
-fn at(words: &[u32], i: usize) -> u32 {
+fn at(words: &[u32], i: usize) -> u32
+    ensures { result ≡ get_or words.now i 0 }
+{
     match words.get(i) {
         Some(word) => *word,
         None => 0,
@@ -55,114 +61,116 @@ fn at(words: &[u32], i: usize) -> u32 {
 
 /// The index at `i`, or zero outside the slice.
 #[inline]
-fn index_at(indices: &[usize], i: usize) -> usize {
+fn index_at(indices: &[usize], i: usize) -> usize
+    ensures { result ≡ get_or indices.now i 0 }
+{
     match indices.get(i) {
         Some(index) => *index,
         None => 0,
     }
 }
 
-/// The first four bytes as a little-endian word. Zero if there are fewer.
-fn word_of(bytes: &[u8]) -> u32 {
-    match bytes {
-        [b0, b1, b2, b3, ..] => u32::from_le_bytes([*b0, *b1, *b2, *b3]),
-        _ => 0,
+/// Word `i` of a block: its four bytes from place `4 * i`, as a little-endian number.
+fn word_at(block: &[u8; 64], i: usize) -> u32
+    requires { i < 16 }
+    ensures { result ≡ specs.rmd.block_word block.now i }
+{
+    let bytes: &[u8] = block;
+    let (_, tail) = bytes.split_at(4 * i);
+    match tail.first_chunk::<4>() {
+        Some(word) => u32::from_le_bytes(*word),
+        None => 0,
     }
 }
 
-fn compress(state: &mut [u32; 5], block: &[u8]) {
-    let mut x = [0u32; 16];
-    let mut rest = block;
-    {
-        let words: &mut [u32] = &mut x;
-        for i in 0..16usize {
-            if let Some(place) = words.get_mut(i) {
-                *place = word_of(rest);
-            }
-            rest = match rest.get(4..) {
-                Some(after) => after,
-                None => rest,
-            };
-        }
-    }
+/// The 16 words of a block.
+fn words_of(block: &[u8; 64]) -> [u32; 16]
+    ensures { result ≡ specs.rmd.block_words block.now }
+{
+    [
+        word_at(block, 0), word_at(block, 1), word_at(block, 2), word_at(block, 3),
+        word_at(block, 4), word_at(block, 5), word_at(block, 6), word_at(block, 7),
+        word_at(block, 8), word_at(block, 9), word_at(block, 10), word_at(block, 11),
+        word_at(block, 12), word_at(block, 13), word_at(block, 14), word_at(block, 15),
+    ]
+}
 
-    let mut al = state[0];
-    let mut bl = state[1];
-    let mut cl = state[2];
-    let mut dl = state[3];
-    let mut el = state[4];
-    let mut ar = state[0];
-    let mut br = state[1];
-    let mut cr = state[2];
-    let mut dr = state[3];
-    let mut er = state[4];
+/// One step of a line on its variables a .. e, with the step number of the boolean function, the
+/// message word, the constant and the amount of the rotation (which is from 1 to 31).
+#[inline]
+fn step(v: [u32; 5], j: usize, x: u32, k: u32, s: u32) -> [u32; 5]
+    ensures { 0 < s → s < 32 → result ≡ specs.rmd.step j x k s v }
+{
+    let [a, b, c, d, e] = v;
+    let t = a.wrapping_add(mix(j, b, c, d)).wrapping_add(x).wrapping_add(k).rotate_left(s).wrapping_add(e);
+    [e, t, b, c.rotate_left(10), d]
+}
 
+/// The compression function, on one block of 64 bytes: the two lines of 80 steps, and the sum.
+fn compress(state: &mut [u32; 5], block: &[u8; 64])
+    ensures { state.new ≡ specs.rmd.compress state.old block.now }
+{
+    let x = words_of(block);
+    let mut l = *state;
+    let mut r = *state;
     for j in 0..80usize {
         let round = j / 16;
-        let t = al
-            .wrapping_add(mix(round, bl, cl, dl))
-            .wrapping_add(at(&x, index_at(&LEFT_WORD, j)))
-            .wrapping_add(at(&LEFT_K, round))
-            .rotate_left(at(&LEFT_SHIFT, j))
-            .wrapping_add(el);
-        al = el;
-        el = dl;
-        dl = cl.rotate_left(10);
-        cl = bl;
-        bl = t;
-
-        let t = ar
-            .wrapping_add(mix(4usize.wrapping_sub(round), br, cr, dr))
-            .wrapping_add(at(&x, index_at(&RIGHT_WORD, j)))
-            .wrapping_add(at(&RIGHT_K, round))
-            .rotate_left(at(&RIGHT_SHIFT, j))
-            .wrapping_add(er);
-        ar = er;
-        er = dr;
-        dr = cr.rotate_left(10);
-        cr = br;
-        br = t;
+        l = step(l, j, at(&x, index_at(&LEFT_WORD, j)), at(&LEFT_K, round), at(&LEFT_SHIFT, j));
+        r = step(r, 79 - j, at(&x, index_at(&RIGHT_WORD, j)), at(&RIGHT_K, round), at(&RIGHT_SHIFT, j));
     }
-
-    let t = state[1].wrapping_add(cl).wrapping_add(dr);
-    state[1] = state[2].wrapping_add(dl).wrapping_add(er);
-    state[2] = state[3].wrapping_add(el).wrapping_add(ar);
-    state[3] = state[4].wrapping_add(al).wrapping_add(br);
-    state[4] = state[0].wrapping_add(bl).wrapping_add(cr);
-    state[0] = t;
+    let [al, bl, cl, dl, el] = l;
+    let [ar, br, cr, dr, er] = r;
+    let [h0, h1, h2, h3, h4] = *state;
+    *state = [
+        h1.wrapping_add(cl).wrapping_add(dr),
+        h2.wrapping_add(dl).wrapping_add(er),
+        h3.wrapping_add(el).wrapping_add(ar),
+        h4.wrapping_add(al).wrapping_add(br),
+        h0.wrapping_add(bl).wrapping_add(cr),
+    ];
 }
 
-/// RIPEMD-160 of `data`.
-pub fn ripemd160(data: &[u8]) -> Vec<u8> {
-    let mut state: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
-    let mut rest = data;
-    // The whole blocks. What is left after them is shorter than a block.
-    for _ in 0..data.len() / 64 {
-        match rest.split_at_checked(64) {
+/// Hashes the whole blocks of `bytes` into the state, and gives what is left after them, which is
+/// shorter than a block.
+fn hash_blocks<'a>(state: &mut [u32; 5], bytes: &'a [u8]) -> &'a [u8]
+    ensures hashed { state.new ≡ specs.rmd.hashed (length bytes.now / 64) state.old bytes.now }
+    ensures left { result.now ≡ drop (64 * (length bytes.now / 64)) bytes.now }
+{
+    let mut rest = bytes;
+    for done in 0..bytes.len() / 64 {
+        match rest.split_first_chunk::<64>() {
             Some((block, after)) => {
-                compress(&mut state, block);
+                compress(state, block);
                 rest = after;
             }
             None => {}
         }
     }
+    rest
+}
 
-    // Padding: 0x80, zeros, and the length in bits as 8 little-endian bytes.
-    let last = padded(rest, ((data.len() as u64) << 3).to_le_bytes());
-    match last.split_at_checked(64) {
-        Some((first, second)) => {
-            compress(&mut state, first);
-            if second.len() != 0 {
-                compress(&mut state, second);
-            }
-        }
-        None => {}
-    }
-
+/// The bytes of a hash value: each word as four little-endian bytes.
+fn digest_of(state: &[u32; 5]) -> Vec<u8>
+    ensures { result ≡ specs.rmd.le_words state.now }
+{
     let mut digest = Vec::new();
-    let words: &[u32] = &state;
+    let words: &[u32] = state;
     for &word in words {
         digest.extend_from_slice(&word.to_le_bytes());
     }
     digest
+}
+
+/// RIPEMD-160 of `data`.
+pub fn ripemd160(data: &[u8]) -> Vec<u8>
+    ensures digest { result ≡ specs.ripemd160 data.now }
+{
+    let mut state: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+    // The whole blocks. What is left after them is shorter than a block.
+    let rest = hash_blocks(&mut state, data);
+
+    // Padding: 0x80, zeros, and the length in bits as 8 little-endian bytes. It ends one block or two.
+    let last = padded(rest, ((data.len() as u64) << 3).to_le_bytes());
+    hash_blocks(&mut state, &last);
+    digest_of(&state)
 }
