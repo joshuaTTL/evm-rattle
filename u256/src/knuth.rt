@@ -1,45 +1,16 @@
-//! Knuth's algorithm D: a guess at a quotient and a remainder.
+//! Knuth's algorithm D, one digit at a time.
 //!
-//! Nothing is claimed about the guess: `division.rt` checks it by multiplying back, and divides
-//! again in the plain way when the check fails. So this module only has to be safe and to end.
-//! Its arithmetic wraps, an index outside an array reads zero or writes nothing, and no loop is
-//! open-ended, which leaves nothing to prove.
+//! A long division in limbs takes, for each limb of the dividend from the top, a multiple of the
+//! divisor from what is left so far with that limb below it. How many times the divisor fits is a
+//! digit of the quotient. Knuth's algorithm guesses the digit from the top limbs, and its guess is
+//! right or one too large.
+//!
+//! Only the guess has no contract (`digit`, with `scaled`, `join` and `low_half`). What is done
+//! with it has one: `digit_step` takes the guessed multiple, adds the divisor back once if that
+//! was too much, and says that the digit times the divisor and what is left are what was there.
+//! A guess that is further off makes it say so, and then `division.rt` divides in the plain way.
 
-#[inline]
-fn at4(a: &[u64; 4], i: usize) -> u64 {
-    if i < 4 { a[i] } else { 0 }
-}
-
-#[inline]
-fn at8(a: &[u64; 8], i: usize) -> u64 {
-    if i < 8 { a[i] } else { 0 }
-}
-
-#[inline]
-fn at9(a: &[u64; 9], i: usize) -> u64 {
-    if i < 9 { a[i] } else { 0 }
-}
-
-#[inline]
-fn put4(a: &mut [u64; 4], i: usize, x: u64) {
-    if i < 4 {
-        a[i] = x;
-    }
-}
-
-#[inline]
-fn put8(a: &mut [u64; 8], i: usize, x: u64) {
-    if i < 8 {
-        a[i] = x;
-    }
-}
-
-#[inline]
-fn put9(a: &mut [u64; 9], i: usize, x: u64) {
-    if i < 9 {
-        a[i] = x;
-    }
-}
+use crate::U256;
 
 /// The low 64 bits.
 #[inline]
@@ -48,168 +19,161 @@ fn low_half(x: u128) -> u64 {
     u64::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]])
 }
 
-/// How many of the limbs are in use: the index of the highest non-zero limb, plus one.
-fn significant(v: &[u64; 4]) -> usize {
-    if v[3] != 0 {
-        4
-    } else if v[2] != 0 {
-        3
-    } else if v[1] != 0 {
-        2
-    } else if v[0] != 0 {
-        1
-    } else {
-        0
-    }
-}
-
-/// The same for eight limbs.
-fn significant8(u: &[u64; 8]) -> usize {
-    if u[7] != 0 {
-        8
-    } else if u[6] != 0 {
-        7
-    } else if u[5] != 0 {
-        6
-    } else if u[4] != 0 {
-        5
-    } else if u[3] != 0 {
-        4
-    } else if u[2] != 0 {
-        3
-    } else if u[1] != 0 {
-        2
-    } else if u[0] != 0 {
-        1
-    } else {
-        0
-    }
-}
-
-const BASE: u128 = 1 << 64;
-
 /// `high * 2^64 + low`
 #[inline]
 fn join(high: u64, low: u64) -> u128 {
     ((high as u128) << 64) | (low as u128)
 }
 
-/// A guess at `(u / v, u % v)`, in little-endian limbs, written into `q` and `r`, which the
-/// caller gives filled with zeros. Zeros when `v` is zero.
-pub fn knuth(u: &[u64; 8], v: &[u64; 4], q: &mut [u64; 8], r: &mut [u64; 4]) {
-    let n = significant(v);
-    if n == 0 {
-        return;
-    }
-    // The dividend has `m` limbs in use. With fewer than the divisor's it is the remainder.
-    let m = significant8(u);
-    if m < n {
-        r[0] = u[0];
-        r[1] = u[1];
-        r[2] = u[2];
-        r[3] = u[3];
-        return;
-    }
-    if n == 1 {
-        let d = v[0] as u128;
-        let mut rem: u64 = 0;
-        for k in 0..m {
-            let i = m.wrapping_sub(1).wrapping_sub(k);
-            let cur = join(rem, at8(u, i));
-            match (cur.checked_div(d), cur.checked_rem(d)) {
-                (Some(digit), Some(left)) => {
-                    put8(q, i, low_half(digit));
-                    rem = low_half(left);
-                }
-                _ => {}
-            }
-        }
-        r[0] = rem;
-        return;
-    }
-
-    // Normalize, so that the divisor's top bit is set.
-    let s = at4(v, n.wrapping_sub(1)).leading_zeros();
-    let mut vn = [0u64; 4];
-    let mut un = [0u64; 9];
+/// `high` shifted up by `s` bits, with the top `s` bits of `low` below it: a limb of a number
+/// that is shifted up by `s` bits, from that limb and the one below it.
+#[inline]
+pub fn scaled(high: u64, low: u64, s: u32) -> u64 {
     if s == 0 || s >= 64 {
-        for i in 0..4usize {
-            put4(&mut vn, i, at4(v, i));
-        }
-        for i in 0..8usize {
-            put9(&mut un, i, at8(u, i));
+        return high;
+    }
+    high.wrapping_shl(s) | low.wrapping_shr(64u32.wrapping_sub(s))
+}
+
+/// A guess at one digit of the quotient, the way of Knuth's algorithm D. That algorithm shifts
+/// both numbers up by `s` bits, so that the top bit of the divisor is set, and guesses from the
+/// top two limbs of what is left by the top limb of the divisor, corrected by the next limb of
+/// each. Here nothing is shifted but the limbs that the guess reads: `top` and `second` are those
+/// of the divisor, and `x3`, `x2`, `x1` and `x0` are the limbs of what is left, from the one
+/// above the divisor's top limb down. Nothing is claimed of the guess.
+#[inline]
+pub fn digit(x3: u64, x2: u64, x1: u64, x0: u64, s: u32, top: u64, second: u64) -> u64 {
+    let a = scaled(x3, x2, s);
+    let b = scaled(x2, x1, s);
+    let c = scaled(x1, x0, s);
+    if a == 0 && b < top {
+        return 0;
+    }
+    let mut q: u64 = 0xffff_ffff_ffff_ffff;
+    let mut rhat: u64 = 0;
+    let mut open = false;
+    if a >= top {
+        let (sum, over) = b.overflowing_add(top);
+        rhat = sum;
+        open = !over;
+    } else if a == 0 {
+        match b.checked_div(top) {
+            Some(x) => {
+                q = x;
+                rhat = b.wrapping_sub(x.wrapping_mul(top));
+                open = true;
+            }
+            None => {}
         }
     } else {
-        let back = 64u32.wrapping_sub(s);
-        vn[0] = v[0].wrapping_shl(s);
-        for i in 1..4usize {
-            put4(&mut vn, i, at4(v, i).wrapping_shl(s) | at4(v, i.wrapping_sub(1)).wrapping_shr(back));
-        }
-        un[0] = u[0].wrapping_shl(s);
-        for i in 1..8usize {
-            put9(&mut un, i, at8(u, i).wrapping_shl(s) | at8(u, i.wrapping_sub(1)).wrapping_shr(back));
-        }
-        un[8] = u[7].wrapping_shr(back);
-    }
-
-    let top = at4(&vn, n.wrapping_sub(1)) as u128;
-    let second = at4(&vn, n.wrapping_sub(2)) as u128;
-    // The quotient has at most `m - n + 1` limbs; the ones above are zero.
-    let digits = m.wrapping_add(1).wrapping_sub(n);
-    for k in 0..digits {
-        let j = digits.wrapping_sub(1).wrapping_sub(k);
-        let num = join(at9(&un, j.wrapping_add(n)), at9(&un, j.wrapping_add(n).wrapping_sub(1)));
-        let third = at9(&un, j.wrapping_add(n).wrapping_sub(2)) as u128;
-        let mut qhat = match num.checked_div(top) {
-            Some(estimate) => estimate,
-            None => 0,
-        };
-        let mut rhat = num.wrapping_sub(qhat.wrapping_mul(top));
-        // The estimate is at most two too large, and each correction takes one off.
-        for _ in 0..2u32 {
-            if rhat < BASE && (qhat >= BASE || qhat.wrapping_mul(second) > ((rhat << 64) | third)) {
-                qhat = qhat.wrapping_sub(1);
-                rhat = rhat.wrapping_add(top);
+        match join(a, b).checked_div(top as u128) {
+            Some(x) => {
+                q = low_half(x);
+                rhat = b.wrapping_sub(q.wrapping_mul(top));
+                open = true;
             }
+            None => {}
         }
-        let mut digit = if qhat >= BASE { 0xffff_ffff_ffff_ffff } else { low_half(qhat) };
-
-        // Subtract digit * vn from the window un[j ..= j + n].
-        let mut carry = 0u64;
-        let mut borrow = false;
-        for i in 0..n {
-            let (low, high) = digit.carrying_mul(at4(&vn, i), carry);
-            carry = high;
-            let (difference, b) = at9(&un, i.wrapping_add(j)).borrowing_sub(low, borrow);
-            put9(&mut un, i.wrapping_add(j), difference);
-            borrow = b;
-        }
-        let (difference, b) = at9(&un, j.wrapping_add(n)).borrowing_sub(carry, borrow);
-        put9(&mut un, j.wrapping_add(n), difference);
-        if b {
-            // The digit was one too large: add the divisor back.
-            digit = digit.wrapping_sub(1);
-            let mut c = false;
-            for i in 0..n {
-                let (sum, c2) = at9(&un, i.wrapping_add(j)).carrying_add(at4(&vn, i), c);
-                put9(&mut un, i.wrapping_add(j), sum);
-                c = c2;
-            }
-            let last = at9(&un, j.wrapping_add(n)).wrapping_add(if c { 1 } else { 0 });
-            put9(&mut un, j.wrapping_add(n), last);
-        }
-        put8(q, j, digit);
     }
+    // The estimate is at most two too large, and each correction takes one off.
+    for _ in 0..2u32 {
+        if open && (q as u128).wrapping_mul(second as u128) > join(rhat, c) {
+            q = q.wrapping_sub(1);
+            let (sum, over) = rhat.overflowing_add(top);
+            rhat = sum;
+            open = !over;
+        }
+    }
+    q
+}
 
-    // The remainder is the low n limbs, shifted back.
-    if s == 0 || s >= 64 {
-        for i in 0..n {
-            put4(r, i, at9(&un, i));
+/// `d * x`: its low four limbs, and the limb above them.
+#[inline]
+pub fn mul_limb(d: U256, x: u64) -> (U256, u64)
+    ensures product { specs.word result.0 + specs.M * result.1 ≡ specs.word d * x }
+{
+    let (p0, c0) = x.carrying_mul(d.w0, 0);
+    let (p1, c1) = x.carrying_mul(d.w1, c0);
+    let (p2, c2) = x.carrying_mul(d.w2, c1);
+    let (p3, c3) = x.carrying_mul(d.w3, c2);
+    (U256 { w0: p0, w1: p1, w2: p2, w3: p3 }, c3)
+}
+
+/// One digit of a long division. What is left so far is `r`, and `limb` is the next limb of the
+/// dividend, so the number to divide is `2^64 * r + limb`. Takes `guess` times the divisor from
+/// it, and adds the divisor back once if that was too much.
+///
+/// If the last part is true, the first is a digit and the second is what is left: the digit times
+/// the divisor and what is left make up the number. It is false if what is left does not fit in
+/// four limbs, or if the guess was too large by more than one.
+#[inline]
+pub fn digit_step(r: U256, limb: u64, d: U256, guess: u64) -> (u64, U256, bool)
+    ensures whole { result.2 ≡ true → result.0 * specs.word d + specs.word result.1 ≡ specs.W * specs.word r + limb }
+{
+    let low = U256 { w0: limb, w1: r.w0, w2: r.w1, w3: r.w2 };
+    if guess == 0 {
+        if r.w3 != 0 {
+            return (0, low, false);
+        }
+        return (0, low, true);
+    }
+    let (product, over) = mul_limb(d, guess);
+    let (left, borrow) = low.overflowing_sub(product);
+    let (top, under) = r.w3.borrowing_sub(over, borrow);
+    if !under {
+        if top != 0 {
+            return (guess, left, false);
+        }
+        return (guess, left, true);
+    }
+    // The guess was one too large: add the divisor back once. That carries into the limb above,
+    // which is all ones after the borrow, and makes it zero.
+    let (again, carry) = left.overflowing_add(d);
+    if !carry {
+        return (guess, again, false);
+    }
+    if top != 0xffff_ffff_ffff_ffff {
+        return (guess, again, false);
+    }
+    (guess.wrapping_sub(1), again, true)
+}
+
+/// One digit of a long division by one limb, `d`. What is left so far is `rest`, and `limb` is
+/// the next limb of the dividend, so the number to divide is `2^64 * rest + limb`.
+///
+/// The digit is guessed by a division, and kept only if multiplying it back gives the number
+/// with less than `d` over: then the last part is true.
+#[inline]
+pub fn short_step(rest: u64, limb: u64, d: u64) -> (u64, u64, bool)
+    ensures whole { result.2 ≡ true → result.0 * d + result.1 ≡ specs.W * rest + limb }
+    ensures below { result.2 ≡ true → result.1 < d }
+{
+    let mut q: u64 = 0;
+    if rest == 0 {
+        match limb.checked_div(d) {
+            Some(x) => {
+                q = x;
+            }
+            None => {}
         }
     } else {
-        let back = 64u32.wrapping_sub(s);
-        for i in 0..n {
-            put4(r, i, at9(&un, i).wrapping_shr(s) | at9(&un, i.wrapping_add(1)).wrapping_shl(back));
+        match join(rest, limb).checked_div(d as u128) {
+            Some(x) => {
+                q = low_half(x);
+            }
+            None => {}
         }
     }
+    let r = limb.wrapping_sub(q.wrapping_mul(d));
+    let (low, high) = q.carrying_mul(d, r);
+    if low != limb {
+        return (0, 0, false);
+    }
+    if high != rest {
+        return (0, 0, false);
+    }
+    if r >= d {
+        return (0, 0, false);
+    }
+    (q, r, true)
 }
