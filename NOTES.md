@@ -63,6 +63,17 @@ Times are UTC, read with `date` on the server.
   comparisons and bits; stack, memory and jumps; environment and block. KECCAK256 waits for the
   hash specification. `tools/sync_interp.sh` is no longer run: `interp/` in the main repository
   stays as it was until the fast variant's helper hands back.
+- 17:38 **L5's contracts merged** (from the third helper's copy): `keccak256` equals a plain
+  specification of Keccak-256 (FIPS 202 with the 0x01 .. 0x80 padding, `keccak/specs/Keccak.antt`)
+  and `sha256` equals one of SHA-256 (FIPS 180-4, `precompiles/specs/Sha256.antt`), for every
+  input. The specifications themselves are tested: the checker evaluates them on five and six
+  messages (empty, "abc", around the block size, longer) and gets the digests of pycryptodome
+  and hashlib. `bazel build //cli:evm-rattle` exits 0; proved binary sha256 `ccef50946496aa69…`,
+  pass 11,990, fail 0, unsupported 2,674. Cost: the helper measured the two Keccak-only jobs
+  4 to 7 % slower with the new sponge code (unproved builds, old against new). L5 is listed
+  as proved contracts, and the level stays L2 until L3 and L4 are reached, since the levels
+  are climbed in order.
+
 
 
 

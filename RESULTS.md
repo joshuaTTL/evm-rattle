@@ -1,7 +1,7 @@
 # evm-rattle results
 
-Commit: d4fb32b (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
-Wall-clock used: 1.3 hours of 24 (in progress) · Level reached: reference L2 (L3 in progress), fast not reached
+Commit: 09fa387 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Wall-clock used: 1.5 hours of 24 (in progress) · Level reached: reference L2 (L5's contracts are proved too; L3 in progress), fast not reached
 
 ## Headline
 - Conformance (proved fast | proved reference): fast not reached | reference 11,990/11,990 pass, 0 fail, 2,674 unsupported
@@ -18,10 +18,10 @@ with the contracts below in place.
 | Crate | Level | Lines of code | Lines of spec | Lines of proof | Open goals |
 |---|---|---:|---:|---:|---:|
 | u256 | L2 | 957 | 225 | 1,250 | 0 |
-| keccak | L1 | 242 | 0 | 1 | 0 |
+| keccak | L1, and L5's contract | 225 | 163 | 408 | 0 |
 | common | L1 | 119 | 0 | 1 | 0 |
 | host | L1 | 742 | 0 | 1 | 0 |
-| precompiles | L1 | 813 | 0 | 1 | 0 |
+| precompiles | L1, and L5's contract for SHA-256 | 817 | 187 | 449 | 0 |
 | reference | L1, and part of L3 (see below) | 1,586 | 222 | 274 | 0 |
 | tx | L1 | 514 | 0 | 1 | 0 |
 | cli | L0 | 483 | 3 | 1 | 0 |
@@ -45,6 +45,12 @@ contract clauses; spec is the contract clauses and `specs/`; proof is `proofs/` 
   The signed opcodes are stated over ℕ by cases on the signs (a word of 2^255 or more stands for
   itself minus 2^256), which is the definition over the integers written without them.
 
+- **L5's contracts** (proved, but the level is not claimed while L3 and L4 are open):
+  `keccak::keccak256` equals a plain specification of Keccak-256 (FIPS 202, with Ethereum's
+  0x01 .. 0x80 padding) and `precompiles::sha256::sha256` equals one of SHA-256 (FIPS 180-4), for
+  every input. Each specification is itself tested: the checker evaluates it on known messages
+  (`keccak/specs/Tests.antt`, `precompiles/specs/Sha256Tests.antt`) and gets the digests that
+  pycryptodome and hashlib give.
 - **Toward L3** (not a level yet): in `reference`, each frame primitive (`charge`, `pop`, `push`,
   `peek`, `poke`, `advance`, memory cost, growth, read and write, the valid jump destinations)
   and the instructions ADD, SUB, LT and ISZERO equal a function of the frame's value: the next
@@ -88,7 +94,7 @@ The harness can fail: with `VERY_LOW` gas changed from 3 to 4 in an **unproved**
 8,609 failures (3,381 pass, 2,674 unsupported, 0 harness errors).
 
 Differential check against revm (status, gas used, return data), proved reference binary
-(sha256 `00a0b135e560639f…`), seed 20261219: 100,000 cases (50,000 random, 50,000 mutated),
+(sha256 `00a0b135e560639f…`, the build before the hash contracts), seed 20261219: 100,000 cases (50,000 random, 50,000 mutated),
 98,764 match, 0 mismatch, 112 known revm deviation (`empty-account-left-alone`, see NOTES.md),
 1,124 unsupported, 0 error. The fast variant: not reached.
 
