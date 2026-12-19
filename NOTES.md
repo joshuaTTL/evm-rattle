@@ -491,6 +491,25 @@ Times are UTC, read with `date` on the server.
   clause changed; three lemmas gained the hypothesis `m.gas ≤ LIMIT`. The helper planted six
   bugs (check removed, check weakened, host step run twice, child's gas given back twice,
   two in the lemmas): all refused. The caveat is removed from RESULTS.md.
+- 21:43 `tools/final.sh` (the final measurements, phase by phase) and `tools/speed_table.py`
+  written; dry run of `build conformance audit` on the tree at 6e2244e: a fresh clone builds
+  the proved reference in 150 s and the proved fast variant in 147 s (10 jobs), binaries
+  byte-identical to the main tree's.
+- 22:06 Fast-loop speed pass merged (commit cd4d4bd; both proved builds exit 0; reference
+  binary c9e56f26… unchanged, fast 6f56ad96…; suite 11,990 pass on each; 0 of 14,664 jobs
+  differ; the `ensures` lines of `local::run` are still identical in the two variants). Two
+  changes, both inside `interp/fast/`: MSTORE that grows the memory is done in the loop (it
+  went to the plain path before; snailtracer grows memory a word at a time), and DUP reads its
+  item limb by limb (the 16-byte load after 8-byte stores stalled). The helper's timings of the
+  proved binary, whole process, least of 15: snailtracer −18 %, loop_arith −10 %, the others
+  within 2 %. Its fuzz run: 150,000 cases, 0 mismatch, 0 variant mismatch. Nine planted bugs
+  refused. Profile findings it did not act on are in `interp/NOTES-fast.md` (the host's linear
+  search of slots, Keccak, the one indirect jump of the dispatch). `tools/plant_bugs.py`: the
+  MSTORE edit follows the new arm, and one bug more (growth not paid for): 21 in all.
+- 22:07 **This was the last optimisation. No helper is running. Step 10 starts**: 6.0 hours
+  of the 24 used. The commit that is measured is the one that holds this line; the held-out
+  workloads are run now for the first time.
+
 
 
 
