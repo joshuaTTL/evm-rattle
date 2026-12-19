@@ -110,7 +110,9 @@ fn touch(frame: &Frame, start: U256, size: U256) -> Result<Touch, Exit>
 
 // ---- 0x00 to 0x0b: stop and arithmetic
 
-fn stop(frame: &mut Frame) -> Result<(), Exit> {
+fn stop(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.stopped frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.running = false;
     frame.advance(1);
     Ok(())
@@ -123,7 +125,9 @@ fn add(frame: &mut Frame) -> Result<(), Exit>
     done(frame, x.add(y))
 }
 
-fn mul(frame: &mut Frame) -> Result<(), Exit> {
+fn mul(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word ((u256specs.word x * u256specs.word y) % u256specs.M)) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.mul(y))
 }
@@ -135,37 +139,51 @@ fn sub(frame: &mut Frame) -> Result<(), Exit>
     done(frame, x.sub(y))
 }
 
-fn div(frame: &mut Frame) -> Result<(), Exit> {
+fn div(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word (u256specs.div_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.div(y))
 }
 
-fn sdiv(frame: &mut Frame) -> Result<(), Exit> {
+fn sdiv(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word (u256specs.sdiv_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.sdiv(y))
 }
 
-fn rem(frame: &mut Frame) -> Result<(), Exit> {
+fn rem(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word (u256specs.mod_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.rem(y))
 }
 
-fn smod(frame: &mut Frame) -> Result<(), Exit> {
+fn smod(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ x y. u256specs.of_word (u256specs.smod_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y) = two(frame, LOW)?;
     done(frame, x.smod(y))
 }
 
-fn addmod(frame: &mut Frame) -> Result<(), Exit> {
+fn addmod(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.ternary 8 (λ x y n. u256specs.of_word (u256specs.addmod_value (u256specs.word x) (u256specs.word y) (u256specs.word n))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y, z) = three(frame, MID)?;
     done(frame, U256::addmod(x, y, z))
 }
 
-fn mulmod(frame: &mut Frame) -> Result<(), Exit> {
+fn mulmod(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.ternary 8 (λ x y n. u256specs.of_word (u256specs.mulmod_value (u256specs.word x) (u256specs.word y) (u256specs.word n))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (x, y, z) = three(frame, MID)?;
     done(frame, U256::mulmod(x, y, z))
 }
 
-fn exp(frame: &mut Frame) -> Result<(), Exit> {
+fn exp(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary_priced (λ x y. specs.exp_cost (u256specs.word y)) (λ x y. u256specs.of_word (u256specs.exp_value (u256specs.word x) (u256specs.word y))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let base = frame.pop()?;
     let exponent = frame.pop()?;
     let exponent_bytes = (exponent.bit_length().saturating_add(7) / 8) as u64;
@@ -173,12 +191,16 @@ fn exp(frame: &mut Frame) -> Result<(), Exit> {
     done(frame, U256::exp(base, exponent))
 }
 
-fn signextend(frame: &mut Frame) -> Result<(), Exit> {
+fn signextend(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.binary 5 (λ b x. u256specs.of_word (u256specs.signextend_value (u256specs.word b) (u256specs.word x))) frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (byte_num, value) = two(frame, LOW)?;
     done(frame, U256::signextend(byte_num, value))
 }
 
-fn arithmetic(frame: &mut Frame, op: u8) -> Result<(), Exit> {
+fn arithmetic(frame: &mut Frame, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.arithmetic op frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     match op {
         0x00 => stop(frame),
         0x01 => add(frame),

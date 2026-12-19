@@ -1,4 +1,5 @@
 pub mod Lists
 pub mod Frame
 pub mod Ops
+pub mod Arithmetic
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
