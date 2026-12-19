@@ -1,0 +1,45 @@
+-- Long division a digit at a time: the digits so far and what is left.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌%◌
+from native.Nat use add-mul-mod_self_left, mod-eq_of_lt
+from std.Path use ap, refl, sym, ◌≡◌
+from Rattle.u256.specs.Words use W, M, value
+
+-- After the first digit, a multiple of `d` and what is left make up the number.
+pub first_digit : (d q r n : ℕ) → q * d + r ≡ n → (k : ℕ) × (k * d + r ≡ n)
+first_digit d q r n whole = (q, whole)
+
+-- One more digit: the number has a limb `a` more below it, and the multiple has the digit below it.
+pub next_digit : (d n r q r1 a : ℕ) → (k : ℕ) × (k * d + r ≡ n) → q * d + r1 ≡ W * r + a
+  → (k : ℕ) × (k * d + r1 ≡ W * n + a)
+next_digit d n r q r1 a so_far step =
+  let scaled = ap (λ t. W * t) so_far.1 in
+  (q + W * so_far.0, grind (scaled, step))
+
+-- What is left has the remainder of the number.
+pub left_over : (d r n m : ℕ) → (k : ℕ) × (k * d + r ≡ n) → n ≡ m → r % d ≡ m % d
+left_over d r n m so_far same = grind (add-mul-mod_self_left r d so_far.0, so_far.1, same)
+
+-- The same when the divisor is one limb `x` of a word that is `d`, and what is left is a word that is `v`.
+pub left_over_short : (x d r v n m : ℕ) → (k : ℕ) × (k * x + r ≡ n) → d ≡ x → v ≡ r → n ≡ m → v % d ≡ m % d
+left_over_short x d r v n m so_far one low same = grind (add-mul-mod_self_left r x so_far.0, so_far.1, one, low, same)
+
+-- What is below `d` and has the remainder of `n` is that remainder.
+pub below_is : (r n d : ℕ) → r % d ≡ n % d → r < d → r ≡ n % d
+below_is r n d same below = grind (mod-eq_of_lt below, same)
+
+-- The limbs of a double word, read from the top: by a divisor of four limbs, of three, of two and of one.
+pub wide_4 : (h0 h1 h2 h3 l0 l1 l2 l3 : ℕ)
+  → W * (W * (W * (W * (W * value h1 h2 h3 0 + h0) + l3) + l2) + l1) + l0 ≡ value l0 l1 l2 l3 + M * value h0 h1 h2 h3
+wide_4 h0 h1 h2 h3 l0 l1 l2 l3 = omega
+
+pub wide_3 : (h0 h1 h2 h3 l0 l1 l2 l3 : ℕ)
+  → W * (W * (W * (W * (W * (W * value h2 h3 0 0 + h1) + h0) + l3) + l2) + l1) + l0 ≡ value l0 l1 l2 l3 + M * value h0 h1 h2 h3
+wide_3 h0 h1 h2 h3 l0 l1 l2 l3 = omega
+
+pub wide_2 : (h0 h1 h2 h3 l0 l1 l2 l3 : ℕ)
+  → W * (W * (W * (W * (W * (W * (W * value h3 0 0 0 + h2) + h1) + h0) + l3) + l2) + l1) + l0 ≡ value l0 l1 l2 l3 + M * value h0 h1 h2 h3
+wide_2 h0 h1 h2 h3 l0 l1 l2 l3 = omega
+
+pub wide_1 : (h0 h1 h2 h3 l0 l1 l2 l3 : ℕ)
+  → W * (W * (W * (W * (W * (W * (W * (W * 0 + h3) + h2) + h1) + h0) + l3) + l2) + l1) + l0 ≡ value l0 l1 l2 l3 + M * value h0 h1 h2 h3
+wide_1 h0 h1 h2 h3 l0 l1 l2 l3 = omega

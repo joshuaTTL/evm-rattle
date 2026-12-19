@@ -1,6 +1,7 @@
 pub mod Sums
 pub mod Products
 pub mod Quotients
+pub mod Digits
 pub mod Shifts
 pub mod Powers
 pub mod Bitwise

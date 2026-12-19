@@ -1,29 +1,39 @@
 //! DIV and MOD, and the 512-bit remainder behind ADDMOD and MULMOD.
 //!
-//! The quotient and remainder come from Knuth's algorithm D, which has no contract. Each answer is
-//! then checked by multiplying back, and only a checked answer is returned. An answer that fails the
-//! check is replaced by the one from plain long division, a bit at a time.
+//! The quotient and remainder come from Knuth's algorithm D, a digit at a time (`knuth.rt`). Each
+//! digit is guessed, and the guess has no contract, but what is done with it has: the guessed
+//! multiple of the divisor is taken from what is left of the dividend, and the digits so far
+//! times the divisor and what is left stay equal to the limbs of the dividend that have been
+//! read. At the end what is left is compared with the divisor: if it is below, it is the
+//! remainder. A guess that is too far off is noticed, and then the answer comes from plain long
+//! division, a bit at a time.
 
-use crate::knuth::knuth;
+use crate::knuth::{digit, digit_step, scaled, short_step};
 use crate::{U256, U512};
 
-/// Whether `q * d + r == n` over the naturals and `r < d`.
-fn checks(n: U256, d: U256, q: U256, r: U256) -> bool
-    ensures whole { result ≡ true → specs.word q * specs.word d + specs.word r ≡ specs.word n }
-    ensures below { result ≡ true → specs.word r < specs.word d }
+/// One digit of a long division by a divisor of four limbs: the guess reads the limbs of what is
+/// left from its fourth down.
+#[inline]
+fn step4(r: U256, limb: u64, d: U256, s: u32, top: u64, second: u64) -> (u64, U256, bool)
+    ensures whole { result.2 ≡ true → result.0 * specs.word d + specs.word result.1 ≡ specs.W * specs.word r + limb }
 {
-    let product = q.mul_wide(d);
-    if !product.hi.is_zero() {
-        return false;
-    }
-    let (sum, carry) = product.lo.overflowing_add(r);
-    if carry {
-        return false;
-    }
-    if !sum.eq(n) {
-        return false;
-    }
-    r.lt(d)
+    digit_step(r, limb, d, digit(r.w3, r.w2, r.w1, r.w0, s, top, second))
+}
+
+/// The same for a divisor of three limbs.
+#[inline]
+fn step3(r: U256, limb: u64, d: U256, s: u32, top: u64, second: u64) -> (u64, U256, bool)
+    ensures whole { result.2 ≡ true → result.0 * specs.word d + specs.word result.1 ≡ specs.W * specs.word r + limb }
+{
+    digit_step(r, limb, d, digit(r.w2, r.w1, r.w0, limb, s, top, second))
+}
+
+/// The same for a divisor of two limbs.
+#[inline]
+fn step2(r: U256, limb: u64, d: U256, s: u32, top: u64, second: u64) -> (u64, U256, bool)
+    ensures whole { result.2 ≡ true → result.0 * specs.word d + specs.word result.1 ≡ specs.W * specs.word r + limb }
+{
+    digit_step(r, limb, d, digit(r.w1, r.w0, limb, 0, s, top, second))
 }
 
 /// One step of long division. `r` is a remainder below `d`, and `top` is the next bit of the
@@ -68,6 +78,65 @@ pub fn long_division(n: U256, d: U256) -> (U256, U256)
     (q, r)
 }
 
+/// Knuth's division: a quotient and what is left, which make up `n` if the last part is true.
+/// What is left is the remainder if it is below `d`, which the caller looks at.
+///
+/// The divisor has as many limbs as its highest limb that is not zero says. The limbs of `n`
+/// above that many, less one, are below the divisor: they are what is left at the start, and each
+/// limb below them gives one digit.
+fn quick(n: U256, d: U256) -> (U256, U256, bool)
+    ensures whole { result.2 ≡ true → specs.word result.0 * specs.word d + specs.word result.1 ≡ specs.word n }
+{
+    if d.w3 != 0 {
+        let s = d.w3.leading_zeros();
+        let top = scaled(d.w3, d.w2, s);
+        let second = scaled(d.w2, d.w1, s);
+        let (q0, r, fine) = step4(U256 { w0: n.w1, w1: n.w2, w2: n.w3, w3: 0 }, n.w0, d, s, top, second);
+        return (U256 { w0: q0, w1: 0, w2: 0, w3: 0 }, r, fine);
+    }
+    if d.w2 != 0 {
+        let s = d.w2.leading_zeros();
+        let top = scaled(d.w2, d.w1, s);
+        let second = scaled(d.w1, d.w0, s);
+        let (q1, r1, fine1) = step3(U256 { w0: n.w2, w1: n.w3, w2: 0, w3: 0 }, n.w1, d, s, top, second);
+        if !fine1 {
+            return (U256::ZERO, r1, false);
+        }
+        let (q0, r, fine) = step3(r1, n.w0, d, s, top, second);
+        return (U256 { w0: q0, w1: q1, w2: 0, w3: 0 }, r, fine);
+    }
+    if d.w1 != 0 {
+        let s = d.w1.leading_zeros();
+        let top = scaled(d.w1, d.w0, s);
+        let second = scaled(d.w0, 0, s);
+        let (q2, r2, fine2) = step2(U256 { w0: n.w3, w1: 0, w2: 0, w3: 0 }, n.w2, d, s, top, second);
+        if !fine2 {
+            return (U256::ZERO, r2, false);
+        }
+        let (q1, r1, fine1) = step2(r2, n.w1, d, s, top, second);
+        if !fine1 {
+            return (U256::ZERO, r1, false);
+        }
+        let (q0, r, fine) = step2(r1, n.w0, d, s, top, second);
+        return (U256 { w0: q0, w1: q1, w2: q2, w3: 0 }, r, fine);
+    }
+    // One limb.
+    let (q3, r3, fine3) = short_step(0, n.w3, d.w0);
+    if !fine3 {
+        return (U256::ZERO, U256::ZERO, false);
+    }
+    let (q2, r2, fine2) = short_step(r3, n.w2, d.w0);
+    if !fine2 {
+        return (U256::ZERO, U256::ZERO, false);
+    }
+    let (q1, r1, fine1) = short_step(r2, n.w1, d.w0);
+    if !fine1 {
+        return (U256::ZERO, U256::ZERO, false);
+    }
+    let (q0, r0, fine) = short_step(r1, n.w0, d.w0);
+    (U256 { w0: q0, w1: q1, w2: q2, w3: q3 }, U256 { w0: r0, w1: 0, w2: 0, w3: 0 }, fine)
+}
+
 impl U256 {
     /// `(self / d, self % d)`, and `(0, 0)` when `d` is zero.
     pub fn div_rem(self, d: U256) -> (U256, U256)
@@ -83,19 +152,17 @@ impl U256 {
             return (U256::ZERO, self);
         }
         if self.fits_u64() {
-            // d <= self, so d fits too, and it is not zero.
-            if let (Some(q), Some(r)) = (self.w0.checked_div(d.w0), self.w0.checked_rem(d.w0)) {
+            // d <= self, so d fits too, and it is not zero: one digit.
+            let (q, r, fine) = short_step(0, self.w0, d.w0);
+            if fine {
                 return (U256::from_u64(q), U256::from_u64(r));
             }
         }
-        let u = [self.w0, self.w1, self.w2, self.w3, 0, 0, 0, 0];
-        let mut q8 = [0u64; 8];
-        let mut r4 = [0u64; 4];
-        knuth(&u, &d.limbs(), &mut q8, &mut r4);
-        let q = U256 { w0: q8[0], w1: q8[1], w2: q8[2], w3: q8[3] };
-        let r = U256 { w0: r4[0], w1: r4[1], w2: r4[2], w3: r4[3] };
-        if checks(self, d, q, r) {
-            return (q, r);
+        let (q, r, fine) = quick(self, d);
+        if fine {
+            if r.lt(d) {
+                return (q, r);
+            }
         }
         long_division(self, d)
     }
@@ -120,29 +187,6 @@ impl U256 {
     }
 }
 
-/// Whether `(q_lo + 2^256 * q_hi) * d + r == n` over the naturals and `r < d`.
-fn checks_wide(n: U512, d: U256, q_lo: U256, q_hi: U256, r: U256) -> bool
-    ensures value { result ≡ true → (specs.word n.lo + specs.M * specs.word n.hi) % specs.word d ≡ specs.word r }
-{
-    let low = q_lo.mul_wide(d);
-    let high = q_hi.mul_wide(d);
-    if !high.hi.is_zero() {
-        return false;
-    }
-    let (sum_lo, carry) = low.lo.overflowing_add(r);
-    let (sum_hi, over) = low.hi.carrying_add(high.lo, carry);
-    if over {
-        return false;
-    }
-    if !sum_lo.eq(n.lo) {
-        return false;
-    }
-    if !sum_hi.eq(n.hi) {
-        return false;
-    }
-    r.lt(d)
-}
-
 /// Long division of a 512-bit number, keeping only the remainder. `d` is not zero.
 pub fn long_remainder(n: U512, d: U256) -> U256
     requires { 0 < specs.word d }
@@ -164,6 +208,129 @@ pub fn long_remainder(n: U512, d: U256) -> U256
     r
 }
 
+/// Knuth's division of a 512-bit number, keeping only what is left: it has the remainder of `n`
+/// by `d` if the last part is true, and is the remainder if it is below `d`, which the caller
+/// looks at.
+fn quick_wide(n: U512, d: U256) -> (U256, bool)
+    ensures value { result.1 ≡ true → specs.word result.0 % specs.word d ≡ (specs.word n.lo + specs.M * specs.word n.hi) % specs.word d }
+{
+    let lo = n.lo;
+    let hi = n.hi;
+    if d.w3 != 0 {
+        let s = d.w3.leading_zeros();
+        let top = scaled(d.w3, d.w2, s);
+        let second = scaled(d.w2, d.w1, s);
+        let (_q4, r4, fine4) = step4(U256 { w0: hi.w1, w1: hi.w2, w2: hi.w3, w3: 0 }, hi.w0, d, s, top, second);
+        if !fine4 {
+            return (r4, false);
+        }
+        let (_q3, r3, fine3) = step4(r4, lo.w3, d, s, top, second);
+        if !fine3 {
+            return (r3, false);
+        }
+        let (_q2, r2, fine2) = step4(r3, lo.w2, d, s, top, second);
+        if !fine2 {
+            return (r2, false);
+        }
+        let (_q1, r1, fine1) = step4(r2, lo.w1, d, s, top, second);
+        if !fine1 {
+            return (r1, false);
+        }
+        let (_q0, r0, fine0) = step4(r1, lo.w0, d, s, top, second);
+        return (r0, fine0);
+    }
+    if d.w2 != 0 {
+        let s = d.w2.leading_zeros();
+        let top = scaled(d.w2, d.w1, s);
+        let second = scaled(d.w1, d.w0, s);
+        let (_q5, r5, fine5) = step3(U256 { w0: hi.w2, w1: hi.w3, w2: 0, w3: 0 }, hi.w1, d, s, top, second);
+        if !fine5 {
+            return (r5, false);
+        }
+        let (_q4, r4, fine4) = step3(r5, hi.w0, d, s, top, second);
+        if !fine4 {
+            return (r4, false);
+        }
+        let (_q3, r3, fine3) = step3(r4, lo.w3, d, s, top, second);
+        if !fine3 {
+            return (r3, false);
+        }
+        let (_q2, r2, fine2) = step3(r3, lo.w2, d, s, top, second);
+        if !fine2 {
+            return (r2, false);
+        }
+        let (_q1, r1, fine1) = step3(r2, lo.w1, d, s, top, second);
+        if !fine1 {
+            return (r1, false);
+        }
+        let (_q0, r0, fine0) = step3(r1, lo.w0, d, s, top, second);
+        return (r0, fine0);
+    }
+    if d.w1 != 0 {
+        let s = d.w1.leading_zeros();
+        let top = scaled(d.w1, d.w0, s);
+        let second = scaled(d.w0, 0, s);
+        let (_q6, r6, fine6) = step2(U256 { w0: hi.w3, w1: 0, w2: 0, w3: 0 }, hi.w2, d, s, top, second);
+        if !fine6 {
+            return (r6, false);
+        }
+        let (_q5, r5, fine5) = step2(r6, hi.w1, d, s, top, second);
+        if !fine5 {
+            return (r5, false);
+        }
+        let (_q4, r4, fine4) = step2(r5, hi.w0, d, s, top, second);
+        if !fine4 {
+            return (r4, false);
+        }
+        let (_q3, r3, fine3) = step2(r4, lo.w3, d, s, top, second);
+        if !fine3 {
+            return (r3, false);
+        }
+        let (_q2, r2, fine2) = step2(r3, lo.w2, d, s, top, second);
+        if !fine2 {
+            return (r2, false);
+        }
+        let (_q1, r1, fine1) = step2(r2, lo.w1, d, s, top, second);
+        if !fine1 {
+            return (r1, false);
+        }
+        let (_q0, r0, fine0) = step2(r1, lo.w0, d, s, top, second);
+        return (r0, fine0);
+    }
+    // One limb.
+    let x = d.w0;
+    let (_q7, r7, fine7) = short_step(0, hi.w3, x);
+    if !fine7 {
+        return (U256::ZERO, false);
+    }
+    let (_q6, r6, fine6) = short_step(r7, hi.w2, x);
+    if !fine6 {
+        return (U256::ZERO, false);
+    }
+    let (_q5, r5, fine5) = short_step(r6, hi.w1, x);
+    if !fine5 {
+        return (U256::ZERO, false);
+    }
+    let (_q4, r4, fine4) = short_step(r5, hi.w0, x);
+    if !fine4 {
+        return (U256::ZERO, false);
+    }
+    let (_q3, r3, fine3) = short_step(r4, lo.w3, x);
+    if !fine3 {
+        return (U256::ZERO, false);
+    }
+    let (_q2, r2, fine2) = short_step(r3, lo.w2, x);
+    if !fine2 {
+        return (U256::ZERO, false);
+    }
+    let (_q1, r1, fine1) = short_step(r2, lo.w1, x);
+    if !fine1 {
+        return (U256::ZERO, false);
+    }
+    let (_q0, r0, fine0) = short_step(r1, lo.w0, x);
+    (U256 { w0: r0, w1: 0, w2: 0, w3: 0 }, fine0)
+}
+
 impl U512 {
     /// The remainder modulo `d`, and zero when `d` is zero.
     pub fn rem(self, d: U256) -> U256
@@ -173,17 +340,11 @@ impl U512 {
         if d.is_zero() {
             return U256::ZERO;
         }
-        let u = [
-            self.lo.w0, self.lo.w1, self.lo.w2, self.lo.w3, self.hi.w0, self.hi.w1, self.hi.w2, self.hi.w3,
-        ];
-        let mut q = [0u64; 8];
-        let mut r4 = [0u64; 4];
-        knuth(&u, &d.limbs(), &mut q, &mut r4);
-        let q_lo = U256 { w0: q[0], w1: q[1], w2: q[2], w3: q[3] };
-        let q_hi = U256 { w0: q[4], w1: q[5], w2: q[6], w3: q[7] };
-        let r = U256 { w0: r4[0], w1: r4[1], w2: r4[2], w3: r4[3] };
-        if checks_wide(self, d, q_lo, q_hi, r) {
-            return r;
+        let (r, fine) = quick_wide(self, d);
+        if fine {
+            if r.lt(d) {
+                return r;
+            }
         }
         long_remainder(self, d)
     }

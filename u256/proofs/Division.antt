@@ -4,8 +4,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod Division {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 use Rattle.u256.crate.needs {𝓁} as goal
+from Rattle.u256.specs.Lemmas.Digits use
+    below_is, first_digit, left_over, left_over_short, next_digit, wide_1, wide_2, wide_3, wide_4
 from Rattle.u256.specs.Lemmas.Quotients use
-    checked_wide, long_step, quotient_of, read, read_all, read_all_wide, read_start, remainder_of,
+    long_step, quotient_of, read, read_all, read_all_wide, read_start, remainder_of,
     remainder_step, rest
 from Rattle.u256.specs.Words use M, W, value, value_lt, word
 from std.Bool use Bool, cond, false, true
@@ -23,23 +25,101 @@ division-impl-U256-rem-returns known = λ pos.
   remainder_of (word known.args.self) (word known.args.d)
     (word known.div_rem.result.0) (word known.div_rem.result.1) (e.whole pos) (e.below pos)
 
--- The check of a guess for a double word's remainder.
-pub division-checks_wide-returns : goal.division-checks_wide-returns-goal
-division-checks_wide-returns known = λ passed.
-  let low = known.mul_wide-low in
-  let high = known.mul_wide-high in
-  let s_lo = known.overflowing_add-sum_lo in
-  let s_hi = known.carrying_add-sum_hi in
-  let no_high : word high.result.hi ≡ 0 = known.is_zero.ensures.when_true known.if-not-is_zero.is in
-  let same_lo = known.eq.ensures.when_true known.if-not-eq.is in
-  let same_hi = known.eq-2.ensures.when_true known.if-not-eq-2.is in
-  let below = known.lt.ensures.when_true passed in
-  checked_wide (word known.args.n.lo) (word known.args.n.hi) (word known.args.d)
-    (word known.args.q_lo) (word known.args.q_hi) (word known.args.r)
-    (word low.result.lo) (word low.result.hi) (word high.result.lo) (word high.result.hi)
-    (word s_lo.result.0) (word s_hi.result.0) s_lo.result.1 s_hi.result.1
-    low.ensures.product high.ensures.product no_high s_lo.ensures.sum s_hi.ensures.sum
-    known.if-over.is same_lo same_hi below
+-- Knuth's division of a double word: what is left after each digit has the remainder of the limbs read so far.
+pub division-quick_wide-returns-then-w3-ne0 : goal.division-quick_wide-returns-then-w3-ne0-goal
+division-quick_wide-returns-then-w3-ne0 known = λ fine.
+  let d = word known.args.d in
+  let lo = known.args.n.lo in
+  let hi = known.args.n.hi in
+  let n4 : ℕ = W * value hi.w1 hi.w2 hi.w3 0 + hi.w0 in
+  let a4 = first_digit d known.step4-_q4.result.0 (word known.step4-_q4.result.1) n4 (known.step4-_q4.ensures.whole known.if-not-fine4.is) in
+  let n3 : ℕ = W * n4 + lo.w3 in
+  let a3 = next_digit d n4 (word known.step4-_q4.result.1) known.step4-_q3.result.0 (word known.step4-_q3.result.1) lo.w3 a4 (known.step4-_q3.ensures.whole known.if-not-fine3.is) in
+  let n2 : ℕ = W * n3 + lo.w2 in
+  let a2 = next_digit d n3 (word known.step4-_q3.result.1) known.step4-_q2.result.0 (word known.step4-_q2.result.1) lo.w2 a3 (known.step4-_q2.ensures.whole known.if-not-fine2.is) in
+  let n1 : ℕ = W * n2 + lo.w1 in
+  let a1 = next_digit d n2 (word known.step4-_q2.result.1) known.step4-_q1.result.0 (word known.step4-_q1.result.1) lo.w1 a2 (known.step4-_q1.ensures.whole known.if-not-fine1.is) in
+  let n0 : ℕ = W * n1 + lo.w0 in
+  let a0 = next_digit d n1 (word known.step4-_q1.result.1) known.step4-_q0.result.0 (word known.step4-_q0.result.1) lo.w0 a1 (known.step4-_q0.ensures.whole fine) in
+  left_over d (word known.step4-_q0.result.1) n0 (word lo + M * word hi) a0
+    (wide_4 hi.w0 hi.w1 hi.w2 hi.w3 lo.w0 lo.w1 lo.w2 lo.w3)
+
+pub division-quick_wide-returns-then-w2-ne0 : goal.division-quick_wide-returns-then-w2-ne0-goal
+division-quick_wide-returns-then-w2-ne0 known = λ fine.
+  let d = word known.args.d in
+  let lo = known.args.n.lo in
+  let hi = known.args.n.hi in
+  let n5 : ℕ = W * value hi.w2 hi.w3 0 0 + hi.w1 in
+  let a5 = first_digit d known.step3-_q5.result.0 (word known.step3-_q5.result.1) n5 (known.step3-_q5.ensures.whole known.if-not-fine5.is) in
+  let n4 : ℕ = W * n5 + hi.w0 in
+  let a4 = next_digit d n5 (word known.step3-_q5.result.1) known.step3-_q4.result.0 (word known.step3-_q4.result.1) hi.w0 a5 (known.step3-_q4.ensures.whole known.if-not-fine4-then-w2-ne0.is) in
+  let n3 : ℕ = W * n4 + lo.w3 in
+  let a3 = next_digit d n4 (word known.step3-_q4.result.1) known.step3-_q3.result.0 (word known.step3-_q3.result.1) lo.w3 a4 (known.step3-_q3.ensures.whole known.if-not-fine3-then-w2-ne0.is) in
+  let n2 : ℕ = W * n3 + lo.w2 in
+  let a2 = next_digit d n3 (word known.step3-_q3.result.1) known.step3-_q2.result.0 (word known.step3-_q2.result.1) lo.w2 a3 (known.step3-_q2.ensures.whole known.if-not-fine2-then-w2-ne0.is) in
+  let n1 : ℕ = W * n2 + lo.w1 in
+  let a1 = next_digit d n2 (word known.step3-_q2.result.1) known.step3-_q1.result.0 (word known.step3-_q1.result.1) lo.w1 a2 (known.step3-_q1.ensures.whole known.if-not-fine1-then-w2-ne0.is) in
+  let n0 : ℕ = W * n1 + lo.w0 in
+  let a0 = next_digit d n1 (word known.step3-_q1.result.1) known.step3-_q0.result.0 (word known.step3-_q0.result.1) lo.w0 a1 (known.step3-_q0.ensures.whole fine) in
+  left_over d (word known.step3-_q0.result.1) n0 (word lo + M * word hi) a0
+    (wide_3 hi.w0 hi.w1 hi.w2 hi.w3 lo.w0 lo.w1 lo.w2 lo.w3)
+
+pub division-quick_wide-returns-then-w1-ne0 : goal.division-quick_wide-returns-then-w1-ne0-goal
+division-quick_wide-returns-then-w1-ne0 known = λ fine.
+  let d = word known.args.d in
+  let lo = known.args.n.lo in
+  let hi = known.args.n.hi in
+  let n6 : ℕ = W * value hi.w3 0 0 0 + hi.w2 in
+  let a6 = first_digit d known.step2-_q6.result.0 (word known.step2-_q6.result.1) n6 (known.step2-_q6.ensures.whole known.if-not-fine6.is) in
+  let n5 : ℕ = W * n6 + hi.w1 in
+  let a5 = next_digit d n6 (word known.step2-_q6.result.1) known.step2-_q5.result.0 (word known.step2-_q5.result.1) hi.w1 a6 (known.step2-_q5.ensures.whole known.if-not-fine5-then-w1-ne0.is) in
+  let n4 : ℕ = W * n5 + hi.w0 in
+  let a4 = next_digit d n5 (word known.step2-_q5.result.1) known.step2-_q4.result.0 (word known.step2-_q4.result.1) hi.w0 a5 (known.step2-_q4.ensures.whole known.if-not-fine4-then-w1-ne0.is) in
+  let n3 : ℕ = W * n4 + lo.w3 in
+  let a3 = next_digit d n4 (word known.step2-_q4.result.1) known.step2-_q3.result.0 (word known.step2-_q3.result.1) lo.w3 a4 (known.step2-_q3.ensures.whole known.if-not-fine3-then-w1-ne0.is) in
+  let n2 : ℕ = W * n3 + lo.w2 in
+  let a2 = next_digit d n3 (word known.step2-_q3.result.1) known.step2-_q2.result.0 (word known.step2-_q2.result.1) lo.w2 a3 (known.step2-_q2.ensures.whole known.if-not-fine2-then-w1-ne0.is) in
+  let n1 : ℕ = W * n2 + lo.w1 in
+  let a1 = next_digit d n2 (word known.step2-_q2.result.1) known.step2-_q1.result.0 (word known.step2-_q1.result.1) lo.w1 a2 (known.step2-_q1.ensures.whole known.if-not-fine1-then-w1-ne0.is) in
+  let n0 : ℕ = W * n1 + lo.w0 in
+  let a0 = next_digit d n1 (word known.step2-_q1.result.1) known.step2-_q0.result.0 (word known.step2-_q0.result.1) lo.w0 a1 (known.step2-_q0.ensures.whole fine) in
+  left_over d (word known.step2-_q0.result.1) n0 (word lo + M * word hi) a0
+    (wide_2 hi.w0 hi.w1 hi.w2 hi.w3 lo.w0 lo.w1 lo.w2 lo.w3)
+
+-- The same by a divisor of one limb.
+pub division-quick_wide-returns : goal.division-quick_wide-returns-goal
+division-quick_wide-returns known = λ fine.
+  let x = known.args.d.w0 in
+  let lo = known.args.n.lo in
+  let hi = known.args.n.hi in
+  let n7 : ℕ = W * 0 + hi.w3 in
+  let a7 = first_digit x known.short_step-_q7.result.0 known.short_step-_q7.result.1 n7 (known.short_step-_q7.ensures.whole known.if-not-fine7.is) in
+  let n6 : ℕ = W * n7 + hi.w2 in
+  let a6 = next_digit x n7 known.short_step-_q7.result.1 known.short_step-_q6.result.0 known.short_step-_q6.result.1 hi.w2 a7 (known.short_step-_q6.ensures.whole known.if-not-fine6-2.is) in
+  let n5 : ℕ = W * n6 + hi.w1 in
+  let a5 = next_digit x n6 known.short_step-_q6.result.1 known.short_step-_q5.result.0 known.short_step-_q5.result.1 hi.w1 a6 (known.short_step-_q5.ensures.whole known.if-not-fine5-2.is) in
+  let n4 : ℕ = W * n5 + hi.w0 in
+  let a4 = next_digit x n5 known.short_step-_q5.result.1 known.short_step-_q4.result.0 known.short_step-_q4.result.1 hi.w0 a5 (known.short_step-_q4.ensures.whole known.if-not-fine4-2.is) in
+  let n3 : ℕ = W * n4 + lo.w3 in
+  let a3 = next_digit x n4 known.short_step-_q4.result.1 known.short_step-_q3.result.0 known.short_step-_q3.result.1 lo.w3 a4 (known.short_step-_q3.ensures.whole known.if-not-fine3-2.is) in
+  let n2 : ℕ = W * n3 + lo.w2 in
+  let a2 = next_digit x n3 known.short_step-_q3.result.1 known.short_step-_q2.result.0 known.short_step-_q2.result.1 lo.w2 a3 (known.short_step-_q2.ensures.whole known.if-not-fine2-2.is) in
+  let n1 : ℕ = W * n2 + lo.w1 in
+  let a1 = next_digit x n2 known.short_step-_q2.result.1 known.short_step-_q1.result.0 known.short_step-_q1.result.1 lo.w1 a2 (known.short_step-_q1.ensures.whole known.if-not-fine1-2.is) in
+  let n0 : ℕ = W * n1 + lo.w0 in
+  let a0 = next_digit x n1 known.short_step-_q1.result.1 known.short_step-_q0.result.0 known.short_step-_q0.result.1 lo.w0 a1 (known.short_step-_q0.ensures.whole fine) in
+  let r0 = known.short_step-_q0.result.1 in
+  let one : word known.args.d ≡ x = omega (known.if-w1-ne0.is, known.if-w2-ne0.is, known.if-w3-ne0.is) in
+  let low : value r0 0 0 0 ≡ r0 = omega in
+  left_over_short x (word known.args.d) r0 (value r0 0 0 0) n0 (word lo + M * word hi) a0 one low
+    (wide_1 hi.w0 hi.w1 hi.w2 hi.w3 lo.w0 lo.w1 lo.w2 lo.w3)
+
+-- The remainder of a double word: what is left of it and is below the divisor.
+pub division-impl-U512-rem-returns-then-lt : goal.division-impl-U512-rem-returns-then-lt-goal
+division-impl-U512-rem-returns-then-lt known = λ pos.
+  let q = known.quick_wide-r in
+  below_is (word q.result.0) (word known.args.self.lo + M * word known.args.self.hi) (word known.args.d)
+    (q.ensures.value known.if-fine.is) (known.lt.ensures.when_true known.if-lt.is)
 
 -- Long division: nothing has been read at the start.
 pub division-long_division-loop-k-init : goal.division-long_division-loop-k-init-goal
