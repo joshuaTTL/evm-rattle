@@ -134,12 +134,14 @@ fn blank(account: &Account) -> bool
 }
 
 /// Where the key's slot is.
+#[inline(always)]
 fn slot_index(storage: &[Slot], key: U256) -> Option<usize>
     ensures { result ≡ specs.slot_index storage.now key }
 {
     let mut i: usize = 0;
     for slot in storage {
-        if slot.key.eq(key) {
+        // The low limb first, read where it lies: only a slot that has it is compared in full.
+        if slot.key.w0 == key.w0 && slot.key.eq(key) {
             return Some(i);
         }
         i = i.wrapping_add(1);
@@ -148,6 +150,7 @@ fn slot_index(storage: &[Slot], key: U256) -> Option<usize>
 }
 
 /// Where the key's slot is. It is added, as zero and cold, if it is new.
+#[inline(always)]
 fn slot_of(storage: &mut Vec<Slot>, key: U256) -> usize
     ensures index { result ≡ specs.slot_position storage.old key }
     ensures slots { storage.new ≡ specs.with_slot storage.old key }
