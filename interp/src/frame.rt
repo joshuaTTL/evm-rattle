@@ -1,9 +1,10 @@
 //! One frame's machine state: the specification's `Evm`, with its stack, memory and gas.
 //!
-//! This is the fast interpreter's: `reference/src/frame.rt` with the jump destinations as a bitmap
-//! and a stack that has its room from the start. Like there, nothing here can fail at run time:
-//! gas arithmetic saturates, which is exact for every amount that a transaction can pay, and every
-//! position is looked up with a check.
+//! This is the fast interpreter's copy of `reference/src/frame.rt`. The one difference is that
+//! the stack has its room from the start (`Vec::with_capacity(1024)` in `Frame::new`).
+//!
+//! Nothing here can fail at run time. Gas arithmetic saturates, which is exact for every amount
+//! that a transaction can pay, and every position is looked up with a check.
 
 use common::{HALT_OUT_OF_GAS, HALT_STACK_OVERFLOW, HALT_STACK_UNDERFLOW, UNSUPPORTED_INTERNAL_FAULT};
 use u256::U256;
@@ -33,39 +34,28 @@ pub struct Frame {
     pub running: bool,
     pub output: Vec<u8>,
     pub return_data: Vec<u8>,
-    /// Bit `i % 64` of word `i / 64` says whether position `i` of the code is a valid jump
-    /// destination. A position that has no word, or no bit set, is none.
-    pub jump_destinations: Vec<u64>,
+    /// For each position of the code, whether it is a valid jump destination.
+    pub jump_destinations: Vec<bool>,
     /// The host's index of the account that the frame runs as: `message.current_target`.
     pub target: usize,
 }
 
-/// The specification's `get_valid_jump_destinations`, as a bitmap: bit `i % 64` of word `i / 64`
-/// is set exactly when position `i` holds a JUMPDEST that is not the data of a PUSH.
-pub fn valid_jump_destinations(code: &[u8]) -> Vec<u64> {
-    let mut valid = Vec::with_capacity(code.len() / 64 + 1);
-    // The word that is being filled, and the bit in it of the current position.
-    let mut word: u64 = 0;
-    let mut mask: u64 = 1;
+/// The specification's `get_valid_jump_destinations`, as one flag for each byte of the code.
+pub fn valid_jump_destinations(code: &[u8]) -> Vec<bool> {
+    let mut valid = Vec::new();
     // How many of the next bytes are the data of a PUSH.
     let mut data: u8 = 0;
     for &op in code {
         if data > 0 {
             data = data.wrapping_sub(1);
-        } else if op == 0x5b {
-            word |= mask;
-        } else if op >= 0x60 && op <= 0x7f {
-            data = op.wrapping_sub(0x5f);
-        }
-        // The bit moves up, and out of the word after the 64th position.
-        mask = mask.wrapping_shl(1);
-        if mask == 0 {
-            valid.push(word);
-            word = 0;
-            mask = 1;
+            valid.push(false);
+        } else {
+            valid.push(op == 0x5b);
+            if op >= 0x60 && op <= 0x7f {
+                data = op.wrapping_sub(0x5f);
+            }
         }
     }
-    valid.push(word);
     valid
 }
 
@@ -135,8 +125,8 @@ impl Frame {
 
     /// Whether a jump may land on `target`.
     pub fn is_jump_destination(&self, target: usize) -> bool {
-        match self.jump_destinations.get(target / 64) {
-            Some(word) => (*word >> (target % 64)) & 1 == 1,
+        match self.jump_destinations.get(target) {
+            Some(valid) => *valid,
             None => false,
         }
     }

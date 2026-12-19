@@ -1,18 +1,22 @@
 //! The loop over instructions, with the common ones done in place.
 //!
-//! Each arm of `quick` does what `ops::step` does for that instruction, and stops for the same
-//! reason where that one stops: operands, gas, result. It works on the stack where it lies, and
-//! takes no memory from the heap. Whatever has no arm, or meets a case that its arm leaves out,
-//! goes to `ops::step` before anything has changed.
+//! `run` is the plain interpreter's loop with one step before `ops::step`: `quick` looks at the
+//! instruction, and if it is a common one in a common case, runs it.
 //!
-//! Like the plain interpreter, nothing here can fail at run time: every position is looked up
-//! with a check, and a check that can't fail gives `fault()`.
+//! The rule for everything that `quick` calls: a function here either does the whole instruction,
+//! exactly as `ops::step` would have done it with success, and says `true` (or gives the
+//! operands), or it changes nothing and says `false` (or gives `None`). So no function here ever
+//! reports an error. Whatever would stop an instruction (too few operands, too little gas, a full
+//! stack, a bad jump) is left to `ops::step`, which then stops it as the plain interpreter does,
+//! with the same error and the same frame. That also covers each case that a fast path leaves
+//! out, such as a memory that has to grow.
+//!
+//! Nothing here can fail at run time: every position is looked up with a check, or comes after a
+//! test that the tactic uses to prove that it is inside.
 
 use crate::frame::{Exit, Frame, fault, position, small};
 use crate::ops;
-use common::{
-    Env, HALT_INVALID_JUMP, HALT_OUT_OF_GAS, HALT_STACK_OVERFLOW, HALT_STACK_UNDERFLOW, Message,
-};
+use common::{Env, Message};
 use host::Host;
 use u256::U256;
 
@@ -21,89 +25,93 @@ const VERY_LOW: u64 = 3;
 const LOW: u64 = 5;
 const MID: u64 = 8;
 const HIGH: u64 = 10;
+const JUMPDEST: u64 = 1;
+/// The most items that the stack holds.
+const LIMIT: usize = 1024;
 
-/// `charge_gas`
+/// A copy of the word, read a limb at a time.
+///
+/// A word on the stack was mostly written a moment ago, limb by limb, by the instruction before.
+/// The processor passes such a write on to a read of the same limb, but a wider read has to wait
+/// until all four writes have reached the cache, which costs more than the instruction itself.
+/// The compiler makes one wide read of a plain copy. Adding a zero that it can't see through to
+/// each limb keeps the reads apart.
 #[inline(always)]
-fn charge(frame: &mut Frame, cost: u64) -> Result<(), Exit> {
-    match frame.gas_left.checked_sub(cost) {
-        Some(left) => {
-            frame.gas_left = left;
-            Ok(())
-        }
-        None => Err(Exit::Halt(HALT_OUT_OF_GAS)),
-    }
+fn limbs(word: &U256) -> U256 {
+    let zero = core::hint::black_box(0u64);
+    word.add(U256::from_u64(zero))
 }
 
-/// Moves to the next instruction. The counter is below the length of the code, so it can't wrap.
+/// `Frame::advance(1)`: moves to the next instruction. The counter stays where it is at its last
+/// value, as there.
 #[inline(always)]
 fn next(frame: &mut Frame) {
-    frame.pc = frame.pc.wrapping_add(1);
-}
-
-/// `pop`
-#[inline(always)]
-fn pop(frame: &mut Frame) -> Result<U256, Exit> {
-    match frame.stack.pop() {
-        Some(value) => Ok(value),
-        None => Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
+    if frame.pc < usize::MAX {
+        frame.pc += 1;
     }
 }
 
-/// `push`
+/// The start of an instruction that takes two operands and gives one, with `cost` for its gas:
+/// the same as popping both, charging and pushing the result, which can't fail when the stack has
+/// two items (and not more than the limit and one) and the gas is there. Takes the gas, pops the
+/// first operand and gives both. The second stays on top, for `put` to replace with the result.
 #[inline(always)]
-fn push(frame: &mut Frame, value: U256) -> Result<(), Exit> {
-    if frame.stack.len() >= 1024 {
-        return Err(Exit::Halt(HALT_STACK_OVERFLOW));
+fn two(frame: &mut Frame, cost: u64) -> Option<(U256, U256)> {
+    let len = frame.stack.len();
+    if len < 2 || len > LIMIT + 1 || frame.gas_left < cost {
+        return None;
     }
+    let first = frame.stack[len - 1];
+    let second = frame.stack[len - 2];
+    frame.gas_left -= cost;
+    frame.stack.pop();
+    Some((first, second))
+}
+
+/// The start of an instruction that takes one operand and gives one, with `cost` for its gas.
+/// Takes the gas and gives the operand, which stays on top, for `put` to replace with the result.
+#[inline(always)]
+fn one(frame: &mut Frame, cost: u64) -> Option<U256> {
+    let len = frame.stack.len();
+    if len < 1 || len > LIMIT || frame.gas_left < cost {
+        return None;
+    }
+    frame.gas_left -= cost;
+    Some(frame.stack[len - 1])
+}
+
+/// The end of an instruction that `two` or `one` started: replaces the top of the stack with the
+/// result, and moves to the next instruction.
+#[inline(always)]
+fn put(frame: &mut Frame, value: U256) {
+    next(frame);
+    if let Some(place) = frame.stack.last_mut() {
+        *place = value;
+    }
+}
+
+/// An instruction that takes no operand and gives `value`, with `cost` for its gas: `constant`.
+#[inline(always)]
+fn fresh(frame: &mut Frame, cost: u64, value: U256) -> bool {
+    if frame.gas_left < cost || frame.stack.len() >= LIMIT {
+        return false;
+    }
+    frame.gas_left -= cost;
+    next(frame);
     frame.stack.push(value);
-    Ok(())
+    true
 }
 
-/// The start of an instruction that takes two operands and gives one: pops the first, charges,
-/// and moves to the next instruction. Gives the first operand and the place of the second, which
-/// is where the result goes.
+/// A length as a word.
 #[inline(always)]
-fn two<'a>(frame: &'a mut Frame, cost: u64) -> Result<(U256, &'a mut U256), Exit> {
-    let first = match frame.stack.pop() {
-        Some(value) => value,
-        None => return Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
-    };
-    let second = match frame.stack.last_mut() {
-        Some(place) => place,
-        None => return Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
-    };
-    match frame.gas_left.checked_sub(cost) {
-        Some(left) => frame.gas_left = left,
-        None => return Err(Exit::Halt(HALT_OUT_OF_GAS)),
-    }
-    frame.pc = frame.pc.wrapping_add(1);
-    Ok((first, second))
-}
-
-/// The start of an instruction that takes one operand and gives one: charges, and moves to the
-/// next instruction. Gives the place of the operand, which is where the result goes.
-#[inline(always)]
-fn one<'a>(frame: &'a mut Frame, cost: u64) -> Result<&'a mut U256, Exit> {
-    let place = match frame.stack.last_mut() {
-        Some(place) => place,
-        None => return Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
-    };
-    match frame.gas_left.checked_sub(cost) {
-        Some(left) => frame.gas_left = left,
-        None => return Err(Exit::Halt(HALT_OUT_OF_GAS)),
-    }
-    frame.pc = frame.pc.wrapping_add(1);
-    Ok(place)
+fn length(len: usize) -> U256 {
+    U256::from_u64(len as u64)
 }
 
 /// The word at `start` of `bytes`, if all 32 bytes are inside.
 #[inline(always)]
-fn word_at(bytes: &[u8], start: U256) -> Option<U256> {
-    let at = match small(start) {
-        Some(at) => at,
-        None => return None,
-    };
-    let rest = match bytes.get(at..) {
+fn word_at(bytes: &[u8], start: usize) -> Option<U256> {
+    let rest = match bytes.get(start..) {
         Some(rest) => rest,
         None => return None,
     };
@@ -113,260 +121,471 @@ fn word_at(bytes: &[u8], start: U256) -> Option<U256> {
     }
 }
 
-/// Where a jump to `destination` lands.
+/// CALLDATALOAD, when the whole word is inside the data.
 #[inline(always)]
-fn landing(frame: &Frame, destination: U256) -> Result<usize, Exit> {
+fn calldataload(frame: &mut Frame, data: &[u8]) -> bool {
+    let len = frame.stack.len();
+    if len < 1 || len > LIMIT || frame.gas_left < VERY_LOW {
+        return false;
+    }
+    let word = match word_at(data, position(frame.stack[len - 1])) {
+        Some(word) => word,
+        None => return false,
+    };
+    frame.gas_left -= VERY_LOW;
+    frame.stack[len - 1] = word;
+    next(frame);
+    true
+}
+
+/// GAS
+#[inline(always)]
+fn gas(frame: &mut Frame) -> bool {
+    if frame.gas_left < BASE || frame.stack.len() >= LIMIT {
+        return false;
+    }
+    frame.gas_left -= BASE;
+    next(frame);
+    frame.stack.push(U256::from_u64(frame.gas_left));
+    true
+}
+
+/// POP
+#[inline(always)]
+fn pop(frame: &mut Frame) -> bool {
+    if frame.stack.len() < 1 || frame.gas_left < BASE {
+        return false;
+    }
+    frame.gas_left -= BASE;
+    frame.stack.pop();
+    next(frame);
+    true
+}
+
+/// MLOAD, when the memory already holds the word. `size_with` then gives the size that the
+/// memory has, and growing to that costs nothing.
+#[inline(always)]
+fn mload(frame: &mut Frame) -> bool {
+    let len = frame.stack.len();
+    if len < 1 || len > LIMIT || frame.gas_left < VERY_LOW {
+        return false;
+    }
+    let start = match small(frame.stack[len - 1]) {
+        Some(start) => start,
+        None => return false,
+    };
+    let size = frame.memory.len();
+    if frame.size_with(size, start, 32) != size {
+        return false;
+    }
+    let word = match word_at(&frame.memory, start) {
+        Some(word) => word,
+        None => return false,
+    };
+    frame.gas_left -= VERY_LOW;
+    frame.stack[len - 1] = word;
+    next(frame);
+    true
+}
+
+/// MSTORE, when the memory already has the room.
+#[inline(always)]
+fn mstore(frame: &mut Frame) -> bool {
+    let len = frame.stack.len();
+    if len < 2 || frame.gas_left < VERY_LOW {
+        return false;
+    }
+    let start = match small(frame.stack[len - 1]) {
+        Some(start) => start,
+        None => return false,
+    };
+    let value = frame.stack[len - 2];
+    let size = frame.memory.len();
+    if frame.size_with(size, start, 32) != size {
+        return false;
+    }
+    let rest = match frame.memory.get_mut(start..) {
+        Some(rest) => rest,
+        None => return false,
+    };
+    let chunk = match rest.first_chunk_mut::<32>() {
+        Some(chunk) => chunk,
+        None => return false,
+    };
+    frame.gas_left -= VERY_LOW;
+    frame.stack.pop();
+    frame.stack.pop();
+    // `next`, with the memory lent out
+    if frame.pc < usize::MAX {
+        frame.pc += 1;
+    }
+    *chunk = value.to_be_bytes();
+    true
+}
+
+/// MSTORE8, when the memory already has the room.
+#[inline(always)]
+fn mstore8(frame: &mut Frame) -> bool {
+    let len = frame.stack.len();
+    if len < 2 || frame.gas_left < VERY_LOW {
+        return false;
+    }
+    let start = match small(frame.stack[len - 1]) {
+        Some(start) => start,
+        None => return false,
+    };
+    let value = frame.stack[len - 2];
+    let size = frame.memory.len();
+    if frame.size_with(size, start, 1) != size {
+        return false;
+    }
+    let place = match frame.memory.get_mut(start) {
+        Some(place) => place,
+        None => return false,
+    };
+    // The last of the word's 32 big-endian bytes.
+    *place = (value.w0 % 256) as u8;
+    frame.gas_left -= VERY_LOW;
+    frame.stack.pop();
+    frame.stack.pop();
+    next(frame);
+    true
+}
+
+/// JUMP, to a valid destination.
+#[inline(always)]
+fn jump(frame: &mut Frame) -> bool {
+    let len = frame.stack.len();
+    if len < 1 || frame.gas_left < MID {
+        return false;
+    }
+    let target = position(frame.stack[len - 1]);
+    if !frame.is_jump_destination(target) {
+        return false;
+    }
+    frame.gas_left -= MID;
+    frame.stack.pop();
+    frame.pc = target;
+    true
+}
+
+/// JUMPI, when it does not jump or jumps to a valid destination.
+#[inline(always)]
+fn jumpi(frame: &mut Frame) -> bool {
+    let len = frame.stack.len();
+    if len < 2 || frame.gas_left < HIGH {
+        return false;
+    }
+    let destination = frame.stack[len - 1];
+    let condition = frame.stack[len - 2];
+    if condition.is_zero() {
+        frame.gas_left -= HIGH;
+        frame.stack.pop();
+        frame.stack.pop();
+        next(frame);
+        return true;
+    }
     let target = position(destination);
     if !frame.is_jump_destination(target) {
-        return Err(Exit::Halt(HALT_INVALID_JUMP));
+        return false;
     }
-    Ok(target)
+    frame.gas_left -= HIGH;
+    frame.stack.pop();
+    frame.stack.pop();
+    frame.pc = target;
+    true
+}
+
+/// JUMPDEST
+#[inline(always)]
+fn jumpdest(frame: &mut Frame) -> bool {
+    if frame.gas_left < JUMPDEST {
+        return false;
+    }
+    frame.gas_left -= JUMPDEST;
+    next(frame);
+    true
+}
+
+/// PUSH1, when the code holds the byte: `push_n` for one byte, which is the word's value.
+#[inline(always)]
+fn push_1(frame: &mut Frame, code: &[u8]) -> bool {
+    if frame.gas_left < VERY_LOW || frame.stack.len() >= LIMIT {
+        return false;
+    }
+    let value = match code.get(frame.pc.saturating_add(1)) {
+        Some(byte) => U256::from_u64(*byte as u64),
+        None => return false,
+    };
+    frame.gas_left -= VERY_LOW;
+    frame.advance(2);
+    frame.stack.push(value);
+    true
+}
+
+/// The low `count` bytes of the limb: all of it for a count of 8 or more.
+#[inline(always)]
+fn low_bytes(limb: u64, count: usize) -> u64 {
+    if count >= 8 {
+        limb
+    } else if count == 0 {
+        0
+    } else {
+        limb & (0xffff_ffff_ffff_ffffu64 >> (8 * (8 - count)))
+    }
+}
+
+/// The big-endian number in the `count` bytes of the code that end at `end`, for a count from 1 to
+/// 32: what `U256::from_be_slice` gives for them. `None` if the code does not hold them all.
+///
+/// Where the code has 32 bytes that end there, they are read as one word, and the bytes before
+/// the last `count` are masked off. That takes a few instructions where reading a byte at a time
+/// takes a dozen for each byte. Near the start of the code, the bytes are read one at a time.
+#[inline(always)]
+fn immediate(code: &[u8], end: usize, count: usize) -> Option<U256> {
+    if let Some(from) = end.checked_sub(32) {
+        if let Some(part) = code.get(from..end) {
+            if let Some(chunk) = part.first_chunk::<32>() {
+                let word = U256::from_be_bytes(*chunk);
+                return Some(U256 {
+                    w0: low_bytes(word.w0, count),
+                    w1: low_bytes(word.w1, count.saturating_sub(8)),
+                    w2: low_bytes(word.w2, count.saturating_sub(16)),
+                    w3: low_bytes(word.w3, count.saturating_sub(24)),
+                });
+            }
+        }
+    }
+    match code.get(end.saturating_sub(count)..end) {
+        Some(bytes) => Some(U256::from_be_slice(bytes)),
+        None => None,
+    }
+}
+
+/// PUSH2 to PUSH32, when the code holds all `count` bytes of the data: `push_n`, whose
+/// `buffer_read` then gives these bytes.
+#[inline(always)]
+fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> bool {
+    if frame.gas_left < VERY_LOW || frame.stack.len() >= LIMIT {
+        return false;
+    }
+    // The data end before the counter's last value, or the code would not hold them.
+    let end = match frame.pc.checked_add(count.saturating_add(1)) {
+        Some(end) => end,
+        None => return false,
+    };
+    let value = match immediate(code, end, count) {
+        Some(value) => value,
+        None => return false,
+    };
+    frame.gas_left -= VERY_LOW;
+    frame.pc = end;
+    frame.stack.push(value);
+    true
+}
+
+/// DUP1 to DUP16: `dup_n`, for the item that is `depth` below the top.
+#[inline(always)]
+fn dup_n(frame: &mut Frame, depth: usize) -> bool {
+    let len = frame.stack.len();
+    if frame.gas_left < VERY_LOW || depth >= len || len >= LIMIT {
+        return false;
+    }
+    let value = limbs(&frame.stack[len - 1 - depth]);
+    frame.gas_left -= VERY_LOW;
+    next(frame);
+    frame.stack.push(value);
+    true
+}
+
+/// SWAP1 to SWAP16: `swap_n`, for the top and the item that is `depth` below it.
+#[inline(always)]
+fn swap_n(frame: &mut Frame, depth: usize) -> bool {
+    let len = frame.stack.len();
+    if frame.gas_left < VERY_LOW || depth >= len {
+        return false;
+    }
+    let above = limbs(&frame.stack[len - 1]);
+    let below = limbs(&frame.stack[len - 1 - depth]);
+    frame.gas_left -= VERY_LOW;
+    frame.stack[len - 1] = below;
+    frame.stack[len - 1 - depth] = above;
+    next(frame);
+    true
 }
 
 /// Runs the instruction `op` at the frame's program counter, if it is one of the common ones in a
-/// common case, and says whether it did. If not, nothing has changed.
+/// common case, and says whether it did. If it did, the frame is as `ops::step` would have left
+/// it, with success. If not, nothing has changed.
 #[inline(always)]
-fn quick(frame: &mut Frame, code: &[u8], data: &[u8], op: u8) -> Result<bool, Exit> {
+fn quick(frame: &mut Frame, message: &Message, op: u8) -> bool {
     match op {
-        0x01 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = x.add(*y);
+        // ADD
+        0x01 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, x.add(y)),
+            None => return false,
+        },
+        // MUL
+        0x02 => match two(frame, LOW) {
+            Some((x, y)) => put(frame, x.mul(y)),
+            None => return false,
+        },
+        // SUB
+        0x03 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, x.sub(y)),
+            None => return false,
+        },
+        // DIV
+        0x04 => match two(frame, LOW) {
+            Some((x, y)) => put(frame, x.div(y)),
+            None => return false,
+        },
+        // SDIV
+        0x05 => match two(frame, LOW) {
+            Some((x, y)) => put(frame, x.sdiv(y)),
+            None => return false,
+        },
+        // MOD
+        0x06 => match two(frame, LOW) {
+            Some((x, y)) => put(frame, x.rem(y)),
+            None => return false,
+        },
+        // SMOD
+        0x07 => match two(frame, LOW) {
+            Some((x, y)) => put(frame, x.smod(y)),
+            None => return false,
+        },
+        // SIGNEXTEND
+        0x0b => match two(frame, LOW) {
+            Some((byte_num, value)) => put(frame, U256::signextend(byte_num, value)),
+            None => return false,
+        },
+        // LT
+        0x10 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, U256::from_bool(x.lt(y))),
+            None => return false,
+        },
+        // GT
+        0x11 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, U256::from_bool(x.gt(y))),
+            None => return false,
+        },
+        // SLT
+        0x12 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, U256::from_bool(x.slt(y))),
+            None => return false,
+        },
+        // SGT
+        0x13 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, U256::from_bool(x.sgt(y))),
+            None => return false,
+        },
+        // EQ
+        0x14 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, U256::from_bool(x.eq(y))),
+            None => return false,
+        },
+        // ISZERO
+        0x15 => match one(frame, VERY_LOW) {
+            Some(x) => put(frame, U256::from_bool(x.is_zero())),
+            None => return false,
+        },
+        // AND
+        0x16 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, x.and(y)),
+            None => return false,
+        },
+        // OR
+        0x17 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, x.or(y)),
+            None => return false,
+        },
+        // XOR
+        0x18 => match two(frame, VERY_LOW) {
+            Some((x, y)) => put(frame, x.xor(y)),
+            None => return false,
+        },
+        // NOT
+        0x19 => match one(frame, VERY_LOW) {
+            Some(x) => put(frame, x.not()),
+            None => return false,
+        },
+        // BYTE
+        0x1a => match two(frame, VERY_LOW) {
+            Some((index, word)) => put(frame, U256::byte(index, word)),
+            None => return false,
+        },
+        // SHL
+        0x1b => match two(frame, VERY_LOW) {
+            Some((shift, value)) => put(frame, U256::shl(shift, value)),
+            None => return false,
+        },
+        // SHR
+        0x1c => match two(frame, VERY_LOW) {
+            Some((shift, value)) => put(frame, U256::shr(shift, value)),
+            None => return false,
+        },
+        // SAR
+        0x1d => match two(frame, VERY_LOW) {
+            Some((shift, value)) => put(frame, U256::sar(shift, value)),
+            None => return false,
+        },
+        // CLZ
+        0x1e => match one(frame, LOW) {
+            Some(x) => put(frame, x.clz()),
+            None => return false,
+        },
+        // ADDRESS
+        0x30 => return fresh(frame, BASE, message.current_target),
+        // CALLER
+        0x33 => return fresh(frame, BASE, message.caller),
+        // CALLVALUE
+        0x34 => return fresh(frame, BASE, message.value),
+        // CALLDATALOAD
+        0x35 => return calldataload(frame, &message.data),
+        // CALLDATASIZE
+        0x36 => return fresh(frame, BASE, length(message.data.len())),
+        // CODESIZE
+        0x38 => return fresh(frame, BASE, length(message.code.len())),
+        // RETURNDATASIZE
+        0x3d => {
+            let size = frame.return_data.len();
+            return fresh(frame, BASE, length(size));
         }
-        0x02 => {
-            let (x, y) = two(frame, LOW)?;
-            *y = x.mul(*y);
+        0x50 => return pop(frame),
+        0x51 => return mload(frame),
+        0x52 => return mstore(frame),
+        0x53 => return mstore8(frame),
+        0x56 => return jump(frame),
+        0x57 => return jumpi(frame),
+        // PC
+        0x58 => {
+            let counter = frame.pc;
+            return fresh(frame, BASE, length(counter));
         }
-        0x03 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = x.sub(*y);
+        // MSIZE
+        0x59 => {
+            let size = frame.memory.len();
+            return fresh(frame, BASE, length(size));
         }
-        0x04 => {
-            let (x, y) = two(frame, LOW)?;
-            *y = x.div(*y);
-        }
-        0x06 => {
-            let (x, y) = two(frame, LOW)?;
-            *y = x.rem(*y);
-        }
-        0x10 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = U256::from_bool(x.lt(*y));
-        }
-        0x11 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = U256::from_bool(x.gt(*y));
-        }
-        0x12 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = U256::from_bool(x.slt(*y));
-        }
-        0x13 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = U256::from_bool(x.sgt(*y));
-        }
-        0x14 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = U256::from_bool(x.eq(*y));
-        }
-        0x15 => {
-            let x = one(frame, VERY_LOW)?;
-            *x = U256::from_bool(x.is_zero());
-        }
-        0x16 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = x.and(*y);
-        }
-        0x17 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = x.or(*y);
-        }
-        0x18 => {
-            let (x, y) = two(frame, VERY_LOW)?;
-            *y = x.xor(*y);
-        }
-        0x19 => {
-            let x = one(frame, VERY_LOW)?;
-            *x = x.not();
-        }
-        0x1a => {
-            let (index, word) = two(frame, VERY_LOW)?;
-            *word = U256::byte(index, *word);
-        }
-        0x1b => {
-            let (shift, value) = two(frame, VERY_LOW)?;
-            *value = U256::shl(shift, *value);
-        }
-        0x1c => {
-            let (shift, value) = two(frame, VERY_LOW)?;
-            *value = U256::shr(shift, *value);
-        }
-        0x1d => {
-            let (shift, value) = two(frame, VERY_LOW)?;
-            *value = U256::sar(shift, *value);
-        }
-        // CALLDATALOAD, when the whole word is inside the data
-        0x35 => {
-            let place = match frame.stack.last_mut() {
-                Some(place) => place,
-                None => return Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
-            };
-            let word = match word_at(data, *place) {
-                Some(word) => word,
-                None => return Ok(false),
-            };
-            match frame.gas_left.checked_sub(VERY_LOW) {
-                Some(left) => frame.gas_left = left,
-                None => return Err(Exit::Halt(HALT_OUT_OF_GAS)),
-            }
-            *place = word;
-            frame.pc = frame.pc.wrapping_add(1);
-        }
-        // POP
-        0x50 => {
-            pop(frame)?;
-            charge(frame, BASE)?;
-            next(frame);
-        }
-        // MLOAD, when the memory already holds the word: it does not grow, which costs nothing
-        0x51 => {
-            let place = match frame.stack.last_mut() {
-                Some(place) => place,
-                None => return Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
-            };
-            let word = match word_at(&frame.memory, *place) {
-                Some(word) => word,
-                None => return Ok(false),
-            };
-            match frame.gas_left.checked_sub(VERY_LOW) {
-                Some(left) => frame.gas_left = left,
-                None => return Err(Exit::Halt(HALT_OUT_OF_GAS)),
-            }
-            *place = word;
-            frame.pc = frame.pc.wrapping_add(1);
-        }
-        // MSTORE, when the memory already has the room
-        0x52 => {
-            let (start, value) = match frame.stack.last_chunk::<2>() {
-                Some([value, start]) => (*start, *value),
-                None => return Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
-            };
-            let at = match small(start) {
-                Some(at) => at,
-                None => return Ok(false),
-            };
-            let rest = match frame.memory.get_mut(at..) {
-                Some(rest) => rest,
-                None => return Ok(false),
-            };
-            let chunk = match rest.first_chunk_mut::<32>() {
-                Some(chunk) => chunk,
-                None => return Ok(false),
-            };
-            match frame.gas_left.checked_sub(VERY_LOW) {
-                Some(left) => frame.gas_left = left,
-                None => return Err(Exit::Halt(HALT_OUT_OF_GAS)),
-            }
-            *chunk = value.to_be_bytes();
-            frame.stack.pop();
-            frame.stack.pop();
-            frame.pc = frame.pc.wrapping_add(1);
-        }
-        // JUMP
-        0x56 => {
-            let destination = pop(frame)?;
-            charge(frame, MID)?;
-            frame.pc = landing(frame, destination)?;
-        }
-        // JUMPI
-        0x57 => {
-            let destination = pop(frame)?;
-            let condition = pop(frame)?;
-            charge(frame, HIGH)?;
-            if condition.is_zero() {
-                next(frame);
-            } else {
-                frame.pc = landing(frame, destination)?;
-            }
-        }
-        // JUMPDEST
-        0x5b => {
-            charge(frame, 1)?;
-            next(frame);
-        }
+        0x5a => return gas(frame),
+        0x5b => return jumpdest(frame),
         // PUSH0
-        0x5f => {
-            charge(frame, BASE)?;
-            push(frame, U256::ZERO)?;
-            next(frame);
-        }
-        // PUSH1, when the code holds the byte
-        0x60 => {
-            let start = frame.pc.wrapping_add(1);
-            let value = match code.get(start) {
-                Some(byte) => U256::from_u64(*byte as u64),
-                None => return Ok(false),
-            };
-            charge(frame, VERY_LOW)?;
-            push(frame, value)?;
-            frame.pc = start.wrapping_add(1);
-        }
-        // PUSH2 to PUSH32, when the code holds all of the bytes
-        0x61..=0x7f => {
-            let count = op.wrapping_sub(0x5f) as usize;
-            let start = frame.pc.wrapping_add(1);
-            let end = start.wrapping_add(count);
-            let value = match code.get(start..end) {
-                Some(bytes) => U256::from_be_slice(bytes),
-                None => return Ok(false),
-            };
-            charge(frame, VERY_LOW)?;
-            push(frame, value)?;
-            frame.pc = end;
-        }
+        0x5f => return fresh(frame, BASE, U256::ZERO),
+        0x60 => return push_1(frame, &message.code),
+        // PUSH2 to PUSH8, PUSH9 to PUSH16, PUSH17 to PUSH24, PUSH25 to PUSH32: the data end in
+        // the word's first, second, third or fourth limb
+        0x61..=0x67 => return push_n(frame, &message.code, (op % 8) as usize + 1),
+        0x68..=0x6f => return push_n(frame, &message.code, (op % 8) as usize + 9),
+        0x70..=0x77 => return push_n(frame, &message.code, (op % 8) as usize + 17),
+        0x78..=0x7f => return push_n(frame, &message.code, (op % 8) as usize + 25),
         // DUP1 to DUP16
-        0x80..=0x8f => {
-            let depth = (op & 0x0f) as usize;
-            charge(frame, VERY_LOW)?;
-            // The position wraps if the stack is not that deep, and then nothing is there.
-            let at = frame.stack.len().wrapping_sub(1).wrapping_sub(depth);
-            let value = match frame.stack.get(at) {
-                Some(value) => *value,
-                None => return Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
-            };
-            push(frame, value)?;
-            next(frame);
-        }
+        0x80..=0x8f => return dup_n(frame, (op % 16) as usize),
         // SWAP1 to SWAP16
-        0x90..=0x9f => {
-            let depth = (op & 0x0f) as usize;
-            charge(frame, VERY_LOW)?;
-            // The top, and the item that is `depth + 1` below it. That position wraps if the stack
-            // is not that deep, and then nothing is there.
-            let top_at = frame.stack.len().wrapping_sub(1);
-            let below_at = top_at.wrapping_sub(1).wrapping_sub(depth);
-            let below = match frame.stack.get(below_at) {
-                Some(value) => *value,
-                None => return Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
-            };
-            let top = match frame.stack.get_mut(top_at) {
-                Some(place) => {
-                    let top = *place;
-                    *place = below;
-                    top
-                }
-                None => return Err(fault()),
-            };
-            match frame.stack.get_mut(below_at) {
-                Some(place) => {
-                    *place = top;
-                }
-                None => return Err(fault()),
-            }
-            next(frame);
-        }
-        _ => return Ok(false),
+        0x90..=0x9f => return swap_n(frame, (op % 16) as usize + 1),
+        _ => return false,
     }
-    Ok(true)
+    true
 }
 
 /// Runs instructions until one stops the frame or the code ends.
@@ -381,7 +600,7 @@ pub fn run(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> 
             None => return Err(fault()),
         };
         let before = frame.gas_left;
-        if !quick(frame, code, &message.data, op)? {
+        if !quick(frame, message, op) {
             ops::step(frame, host, env, message, op)?;
             if !frame.running {
                 return Ok(());
