@@ -2,3 +2,4 @@ pub mod Storage
 pub mod Balances
 pub mod Transients
 pub mod Accounts
+pub mod Store

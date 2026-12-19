@@ -1,0 +1,141 @@
+-- What the one-pass functions of the host for SLOAD and SSTORE are in terms of the functions that
+-- the rules of the instructions name. Another crate imports these from
+-- `Rattle.host.specs.Lemmas.Store`.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.host.specs.State use
+    add_refund, changed_slot, checked, fresh_slot, remove_refund, same, set_storage, slot_position, slot_warm,
+    storage, stored, stored_warm, warm_slot, with_slot_warm, with_storage, with_storage_at, with_value
+from Rattle.host.specs.Store use set_storage_at, slot_place
+from Rattle.host.specs.Lemmas.Accounts use checked_in_range
+from Rattle.host.types use Account, Host, Slot
+from Rattle.u256.types use U256
+
+-- ---- Reading through `checked`
+
+-- `warm_slot` has made the check of the index already: checking it again changes nothing.
+pub checked_after_warm_slot : (h : Host) (index : ℕ) (key : U256) →
+  checked (warm_slot h index key) index ≡ warm_slot h index key
+checked_after_warm_slot h index key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let slots = changed_slot (λ slot. with_slot_warm slot true) it.0.storage key in
+      grind (it.1, at_set_same h.accounts index (with_storage it.0 slots) fits)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- A value read after the check of the index is the value read before it.
+pub storage_checked : (h : Host) (index : ℕ) (key : U256) → storage (checked h index) index key ≡ storage h index key
+storage_checked h index key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦ grind (checked_in_range h index fits)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- The same for whether the slot is warm, after two checks.
+pub slot_warm_checked : (h : Host) (index : ℕ) (key : U256) →
+  slot_warm (checked (checked h index) index) index key ≡ slot_warm h index key
+slot_warm_checked h index key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦ grind (checked_in_range h index fits)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- Making the slot warm after two checks of the index is making it warm: the checks and
+-- `warm_slot` set the same flag for an index that is out of range.
+pub warm_slot_checked : (h : Host) (index : ℕ) (key : U256) →
+  warm_slot (checked (checked h index) index) index key ≡ warm_slot h index key
+warm_slot_checked h index key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦ grind (checked_in_range h index fits)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- ---- Writing at the place of a key
+
+-- A change of the slot at the place of a key that has a slot is `changed_slot`, and that slot
+-- holds the value that `stored` reads.
+pub set_found : (change : Slot → Slot) (slots : List Slot) (key : U256) (found : Slot) →
+  get_elem? slots (slot_position slots key) ≡ Some found →
+  (set slots (slot_position slots key) (change found) ≡ changed_slot change slots key) × (found.value ≡ stored slots key)
+set_found change [] key found has = grind
+set_found change (slot ∷ rest) key found has =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦
+      let next = set_found change rest key found (grind) in
+      grind (next.0, next.1)
+  ]
+
+-- A key whose slot is warm has a slot.
+pub warm_has : (slots : List Slot) (key : U256) → stored_warm slots key ≡ true → slot_position slots key < length slots
+warm_has [] key warm = grind
+warm_has (slot ∷ rest) key warm =
+  let cases : (same slot.key key ≡ true) ⊎ (same slot.key key ≡ false) = grind in
+  elim cases [
+    inl hit ↦ grind
+  | inr miss ↦ grind (warm_has rest key (grind))
+  ]
+
+-- Making the slot of a key warm leaves it at its place, and there is a slot at that place.
+pub warmed_place : (slots : List Slot) (key : U256) →
+  (slot_position (changed_slot (λ slot. with_slot_warm slot true) slots key) key ≡ slot_position slots key)
+  × (slot_position slots key < length (changed_slot (λ slot. with_slot_warm slot true) slots key))
+warmed_place [] key = grind
+warmed_place (slot ∷ rest) key =
+  let next = warmed_place rest key in
+  grind (next.0, next.1)
+
+-- Writing at the place that the key had before its slot was made warm is `set_storage` of the
+-- key, in any host that has the accounts that `warm_slot` left.
+pub set_at_place : (c h : Host) (index : ℕ) (key value : U256) → c.accounts ≡ (warm_slot h index key).accounts →
+  set_storage_at c index (slot_place h index key) value ≡ set_storage c index key value
+set_at_place c h index key value given =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let slots = it.0.storage in
+      let warm : (stored_warm slots key ≡ true) ⊎ (stored_warm slots key ≡ false) = grind in
+      elim warm [
+        inl hot ↦
+          let same_accounts : c.accounts ≡ h.accounts = grind (given, it.1, hot) in
+          let within = warm_has slots key hot in
+          let slot = has_some slots (slot_position slots key) within in
+          let found = set_found (λ s. with_value s value) slots key slot.0 slot.1 in
+          grind (same_accounts, it.1, slot.1, found.0, found.1)
+      | inr cold ↦
+          let warmed = changed_slot (λ slot. with_slot_warm slot true) slots key in
+          let there : get_elem? c.accounts index ≡ Some (with_storage it.0 warmed) =
+            grind (given, it.1, cold, at_set_same h.accounts index (with_storage it.0 warmed) fits) in
+          let place = warmed_place slots key in
+          let slot = has_some warmed (slot_position slots key) place.1 in
+          let found = set_found (λ s. with_value s value) warmed key slot.0 (grind (slot.1, place.0)) in
+          grind (there, it.1, place.0, slot.1, found.0, found.1)
+      ]
+  | inr out ↦ grind (given, get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- SSTORE: after the reads of `sstore_reads` and the two changes of the refund counters, writing
+-- at the place that `sstore_reads` gave is `set_storage` of the key.
+pub set_after_reads : (h : Host) (index : ℕ) (key value : U256) (added removed : ℕ) →
+  set_storage_at (remove_refund (add_refund (warm_slot (checked (checked h index) index) index key) added) removed)
+    index (slot_place h index key) value
+  ≡ set_storage (remove_refund (add_refund (warm_slot (checked (checked h index) index) index key) added) removed)
+    index key value
+set_after_reads h index key value added removed =
+  set_at_place (remove_refund (add_refund (warm_slot (checked (checked h index) index) index key) added) removed)
+    h index key value (grind (warm_slot_checked h index key))

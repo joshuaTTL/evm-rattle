@@ -564,6 +564,106 @@ impl Host {
         }
     }
 
+    // ---- One pass for an instruction: the host of the calls that the rule of the instruction names
+
+    /// The host part of SLOAD with one search: makes the slot warm and reads it. Gives the value
+    /// and whether the slot was warm before. The host is as `warm_slot` and then `storage` leave it.
+    pub fn sload(&mut self, index: usize, key: U256) -> (U256, bool)
+        ensures value { result.0 ≡ specs.storage (specs.warm_slot self.old index key) index key }
+        ensures was { result.1 ≡ specs.slot_warm self.old index key }
+        ensures warmed { self.new ≡ specs.warm_slot self.old index key }
+        ensures host { self.new ≡ specs.checked (specs.warm_slot self.old index key) index }
+    {
+        match self.accounts.get_mut(index) {
+            Some(account) => {
+                let slot = slot_of(&mut account.storage, key);
+                match account.storage.get_mut(slot) {
+                    Some(entry) => {
+                        let value = entry.value;
+                        let was = entry.warm;
+                        if !was {
+                            entry.warm = true;
+                            self.journal.push(Entry::WarmSlot(index, slot));
+                        }
+                        (value, was)
+                    }
+                    None => {
+                        self.fault = true;
+                        (U256::ZERO, false)
+                    }
+                }
+            }
+            None => {
+                self.fault = true;
+                (U256::ZERO, false)
+            }
+        }
+    }
+
+    /// The reads of SSTORE with one search: the value of the slot before the transaction (zero in
+    /// a created account), its value now, whether it was warm before, and its place in the storage
+    /// of the account (for `set_storage_at`). The slot becomes warm. The host is as
+    /// `original_storage`, `storage` and then `warm_slot` leave it.
+    pub fn sstore_reads(&mut self, index: usize, key: U256) -> (U256, U256, bool, usize)
+        ensures original { result.0 ≡ specs.original_storage self.old index key }
+        ensures current { result.1 ≡ specs.storage (specs.checked self.old index) index key }
+        ensures was { result.2 ≡ specs.slot_warm (specs.checked (specs.checked self.old index) index) index key }
+        ensures place { result.3 ≡ specs.slot_place self.old index key }
+        ensures host { self.new ≡ specs.warm_slot (specs.checked (specs.checked self.old index) index) index key }
+    {
+        match self.accounts.get_mut(index) {
+            Some(account) => {
+                let created = account.created;
+                let slot = slot_of(&mut account.storage, key);
+                match account.storage.get_mut(slot) {
+                    Some(entry) => {
+                        let original = if created { U256::ZERO } else { entry.original };
+                        let current = entry.value;
+                        let was = entry.warm;
+                        if !was {
+                            entry.warm = true;
+                            self.journal.push(Entry::WarmSlot(index, slot));
+                        }
+                        (original, current, was, slot)
+                    }
+                    None => {
+                        self.fault = true;
+                        (U256::ZERO, U256::ZERO, false, slot)
+                    }
+                }
+            }
+            None => {
+                self.fault = true;
+                (U256::ZERO, U256::ZERO, false, 0)
+            }
+        }
+    }
+
+    /// `set_storage` for a slot whose place is known: the slot at `place` gets the value, and the
+    /// journal the entry that puts the old value back. A place or an index that is out of range
+    /// sets `fault`. With the place that `sstore_reads` gave for a key, this is `set_storage` of
+    /// that key (`Rattle.host.specs.Lemmas.Store`).
+    pub fn set_storage_at(&mut self, index: usize, place: usize, value: U256)
+        ensures { self.new ≡ specs.set_storage_at self.old index place value }
+    {
+        match self.accounts.get_mut(index) {
+            Some(account) => {
+                match account.storage.get_mut(place) {
+                    Some(entry) => {
+                        self.journal.push(Entry::Storage(index, place, entry.value));
+                        entry.value = value;
+                    }
+                    None => {
+                        self.fault = true;
+                    }
+                }
+            }
+            None => {
+                self.fault = true;
+            }
+        }
+    }
+
     // ---- Writing: each one is the specification's `modify_state` around one change
 
     /// `set_account_balance`
