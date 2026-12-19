@@ -664,21 +664,23 @@ Written while the compiler was still building, so before any goal had been seen.
   few goals beside termination.
 - **Termination of the interpreter loop** is by the gas that is left. `run` checks after each
   instruction that leaves the frame running that the gas went down, and reports an internal fault
-  if not. This is a run-time check in place of a proof that every instruction charges; RESULTS.md
-  says so. The recursion through calls is bounded by the depth, which `generic_call` and
+  if not. (Later: the check is proved never to fire, inside a frame at L3 and for the host
+  instructions on the first day at 21:33; the code keeps it as the loop's measure.) The recursion through calls is bounded by the depth, which `generic_call` and
   `generic_create` check against 1024.
 - **The host's refund counter** is two unsigned counters (added and removed), since the
   specification's signed one may dip below zero inside a frame.
 - **`u256` division** takes a guess from Knuth's algorithm D, which has no contract, checks it by
   multiplying back, and falls back to long division by doubling. So the proof needs only the
-  check and the fallback. Shifts are a move of limbs and a product with `2^k`, EXP and the
+  check and the fallback. (Later, 21:08: the multiply-back is replaced by proved steps, one a
+  digit; only the guess of a digit has no contract.) Shifts are a move of limbs and a product with `2^k`, EXP and the
   fallback division read their bits as the carries of doubling, and `SAR` and `SIGNEXTEND` are
   built from the two shifts. Each form was chosen because its limb equations are arithmetic that
   `omega` or `grind` can close; `~/work/lemmas-dev` holds the lemmas, checked with `antt`.
 - **`taylor_exponential`** stops after 4,096 terms with an internal fault. The series has at most
   about 420 terms before a term is zero or overflows (measured over 200,000 random arguments and
   the real denominator), but that bound is not proved.
-- **MODEXP's division** is Knuth's algorithm D without a check, as before. Only tests cover it.
+- **MODEXP's division** was Knuth's algorithm D without a check at first. (Later, 20:19: it is
+  proved step by step, and MODEXP's output equals `base ^ exponent % modulus`.)
 
 ## Settled contracts
 
@@ -698,20 +700,25 @@ How L2 is stated. `specs.word x` is the natural number of the four limbs, `M` is
 - `long_division` and `long_remainder` carry `requires { 0 < word d }`. Their callers prove it.
   They are not exported from the crate (until 19:26 UTC on the first day they were, for a test
   driver; an audit found it and the export and the driver's two cases were removed). No function
-  that another crate can call has a `requires`: the functions with one are `step`,
+  that another crate can call has a `requires`: at that time the functions with one were `step`,
   `long_division`, `long_remainder`, `shl_small`, `shr_small` in `u256`, `lane_at`, `last_block`
-  in `keccak`, `word_at`, `next_word` in `precompiles::sha256`.
+  in `keccak`, `word_at`, `next_word` in `precompiles::sha256`. The list for the final tree is
+  the output of `tools/audit.sh` (`bench/results/final/audit.txt`): all private helpers.
 - `exp_round` (private) says: for any `h`, if the power so far is `base ^ h` then the result is
   `base ^ (2 * h + bit)`. The loop of `exp` keeps "the result is the base to the part of the
   exponent read so far", with `read m k n = (n * 2^k) / m` for that part.
-- `div_rem` returns Knuth's guess only when `checks` passes (it multiplies back and compares),
-  so the contract of `div_rem` holds whatever Knuth's code returns. Knuth's code itself has no
-  contract beyond L1.
+- `div_rem` (until 21:08 on the first day) returned Knuth's guess only when `checks` passed (it
+  multiplied back and compared). Since then each digit goes through a proved step
+  (`knuth::digit_step`), and `div_rem` keeps the fast result only when every step was fine and
+  the remainder is below the divisor. Either way the contract of `div_rem` holds whatever the
+  guess is; the guess (`knuth::digit`) has no contract beyond L1.
 
 ## Open goals
 
-(none yet)
+None: both proved builds exit 0 with every contract in place.
 
 ## Lemmas
 
-(none yet)
+In each crate's `lemmas/` and `proofs/` folders; the documents that explain them are
+`reference/L3-RECIPE.md`, `reference/L3-LOOP.md`, `reference/L4-MESSAGES.md`, `tx/L4-TX.md`,
+`interp/NOTES-fast.md` and `interp/SHARED.md`.

@@ -188,4 +188,91 @@ evmone advanced 1.02, reference / revm 1.58. The two held-out workloads have not
 not reached
 
 ## Decisions and deviations
-See NOTES.md. This section is completed at the end of the run.
+The full log, with times, is `NOTES.md`. Every place where the spec was read one way, or not
+followed:
+
+**Levels**
+- "A returns what B returns" (L3, L4) is stated as: both are proved equal to one specification
+  function. A Rattle contract cannot call another Rattle function, so the two variants cannot be
+  named in one clause; they carry the same clause, word for word, over the same specification
+  files (the fast variant's build takes those files from the reference's folder).
+- "Against an abstract host" (L3) is read as: every function of `host` equals a specification
+  function of the host's value, and the frame's contracts are stated over those functions, so
+  the same host calls with the same arguments in the same order are part of what is equal.
+- L3 is proved for more than the fast loop: the reference's own loop and every instruction have
+  the contract too, since the equality goes through the specification.
+- The contracts of L5 (Keccak-256, SHA-256) were proved on the first afternoon, before L3 and
+  L4, by a helper working in parallel. The level was claimed only after L3 and L4 were reached.
+- `precompiles`, `common` and the fast variant's crate are `#![total]` too, beyond the five
+  crates the spec lists for L1. `cli` is L0 only: it does IO, which total Rattle code cannot.
+- RIPEMD-160, BLAKE2 F and MODEXP have functional contracts as well, which no level asks for.
+- The ladder was done 5.4 hours into the 24. By the spec's order ("at 3 hours left or when the
+  ladder is done") the final measurements came next; one more hour went to merging work that
+  was already running (the proof that the gas check never fires, the build that shares the
+  files, two speed changes, each proved) and one bounded speed pass. The rest of the budget
+  was not used.
+
+**Scope**
+- A transaction whose sender does not recover from its signature (3 fixture entries) and an
+  EIP-7702 tuple whose authority does not recover (2 entries) are UNSUPPORTED
+  (`sender-recovery`, `authority-recovery`), after every check that needs no recovery has
+  passed. The harness, outside the binary, does the recovery to supply senders and authorities.
+- `internal-fault` (a branch this program believes impossible) is reported as UNSUPPORTED by the
+  binary and counted as a **failure** by the harness, never as unsupported.
+- When a transaction has two faults, the binary may name another of them than the specification
+  names first (checks that need no state come first). The fixtures say only that it is rejected.
+- A memory range starting or sized above 2^32 is out of gas without the cost being computed;
+  the cost would exceed any transaction's gas (capped at 2^24 by EIP-7825).
+- Corners where the code's bounded numbers differ from the specification's unbounded ones, each
+  stated in the contract as the code is, and none reachable under the gas cap: the gas of a call
+  saturates at 2^64 − 1 (`message_call_gas`), RIPEMD-160's gas saturates above about 2^62 bytes
+  of input, `taylor_exponential` saturates at 2^256 − 1 and stops after 4,096 terms.
+- EXTCODEHASH pushes zero for an account with no nonce, balance or code whether or not it is
+  in the state; the specification function says what the code does and the fixtures agree.
+
+**Fixtures and baselines**
+- Fixtures: `tests@v21.0.3` of ethereum/execution-specs, the newest release that is not a
+  pre-release; only `state_tests/for_osaka`. revm `v120`, evmone `v0.26.0`
+  (`bench/sources.txt`).
+- `revme statetest` never runs 28 of the 14,664 entries (26 expect an exception and carry no
+  secret key, 2 are blob or set-code transactions without `to`); its count is given out of what
+  it ran and out of all.
+- Snailtracer as `revme bench` ships it needs 161 million gas, above Osaka's transaction cap;
+  revme lifts the cap to run it. The suite times `snailtracer_pixel`: the same bytecode tracing
+  one of the four pixels at the same 8 samples (16.6 million gas).
+- revm is built with revme's default features, as `revme bench` is. That leaves its assembly
+  Keccak off, which matters on the two Keccak loops.
+- evmone analyses the code inside the timed region on every call and revm once outside it:
+  that is how each engine's interface works.
+- The optional workloads (the other `revme bench` cases, ipsilon/evm-benchmarks) were not run.
+
+**Differential check**
+- revm v120 deletes an empty account that is called with value 0; the specification and this
+  interpreter leave it. A case is counted as `known revm deviation` only when the executable
+  specification, run on that very job, agrees with this interpreter in every compared field;
+  these are reported apart from the matches.
+
+**Build**
+- A crate's name must be an identifier, so the proved program is `//cli:evm_rattle` and
+  `//cli:evm-rattle` copies it to `bazel-bin/cli/bin/evm-rattle`; building the copy builds the
+  verdict. `--define=variant=fast` selects the fast engine.
+- `//cli:evm_rattle.unproved` is a second target with `proved = False`, for the builds the spec
+  asks to be unproved (step 4, the demonstration that the harness can fail). It is never
+  shipped and no number here comes from it unless labelled. The shipped target has no such
+  attribute.
+- The binaries of this report are in `dist/`, built by `tools/final.sh build` from a fresh
+  clone of the commit.
+
+**How the work was done**
+- Helper agents, each in its own copy of the repository on the server, wrote the harness, the
+  benchmarks and many of the proofs. Every piece was merged into the main repository only after
+  both proved builds exited 0 there and the suite and the comparison of the variants were rerun;
+  the numbers in this file are from those runs, not from the helpers' reports, except where a
+  sentence says "by the helper's run".
+- Source files were edited in a staging folder on the user's computer and copied to the server;
+  every build, proof, test and commit happened on the server. Nothing was pushed anywhere.
+- Mistakes found on the way and fixed (all in NOTES.md): the server's disk filled once with
+  helpers' build caches; an audit found two `u256` helpers with a `requires` re-exported for a
+  test driver (export removed); a merge once dropped a brace in a proof file (the build refused
+  it). `tools/rustcheck.py`, a development aid from before the compiler was built, no longer
+  handles the final sources; nothing reported depends on it.
