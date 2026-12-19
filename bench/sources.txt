@@ -71,6 +71,16 @@ Python       3.12.3, venv at ~/work/venv (harness only): pycryptodome 4.8.0;
              ethereum-rlp 0.1.7, ethereum-types 0.4.1, mypy_extensions 1.1.0,
              typing_extensions 4.15.0 (the last four only so that one harness
              unit test can import the specification's trie)
+             For harness/specrun.py only (the fuzzer's arbiter, which runs the
+             executable specification below on single jobs): spec256k1 0.2.3,
+             py-ecc 8.0.0, cryptography 45.0.7, platformdirs 4.16.0, and what
+             pip pulled in with them: annotated-types 0.8.0, cffi 2.1.1,
+             cytoolz 1.2.0, eth-hash 0.8.0, eth-typing 6.0.0, eth-utils 6.0.0,
+             pycparser 3.12, pydantic 2.14.4, pydantic_core 2.50.5,
+             toolz 1.2.0, typing-inspection 0.4.5. typing_extensions stays at
+             4.15.0 (ethereum-types pins ~=4.15.0; pydantic asks for >=4.16
+             and pip reports that conflict; nothing the harness uses is
+             affected).
 
 Test fixtures
 -------------

@@ -432,6 +432,21 @@ class Classify(unittest.TestCase):
             c, info, _ = self.cls(entry, {"status": 4, "reason": "precompile-ecrecover"})
             self.assertEqual((c, info["reason"]), ("unsupported", "precompile-ecrecover"))
 
+    def test_internal_fault_is_a_failure(self):
+        # UNSUPPORTED with this one reason is not "out of scope"
+        for entry in (self.ok, self.exc):
+            c, info, res = self.cls(entry, {"status": 4, "reason": "internal-fault"})
+            self.assertEqual(c, "fail")
+            self.assertEqual((info["kind"], info["cause"], info["reason"]),
+                             ("internal-fault", "internal-fault", "internal-fault"))
+            self.assertEqual(res["status"], 4)
+        # the exit code still has to be the one of UNSUPPORTED
+        c, info, _ = self.cls(self.ok, {"status": 4, "reason": "internal-fault"}, code=0)
+        self.assertEqual(c, "harness-error")
+        # and a reason that merely contains the words stays unsupported
+        c, _, _ = self.cls(self.ok, {"status": 4, "reason": "internal-fault-2"})
+        self.assertEqual(c, "unsupported")
+
     def test_harness_errors(self):
         good = result_from_fixture(self.ok)
         self.assertEqual(self.cls(self.ok, {"status": 5, "reason": "bad"})[0], "harness-error")
@@ -495,6 +510,14 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(rep["counts"]["unsupported"], 3)
         self.assertEqual(rep["unsupported_by_reason"], {"precompile-ecrecover": 3})
         self.assertEqual(p.returncode, 0)
+
+        with open(res, "wb") as f:
+            f.write(evmfmt.encode_result({"status": 4, "reason": "internal-fault"}))
+        p, rep = self.run_py(self.fake("fault", "cat > /dev/null\ncat %s\nexit 2\n" % res), "--limit", "3")
+        self.assertEqual((rep["counts"]["fail"], rep["counts"]["unsupported"]), (3, 0))
+        self.assertEqual(rep["fail_by_kind"], {"internal-fault": 3})
+        self.assertEqual(rep["unsupported_by_reason"], {})
+        self.assertEqual(p.returncode, 1)
 
         p, rep = self.run_py(self.fake("crash", "cat > /dev/null\nkill -SEGV $$\n"), "--limit", "2")
         self.assertEqual(rep["counts"]["harness-error"], 2)

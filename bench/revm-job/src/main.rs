@@ -19,7 +19,13 @@
 //! whether revm rejected it.
 //!
 //! Options:
-//!   --mutate balance|log|status   corrupt the result (to show the harness can fail)
+//!   --mutate balance|log|status|gas|output
+//!                                 corrupt the result (to show that the harness
+//!                                 and the fuzzer can fail)
+//!   --batch                       serve many jobs from one process (see `batch`)
+//!   --wrong-fork prague|cancun|shanghai
+//!                                 run the job under an older fork: a deliberately
+//!                                 wrong interpreter, for the fuzzer's self-test
 //!   --check-signers               instead of executing, recover every
 //!                                 authorization's authority and compare with
 //!                                 the supplied signer; text on stdout
@@ -618,7 +624,7 @@ fn run(job: &Job) -> Result<Outcome, String> {
     // ---- configuration: Osaka
     let mut cfg = CfgEnv::default();
     cfg.chain_id = job.chain_id.to::<u64>();
-    cfg.set_spec_and_mainnet_gas_params(SpecId::OSAKA);
+    cfg.set_spec_and_mainnet_gas_params(*FORK.get().unwrap_or(&SpecId::OSAKA));
     cfg.set_max_blobs_per_tx(6);
 
     let mut block = BlockEnv {
@@ -855,6 +861,10 @@ fn run(job: &Job) -> Result<Outcome, String> {
 
 // ---------------------------------------------------------------- mutation
 
+/// The fork revm runs. Always Osaka, unless `--wrong-fork` asks for an older
+/// one: a deliberately wrong interpreter for the fuzzer's self-test.
+static FORK: std::sync::OnceLock<SpecId> = std::sync::OnceLock::new();
+
 /// Corrupt the outcome in one controlled way. Returns whether anything was
 /// changed (a rejected transaction has no balance or log to touch).
 fn mutate(o: &mut Outcome, how: &str) -> bool {
@@ -895,7 +905,98 @@ fn mutate(o: &mut Outcome, how: &str) -> bool {
                 false
             }
         }
+        // Add 1 to the gas used by an included transaction.
+        "gas" => {
+            if o.status <= STATUS_HALT {
+                o.gas_used = o.gas_used.wrapping_add(1);
+                true
+            } else {
+                false
+            }
+        }
+        // Flip one bit of the output of an included transaction, or give it
+        // one byte of output when it has none.
+        "output" => {
+            if o.status <= STATUS_HALT {
+                match o.output.first_mut() {
+                    Some(b) => *b ^= 1,
+                    None => o.output.push(0x01),
+                }
+                true
+            } else {
+                false
+            }
+        }
         _ => false,
+    }
+}
+
+// ------------------------------------------------------------------- batch
+
+/// Serve jobs from one process, for the differential fuzzer.
+///
+/// Request:  u32 little-endian length, then that many bytes (one job).
+/// Response: u8 kind, u32 little-endian length, then that many bytes.
+///           kind 0: a result (FORMAT.md). kind 1: the stub could not run
+///           the job (what a single-job run reports as exit code 1); the
+///           bytes are the message.
+/// The response is flushed before the next request is read, so the caller
+/// always knows which job a silence or a death belongs to. End of input at a
+/// request boundary ends the process with exit code 0.
+///
+/// Nothing is carried from one job to the next: every job gets its own
+/// parsed job, state and EVM. The build has `panic = "abort"` (as revme's),
+/// so a panic inside revm ends the process; the caller then reports that job
+/// as an error and starts a fresh process for the following ones.
+fn batch(mutation: Option<&str>) -> ! {
+    let stdin = std::io::stdin();
+    let mut input = stdin.lock();
+    let stdout = std::io::stdout();
+    let mut output = stdout.lock();
+    let mut job_bytes = Vec::new();
+    loop {
+        let mut len = [0u8; 4];
+        match input.read(&mut len[..1]) {
+            Ok(0) => exit(0),
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("reading a request failed: {e}");
+                exit(1);
+            }
+        }
+        if let Err(e) = input.read_exact(&mut len[1..]) {
+            eprintln!("reading a request failed: {e}");
+            exit(1);
+        }
+        job_bytes.clear();
+        job_bytes.resize(u32::from_le_bytes(len) as usize, 0);
+        if let Err(e) = input.read_exact(&mut job_bytes) {
+            eprintln!("reading a job failed: {e}");
+            exit(1);
+        }
+        let (kind, payload) = match parse_job(&job_bytes) {
+            Err(why) => (0u8, encode_result(&Outcome::bare(STATUS_MALFORMED, why))),
+            Ok(job) => match run(&job) {
+                Ok(mut o) => {
+                    if let Some(m) = mutation {
+                        mutate(&mut o, m);
+                    }
+                    (0u8, encode_result(&o))
+                }
+                Err(why) => (1u8, why.into_bytes()),
+            },
+        };
+        let mut head = [0u8; 5];
+        head[0] = kind;
+        head[1..].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+        if let Err(e) = output
+            .write_all(&head)
+            .and_then(|_| output.write_all(&payload))
+            .and_then(|_| output.flush())
+        {
+            eprintln!("writing a response failed: {e}");
+            exit(1);
+        }
     }
 }
 
@@ -931,20 +1032,36 @@ fn check_signers(job: &Job) {
 fn main() {
     let mut mutation: Option<String> = None;
     let mut signers = false;
+    let mut batch_mode = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--mutate" => match args.next() {
-                Some(m) if ["balance", "log", "status"].contains(&m.as_str()) => mutation = Some(m),
+                Some(m) if ["balance", "log", "status", "gas", "output"].contains(&m.as_str()) => {
+                    mutation = Some(m)
+                }
                 _ => {
-                    eprintln!("--mutate takes balance, log or status");
+                    eprintln!("--mutate takes balance, log, status, gas or output");
                     exit(1);
                 }
             },
             "--check-signers" => signers = true,
+            "--batch" => batch_mode = true,
+            "--wrong-fork" => {
+                let spec = match args.next().as_deref() {
+                    Some("prague") => SpecId::PRAGUE,
+                    Some("cancun") => SpecId::CANCUN,
+                    Some("shanghai") => SpecId::SHANGHAI,
+                    _ => {
+                        eprintln!("--wrong-fork takes prague, cancun or shanghai");
+                        exit(1);
+                    }
+                };
+                let _ = FORK.set(spec);
+            }
             "--help" | "-h" => {
                 println!(
-                    "usage: revm-job [--mutate balance|log|status] [--check-signers] < job > result"
+                    "usage: revm-job [--mutate balance|log|status|gas|output] [--check-signers] < job > result\n       revm-job --batch [--mutate ...]   (length-prefixed jobs in, framed results out)\n       --wrong-fork prague|cancun|shanghai   a deliberately wrong interpreter (fuzzer self-test)"
                 );
                 exit(0);
             }
@@ -953,6 +1070,10 @@ fn main() {
                 exit(1);
             }
         }
+    }
+
+    if batch_mode {
+        batch(mutation.as_deref());
     }
 
     let mut input = Vec::new();

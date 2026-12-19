@@ -21,6 +21,11 @@ run from the repository root, `~/work/evm-rattle`.
 | `stateroot.py` | Keccak-256, RLP, Merkle Patricia trie root, state root, logs hash |
 | `secp256k1.py` | pure-Python public key recovery and the signing hashes (harness side only) |
 | `sigcheck.py` | checks the "sender supplied" and "signer supplied" conventions against real recovery |
+| `fuzz.py` | the differential fuzzer: random and mutated programs, a binary against revm |
+| `fuzzgen.py` | the fuzzer's two case generators and its corpus of real bytecode |
+| `specrun.py` | a job through the Osaka executable specification (the fuzzer's arbiter) |
+| `fuzzreduce.py` | shrinks a job on which a binary and revm disagree |
+| `fuzzcov.py` | what a sample of fuzz cases executes (opcodes, precompiles, call depth) |
 | `tests/` | unit tests, with five small fixtures copied into `tests/data` |
 | `NOTES-harness.md` | every decision, every reading of FORMAT.md, and the recorded runs |
 
@@ -67,8 +72,11 @@ example
   equal the fixture's `hash` and `logs`. With `expectException`, status 3.
 * `fail`: the binary answered and the answer is wrong. Kinds:
   `state-root-mismatch`, `logs-hash-mismatch`, `state-root-and-logs-mismatch`,
-  `rejected-where-execution-expected`, `accepted-where-rejection-expected`.
-* `unsupported`: status 4, counted per reason.
+  `rejected-where-execution-expected`, `accepted-where-rejection-expected`,
+  and `internal-fault`: status 4 with the reason `internal-fault` means that a
+  check inside the interpreter that cannot fail did fail. That is a failure,
+  never "unsupported", whatever the fixture expects.
+* `unsupported`: status 4 with any other reason, counted per reason.
 * `harness-error`: crash (signal), timeout, output that is not a well-formed
   result, an exit code that does not match the status (0 for status 0 to 3, 2
   for status 4, 3 for status 5), status 5, or the converter could not build a
@@ -149,10 +157,135 @@ tuple and compares them with the fixture's `sender` and `signer`.
 
     bench/revm-job/build.sh            # release build, same flags as revme
     bench/revm-job/target/release/revm-job < job.bin > result.bin
-    bench/revm-job/target/release/revm-job --mutate balance|log|status < job.bin > result.bin
+    bench/revm-job/target/release/revm-job --mutate balance|log|status|gas|output < job.bin > result.bin
+    bench/revm-job/target/release/revm-job --wrong-fork prague|cancun|shanghai < job.bin > result.bin
+    bench/revm-job/target/release/revm-job --batch        # many jobs, one process (the fuzzer's oracle)
     bench/revm-job/target/release/revm-job --check-signers < job.bin     # text: recovered authority per tuple
 
 `--mutate` corrupts the result on purpose: `balance` adds 1 to the balance of
 the first existing account, `log` flips one bit of the first log, `status`
 turns an executed transaction into a rejection and a rejection into an empty
-success.
+success, `gas` adds 1 to the gas used by an included transaction, `output`
+flips one bit of its output (or gives it one byte when it has none).
+`--wrong-fork` runs the job under an older fork: an interpreter that is wrong
+on purpose, for the fuzzer's self-test.
+
+`--batch` serves many jobs from one process. Request: u32 little-endian
+length, then the job. Response: u8 kind, u32 little-endian length, then the
+bytes; kind 0 is a result, kind 1 the message of a job the stub could not run.
+Every job gets its own parsed job, state and EVM, and each response is
+flushed before the next request is read, so a failure belongs to exactly one
+job. `--mutate` and `--wrong-fork` also apply in batch mode.
+
+## The differential fuzzer (`fuzz.py`)
+
+    $PY harness/fuzz.py BINARY [--also BINARY2] --count N --seed S --jobs J --out DIR
+
+    # what was run against the development stand-ins:
+    $PY harness/fuzz.py ~/work/rustcheck/target/release/evm-rattle-rustcheck \
+        --also ~/work/rustcheck-fast/target/release/evm-rattle-rustcheck \
+        --count 200000 --seed 1 --jobs 8 --out ~/work/scratch/fuzz-dev
+
+Every case is a job whose transaction calls or creates generated code. Even
+case numbers come from the random-program generator, odd ones from the
+mutation generator (real jobs from the state-test fixtures and from
+`bench/jobs/*.job`, with the code of one contract mutated). BINARY gets one
+process per job; the oracle is revm through `bench/revm-job --batch`
+(`--oracle` names another stub). `DIR` must be empty or absent.
+
+A run is a pure function of the seed, the case numbers and the corpus of real
+jobs: the same seed and count give the same jobs whatever `--jobs` is. The
+report records the SHA-256 of the corpus; it changes when the fixtures or
+`bench/jobs` change (`--extra-jobs DIR` names another directory, an empty or
+missing one leaves the fixtures alone).
+
+### Verdicts
+
+In this order, one per case:
+
+* `error`: a side crashed, timed out, exited with a code that does not belong
+  to its status, wrote something that is not a result, or answered MALFORMED.
+  Never dropped: counted, listed, and the job saved under `DIR/errors/`.
+* internal fault: BINARY answered UNSUPPORTED with reason `internal-fault`.
+  Counted as a **mismatch** (signature `internal-fault`), not as unsupported.
+* `unsupported`: a side answered UNSUPPORTED with another reason. Counted per
+  side and reason, not compared.
+* `mismatch`: status, `gas_used` or `output` differ. REJECTED on both sides
+  is a match whatever the reasons (reason strings are never compared).
+* `extended mismatch`: those three agree, but the logs (compared in order) or
+  the post-state accounts differ. Accounts are compared as the set of
+  existing accounts with nonce, balance, code and storage; an account
+  reported with `exists` 0 and an account not reported are the same thing.
+* `known revm deviation`: a mismatch or extended mismatch where the
+  executable specification, run on that very job, gives exactly BINARY's
+  answer **and** the case fits a named class (`KNOWN_REVM_DEVIATIONS` in
+  `fuzz.py`; one class so far, `empty-account-left-alone`). Counted per class
+  and reported separately; without the specification's confirmation the case
+  stays a mismatch.
+* `match`.
+
+With `--also BINARY2`, every case additionally requires BINARY2's exit code
+and output bytes to equal BINARY's: a `variant mismatch`, independent of the
+verdict.
+
+Exit code 0 only when mismatches, extended mismatches, variant mismatches and
+errors are all zero (known revm deviations and unsupported cases do not make
+a run fail); 1 otherwise; 2 for a usage problem.
+
+### Output
+
+`DIR/report.json`: seed, count, the binaries and their SHA-256, the corpus,
+per-generator counts, matches, mismatches, extended and variant mismatches,
+known deviations per class, what the specification said about each
+disagreement, unsupported cases per side and reason, errors per kind, status
+pairs, the oracle's halt and rejection reasons, mismatch signatures, wall
+time, and one line per saved case.
+
+For every mismatch `DIR/mismatches/<case>.job` (the job), `<case>.binary.txt`
+and `<case>.oracle.txt` (both results decoded in full), `<case>.spec.txt`
+(the specification's result, when it ran) and `<case>.diff.txt` (what
+differs and which side the specification agrees with). Extended mismatches go
+to `DIR/extended/`, variant mismatches to `DIR/variant/` (with
+`<case>.also.txt`), errors to `DIR/errors/`, examples of known deviations to
+`DIR/known/<class>/`. A case is named `r0000042` (random) or `m0000043`
+(mutated) after its number.
+
+### Looking at a case
+
+    $PY harness/fuzz.py BINARY --replay DIR/mismatches/r0000042.job --verbose   # verdict, both results, the specification's
+    $PY harness/fuzz.py --emit 42 --seed 1 --out /tmp/case.job                  # the job of a case, without running it
+    $PY harness/evmfmt.py /tmp/case.job --full
+    $PY harness/specrun.py /tmp/case.job --full                                 # what the specification answers
+    $PY harness/fuzzreduce.py BINARY DIR/mismatches/r0000042.job                # shrink it; writes r0000042.min.job
+
+`specrun.py` runs `ethereum.forks.osaka` from `~/work/execution-specs/src`
+unmodified, except that it substitutes the job's sender and signers for
+signature recovery (FORMAT.md's convention), keeping the specification's
+range checks. It needs the packages `spec256k1`, `py-ecc`, `cryptography` and
+`platformdirs` in the venv. `--no-spec` runs the fuzzer without it.
+
+`fuzzreduce.py` keeps the verdict and its signature while it drops accounts,
+storage, calldata and access-list entries, cuts and deletes instructions,
+replaces instructions by JUMPDESTs and zeroes PUSH constants.
+
+### Self-test
+
+    $PY harness/fuzz.py --self-test --count 4000 --seed 11 --jobs 8
+
+Runs the fuzzer against binaries that are wrong on purpose and checks that
+each is caught, with the exact count where one is known: the stub unchanged
+(nothing reported), `--mutate gas`, `output`, `status` (mismatches),
+`balance`, `log` (extended mismatches), `--also` with a mutated second binary
+(variant mismatches), revm under Prague and under Cancun (`--wrong-fork`: a
+wrong interpreter rather than a corrupted result), `false` and `cat` as the
+binary (errors), and the specification as arbiter of a corrupted run (it must
+side with revm every time). About two minutes.
+
+### Coverage
+
+    $PY harness/fuzzcov.py --count 4000 --seed 1 --jobs 8
+
+Runs a sample of cases through the specification with its tracer on and
+prints, per generator, which opcodes were executed (and which never), the
+precompiles entered, the exceptions raised inside frames and the call depth
+reached.

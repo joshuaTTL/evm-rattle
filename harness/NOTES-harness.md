@@ -306,3 +306,193 @@ itself in that case (it has the curve code) and passes both.
 * Nothing was sent off the server. Downloads: the pip packages listed in
   `bench/sources.txt`. The stub's build logs show no crate download (it
   built from the cargo cache with revm's lock file).
+
+## 9. The differential fuzzer (`fuzz.py`, second task)
+
+All runs in this section: build server, 2026-12-19, 8 workers, `nice -n 10`,
+compiler bootstrap running beside them. BINARY was the lead's development
+stand-in `~/work/rustcheck/target/release/evm-rattle-rustcheck` (sha256
+4e099b78…) with `--also ~/work/rustcheck-fast/target/release/evm-rattle-rustcheck`
+(2f0f74fa…); oracle `bench/revm-job/target/release/revm-job` (ff16d0c9…). The
+binaries had the same hashes before and after the runs. **These are
+development numbers, not results; nothing of them is in `bench/results`.**
+The log of the runs is `~/logs/fuzz-final.log`, the script `/tmp/fuzz-final.sh`.
+
+### Recorded runs
+
+| What | Command | Result |
+| --- | --- | --- |
+| dev run | `fuzz.py DEV --also FAST --count 200000 --seed 1 --jobs 8 --out ~/work/scratch/fuzz-dev` | 200,000 cases (100,000 random, 100,000 mutated): **197,511 match, 0 mismatch, 0 extended mismatch, 0 variant mismatch, 0 error**, 268 known revm deviation (`empty-account-left-alone`; the specification agreed with the binary in all 268), 2,221 unsupported (1.1 %); 117.8 s; exit 0 |
+| the same run made earlier, before the lead rebuilt the stand-ins | same | the same counts; 133.3 s |
+| 100,000 cases with `--also` | `… --count 100000 --seed 2 …` | 98,752 match, 0 mismatch, 0 extended, 0 variant, 0 error, 126 known, 1,122 unsupported; **67.1 s** |
+| 100,000 cases without `--also` | same without `--also` | the same counts; **47.2 s** |
+| determinism | `--count 6000 --seed 77` with `--jobs 8` and with `--jobs 3` | the two reports are equal apart from `jobs` and the wall time; `--emit` of cases 0, 1, 4321, 4322 twice: same bytes |
+| self-test | `fuzz.py --self-test --count 4000 --seed 11 --jobs 8` | passed, see below; about 2 minutes |
+| coverage | `fuzzcov.py --count 4000 --seed 1 --jobs 8 --limit 5` | random: 149 of the 149 opcodes of `ethereum.forks.osaka` executed, 10.1 million opcodes, deepest call 457, 7 of 2,000 cases cut off; mutated: 149 of 149, 8.6 million, deepest call 241, 6 cut off |
+| stub, full suite, after adding `--batch`, `--wrong-fork`, `--mutate gas/output` | `run.py bench/revm-job/target/release/revm-job --jobs 8` | pass 14,661, fail 0, unsupported 3, harness-error 0 (70.4 s on the busier machine): unchanged |
+| unit tests | `python -m unittest discover -s harness/tests` | 59 tests, OK |
+
+Unsupported in the dev run, all from the binary: `precompile-bls12-381` 824,
+`precompile-ecrecover` 786, `precompile-bn254-mul` 167, `precompile-p256verify`
+167, `precompile-bn254-pairing` 147, `precompile-bn254-add` 72,
+`precompile-kzg-point-evaluation` 58. Status pairs (binary/oracle) of the
+compared cases: random SUCCESS 49,341, REVERT 8,897, HALT 33,147, REJECTED
+7,257; mutated SUCCESS 57,774, REVERT 1,516, HALT 39,312, REJECTED 535. 26,399
+cases emitted logs; mean gas used 2.36 million.
+
+Self-test (4,000 cases; 3,835 of them included by revm, 165 rejected, 531
+with logs): stub unchanged 0/0/0, exit 0; `--mutate gas` 3,835 mismatches;
+`--mutate output` 3,835; `--mutate status` 4,000; `--mutate balance` 3,835
+extended; `--mutate log` 531 extended; `--also` with `--mutate gas` 3,835
+variant mismatches; `--wrong-fork prague` 371 mismatches; `--wrong-fork
+cancun` 875 mismatches and 15 extended; `false` and `cat` as the binary 200
+errors of 200 each; the specification as arbiter of 200 `--mutate gas` cases
+sided with revm in all 192 mismatches. Every count is the one the self-test
+predicts from the clean run, and it fails if one is off.
+
+### The one disagreement found, and who is right
+
+There was exactly one cause of disagreement between the development
+interpreter and revm, and in it **revm departs from the Osaka executable
+specification; the interpreter follows it**. It is recorded as the known revm
+deviation class `empty-account-left-alone` and counted separately (268 of
+200,000 cases; the generator was not changed to avoid it, only made to
+produce such pre-states in about 3 % of random jobs instead of 13 %).
+
+* Minimal job: `harness/tests/data/fuzz/empty-account-left-alone.job` (made by
+  hand; `fuzzreduce.py` reduces a fuzz case to the same shape). Pre-state: a
+  funded sender and an account `0xe0a0…0e0a` with nonce 0, balance 0, no
+  code, no storage. Transaction: legacy, to that account, value 0, no data,
+  gas 21,000.
+* All three agree on status SUCCESS, gas 21,000, no output, no logs, the
+  sender's balance and nonce.
+* The specification and the interpreter: `0xe0a0…0e0a` still exists (empty)
+  after the transaction. revm: it does not exist.
+* Specification (`~/work/execution-specs`, tests@v21.0.3,
+  `src/ethereum/forks/osaka`): a message moves ether only
+  `if message.should_transfer_value and message.value != 0:`
+  (`vm/interpreter.py` line 264); an empty account is destroyed only by
+  `modify_state` after a write to it (`state_tracker.py` lines 484 to 496:
+  "If, after modification, the account exists and has zero nonce, empty code,
+  and zero balance, it is destroyed"); there is no set of touched accounts
+  anywhere in the fork (`grep -rn touched forks/osaka` finds nothing), and
+  the end of `process_transaction` (`fork.py` lines 951 to 958) writes only
+  to the sender and the coinbase and deletes `accounts_to_delete`. A
+  zero-value call therefore does not write to the callee, and it stays.
+* revm v120: `crates/handler/src/frame.rs` line 186, "Target will get touched
+  even if balance transferred is zero", and
+  `crates/database/src/states/cache.rs` lines 247 to 254, "when empty account
+  is touched it needs to be removed from database. EIP-161 state clear".
+* Such an account cannot exist on mainnet (EIP-7523), so this never shows on
+  a real chain, and no fixture of the suite depends on it (revme passes all
+  of them). The fuzzer can build it because a job's pre-state is arbitrary.
+* The class is narrow on purpose (`_empty_account_left_alone` in `fuzz.py`):
+  status, gas, output and logs agree; every differing account is empty in the
+  job's pre-state, unchanged in the binary's result and absent from revm's;
+  **and** the specification, run on that very job, gives the binary's answer
+  in every compared field. Without that confirmation (`--no-spec`, or the
+  specification could not run or took more than 180 s) the case is an
+  ordinary extended mismatch. So a binary that kept an empty account where
+  the specification deletes it (for example a zero-fee coinbase, which
+  `create_ether` writes) would still be reported.
+
+No other mismatch, extended mismatch, variant mismatch or error occurred in
+any run against the development interpreter (the runs above, and about
+120,000 cases in the runs made while tuning the generators, where the same
+cause was the only one). I did not expect that and looked for a reason on
+the fuzzer's side: the self-test (the Prague and Cancun runs in particular,
+which are wrong interpreters rather than corrupted results: 9 % and 22 % of
+cases caught), the coverage figures above, and a check of the arbiter (720
+fixture jobs, specification against revm: all equal) say the fuzzer does
+see differences when they are there.
+
+### Decisions
+
+* **Case = f(seed, number, corpus).** `random.Random("evm-rattle-fuzz/<seed>/<i>")`
+  per case; even numbers random programs, odd numbers mutated ones, so the
+  split is exactly half. Work is cut into fixed chunks of 100 case numbers,
+  so `--jobs` changes nothing but the wall time.
+* **The corpus is part of the input.** Real jobs for the mutation generator:
+  up to 12 post entries without `expectException` per fixture file, each at
+  most 16 KiB as a job (4,755 jobs), fixture jobs about the curve
+  precompiles kept apart and picked for 2 % of mutated cases (971), and
+  every `bench/jobs/*.job` (12 today, picked for 2.5 %). Entries with an
+  authorization without signer are left out; `has_signature` is set to 0 and
+  `repeat` to 1. The report has the corpus's SHA-256; when `bench/jobs` or
+  the fixtures change, the same seed gives other mutated cases. Cached in
+  `harness/out/fuzz-corpus-*.pkl`, keyed by the file list with sizes and
+  mtimes.
+* **Oracle in batch mode.** One stub process per worker
+  (`revm-job --batch`), because a KZG job costs 2.6 s of setup per process
+  and 200,000 spawns cost more than the work. Isolation: nothing is shared
+  between jobs inside the stub; each response is flushed before the next
+  request is read; a stub that dies or stalls is an error for the job it was
+  given and a new process serves the next one (unit tests: a malformed job
+  between good ones, a killed process, a stalled one). The build has
+  `panic = "abort"`, so a panic in revm is such a death. Batch output equals
+  the single-process output byte for byte (unit test, and the self-test's
+  clean run).
+* **What is compared.** Status, `gas_used`, `output` exactly. Reasons never.
+  Logs in order (stricter than "as sets": a different order is a different
+  receipt). Accounts as the map of existing accounts to (nonce, balance,
+  code, storage); `exists` 0 and "not listed" are equal, because the stub
+  lists every account revm loaded and an interpreter need not. An extended
+  mismatch is counted only when status, gas and output agree; when they do
+  not, the case is a mismatch and its diff file lists the log and account
+  differences too.
+* **Unsupported share** 1.1 %: an address operand of a random program is a
+  curve precompile with probability 0.25 %; curve fixtures are 2 % of the
+  mutated cases. They are not excluded.
+* **`internal-fault`** (lead's change): UNSUPPORTED with that reason from the
+  binary is a mismatch with signature `internal-fault` in `fuzz.py` (and
+  `internal_faults_among_mismatches` in the report), and a `fail` of kind
+  `internal-fault` in `run.py`, with or without `expectException`. The exit
+  code still has to be 2. Any other reason is unsupported as before. Unit
+  tests in both files. FORMAT.md not touched.
+* **Errors**: timeout (30 s per job and side by default), death by signal,
+  an exit code other than 0, 2, 3, an exit code that does not match the
+  status, output that does not decode, MALFORMED from either side, a stub
+  failure, and a generator exception. All counted, listed, saved.
+* **The arbiter** (`specrun.py`) runs the specification as it is; it replaces
+  three module attributes while it runs: `fork.recover_sender` and
+  `eoa_delegation.recover_authority` (the specification's own range checks,
+  then the job's sender or signer: FORMAT.md's convention), and
+  `fork.process_message_call` (wrapped, to read `return_data` and `error`,
+  which `process_transaction` does not return). Block hashes the job does
+  not list are zero. Not run: `has_signature` 2, an authorization without
+  signer whose range checks pass, values that do not fit the specification's
+  types. It is asked only about disagreements (about one second each).
+  Checked against revm on 720 fixture jobs (600 plain, 120 curve): all equal
+  in status, gas, output, logs and accounts; and against the fixtures' own
+  roots in a unit test.
+* **Packages** for the arbiter were pip-installed into `~/work/venv`
+  (`spec256k1`, `py-ecc`, `cryptography`, `platformdirs`; list in
+  `bench/sources.txt`). pip first moved `typing_extensions` to 4.16; I put it
+  back to 4.15.0, which `ethereum-types` pins. pip now reports that pydantic
+  (pulled in by py-ecc's dependencies) wants 4.16; everything imports and
+  all tests pass.
+* **Random programs** are built from statements that keep the stack balanced
+  (stores, expressions, copies, logs, calls, creates, ifs, loops, precompile
+  calls with well-shaped input, zero-size operations with huge offsets,
+  jumps over junk that contains JUMPDEST bytes inside PUSH data). The
+  contract the transaction enters is "tame" in 90 % of jobs (huge offsets,
+  stray opcodes and jumps to constants are rare) and the contracts it calls
+  are mostly "wild", because a frame that halts takes all its gas with it and
+  a transaction that halts at the top compares almost nothing. Tuning went
+  from 14 % of random cases ending in SUCCESS to 49 % (plus 9 % REVERT);
+  the causes found on the way: junk that swallowed the next JUMPDEST, init
+  code that halts (63/64 of the creator's gas), calls that forward all gas
+  to a callee that halts, gas limits too small for 20 statements.
+  About a fifth of the gas limits are within 200,000 of the intrinsic cost
+  on purpose, 2 % exactly at it.
+* **Mutations**: bit flip, byte set, opcode substitution (same stack effect
+  60 % of the time), insertion (a balanced snippet 65 % of the time), deletion
+  of instruction runs, splice from another contract, duplication, a PUSH cut
+  off at the end of the code, PUSH constant replaced; 1 to 5 mutations per
+  case; sometimes the calldata, the gas limit or the value as well.
+* **`--wrong-fork`** in the stub is there only as a wrong interpreter for the
+  self-test; `FORK` is Osaka unless the flag is given.
+* **Not done**: the fuzzer does not use `repeat` above 1, transactions of
+  `has_signature` 2, or authorizations without signer (both sides would
+  answer differently by design). It does not generate MALFORMED jobs.
+* The date in the log lines is the server's (2026-12-19).

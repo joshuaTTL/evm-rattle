@@ -14,8 +14,11 @@ Each entry is exactly one of:
                  built from the result's account list and the logs hash both
                  equal the fixture's `hash` and `logs`.
                  With expectException: status 3 (REJECTED).
-  fail           the binary answered and the answer is wrong.
-  unsupported    status 4, counted per reason.
+  fail           the binary answered and the answer is wrong. That includes
+                 status 4 with reason `internal-fault`: a check inside the
+                 interpreter that cannot fail did fail, so there is no answer
+                 (kind `internal-fault`).
+  unsupported    status 4 with any other reason, counted per reason.
   harness-error  anything else: crash, timeout, malformed output, exit code
                  that does not match the status, status 5, or the converter
                  could not build a job.
@@ -49,6 +52,8 @@ DEFAULT_FIXTURES = os.environ.get(
     os.path.expanduser("~/work/fixtures/fixtures/state_tests/for_osaka"),
 )
 CLASSES = ("pass", "fail", "unsupported", "harness-error")
+# The one UNSUPPORTED reason that is a failure and not "out of scope".
+INTERNAL_FAULT = "internal-fault"
 CHUNK = 12  # entries per worker task (small: a few entries take seconds)
 
 
@@ -184,6 +189,15 @@ def classify(entry, returncode, stdout, stderr):
             res,
         )
     if status == 4:
+        if res["reason"] == INTERNAL_FAULT:
+            # Not "out of scope": the interpreter gave up on a job it should
+            # have answered. Always a failure, whatever the fixture expects.
+            return (
+                "fail",
+                {"status": status, "reason": res["reason"], "kind": INTERNAL_FAULT,
+                 "cause": INTERNAL_FAULT},
+                res,
+            )
         return "unsupported", {"reason": res["reason"]}, res
 
     info = {"status": status, "reason": res["reason"]}
@@ -340,6 +354,9 @@ def describe_failure(eid, rel, test, entry, cls, info, res):
             len(res["accounts"]),
         )
     )
+    if info.get("kind") == INTERNAL_FAULT:
+        out.append("  the interpreter reported an internal fault: it gave no answer to compare")
+        return "\n".join(out)
     expect = entry.get("expectException")
     if expect is not None:
         out.append("  fixture expects the transaction to be rejected: %s" % expect)
