@@ -212,6 +212,19 @@ Times are UTC, read with `date` on the server.
   frame host, `Unwinds` frame host, `Aborts` exit host) and SLOAD, TLOAD, TSTORE, SELFBALANCE
   and `access_cost` equal their specification functions of the old frame and host. 14 planted
   bugs refused, among them a cold slot and a cold account charged as warm.
+- 18:56 Rules of the host instructions merged (commit 6217084; proved build exit 0, binary
+  e6a2bbaa…, suite 11,990 pass): the SSTORE gas and refund rule, the gas of LOG, SELFDESTRUCT,
+  CREATE/CREATE2 and the calls' extra cost, the code-deposit rule and the CREATE/CREATE2
+  address formulas (RLP and Keccak) are small pure functions equal to plain definitions in
+  `reference/specs/Rules.antt`; the addresses were also checked by computation against the
+  Python specification's answers for six cases. 21 planted bugs refused. Changes of behaviour
+  the helper made to get one function per rule, none visible in a result: SSTORE calls
+  `add_refund` and `remove_refund` once each (possibly with 0); SELFDESTRUCT reads the balance
+  once, before the charge; CALL asks `is_alive` also for a zero value. The handlers themselves
+  still have no contract, so a wiring mistake in them is caught by tests only for now (the
+  helper checked one: the two refunds swapped fails 2,365 tests).
+  One conflict at the merge (`access_cost`): kept both sides, its two clauses still prove.
+
 
 
 
