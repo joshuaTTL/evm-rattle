@@ -15,7 +15,11 @@ from Rattle.host.specs.State use values, with_value, zero as zero_word, zeroed
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop, drop_next, take_next
 from native.List use drop_of_length-le
 from Rattle.host.specs.State use changed_slot, fresh_slot, same, slot_position, stored, stored_original, stored_warm, with_slot
-from Rattle.host.types use Slot, Transient-Type
+from Rattle.host.types use Account, Host, Slot, Transient-Type
+from Rattle.host.specs.Accounts use account_position
+from Rattle.host.specs.Journal use restored, unwound, unwound_once
+from Rattle.core.specs.Lemmas.Unsafe.Elements use written_next
+from native.List use drop-set_of_lt, take-append-drop
 from Rattle.host.specs.State use transient_position, transient_value, with_transient_entry, with_transient_value, written_transient
 from Rattle.u256.types use U256
 from std.Path use ap, subst, sym, ◌∙◌
@@ -204,3 +208,47 @@ entry_value_at (entry ∷ rest) address key found has =
       let next = with_entry_next entry rest address key miss in
       grind (next, entry_value_at rest address key found (grind (next)))
   ]
+
+-- ---- Putting values back
+
+-- No values: the slots are as they were.
+pub restored_nil : (slots : List Slot) → restored slots [] ≡ slots
+restored_nil [] = refl
+restored_nil (slot ∷ rest) = refl
+
+-- The slot at `i` gets the next value.
+pub restore_some : (slots : List Slot) (i : ℕ) (slot : Slot) (value : U256) (more : List U256) →
+  get_elem? slots i ≡ Some slot →
+  take i slots ++ restored (drop i slots) (value ∷ more)
+    ≡ take (i + 1) (set slots i (with_value slot value)) ++ restored (drop (i + 1) (set slots i (with_value slot value))) more
+restore_some slots i slot value more has =
+  let fits = at_bound slots i has in
+  let cut = drop_next slots i has in
+  let written = written_next slots i (with_value slot value) fits in
+  let after = drop-set_of_lt (i + 1) slots i (with_value slot value) (grind) in
+  grind (cut, written, after, append_assoc (take i slots) (with_value slot value ∷ []) (restored (drop (i + 1) slots) more))
+
+-- There is no slot at `i`: the next value is dropped.
+pub restore_none : (slots : List Slot) (i : ℕ) (value : U256) (more : List U256) → length slots ≤ i →
+  take i slots ++ restored (drop i slots) (value ∷ more) ≡ take (i + 1) slots ++ restored (drop (i + 1) slots) more
+restore_none slots i value more past =
+  grind (take_of_length-le slots {i = i} past, take_of_length-le slots {i = i + 1} (grind),
+    drop_of_length-le slots {i = i} past, drop_of_length-le slots {i = i + 1} (grind))
+
+-- No values are left.
+pub restore_done : (slots : List Slot) (i : ℕ) → take i slots ++ restored (drop i slots) [] ≡ slots
+restore_done slots i = grind (restored_nil (drop i slots), take-append-drop i slots)
+
+-- ---- Going back
+
+-- Undoing `count` entries is undoing one and then the others.
+pub unwound_next : (count : ℕ) (h : Host) → 0 < count → unwound count h ≡ unwound (count - 1) (unwound_once h)
+unwound_next zero h some = grind
+unwound_next (suc count) h some = grind
+
+-- ---- Finding an account
+
+-- The place of an address is at most the number of accounts.
+pub account_within : (accounts : List Account) (address : U256) → account_position accounts address ≤ length accounts
+account_within [] address = grind
+account_within (account ∷ rest) address = grind (account_within rest address)

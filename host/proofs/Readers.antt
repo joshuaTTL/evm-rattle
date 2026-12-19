@@ -1,0 +1,210 @@
+-- Reading an account.
+from RattleGenerated.Prelude use ThisTarget
+mod Readers {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.host.crate.needs {𝓁} as goal
+from Rattle.host.crate.proofs.Lists use absent_at, kept_at, position_within
+
+-- Each reader gives a field of the account, and sets `fault` when there is no such account.
+
+pub impl-Host-exists-returns : goal.impl-Host-exists-returns-goal
+impl-Host-exists-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-exists-returns-clause-host : goal.impl-Host-exists-returns-clause-host-goal
+impl-Host-exists-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-is_blank-returns : goal.impl-Host-is_blank-returns-goal
+impl-Host-is_blank-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-is_blank-returns-clause-host : goal.impl-Host-is_blank-returns-clause-host-goal
+impl-Host-is_blank-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-is_alive-returns : goal.impl-Host-is_alive-returns-goal
+impl-Host-is_alive-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-is_alive-returns-clause-host : goal.impl-Host-is_alive-returns-clause-host-goal
+impl-Host-is_alive-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-is_deployable-returns : goal.impl-Host-is_deployable-returns-goal
+impl-Host-is_deployable-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-is_deployable-returns-clause-host : goal.impl-Host-is_deployable-returns-clause-host-goal
+impl-Host-is_deployable-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-code_len-returns : goal.impl-Host-code_len-returns-goal
+impl-Host-code_len-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-code_len-returns-clause-host : goal.impl-Host-code_len-returns-clause-host-goal
+impl-Host-code_len-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-code-returns : goal.impl-Host-code-returns-goal
+impl-Host-code-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-code-returns-clause-host : goal.impl-Host-code-returns-clause-host-goal
+impl-Host-code-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-is_created-returns : goal.impl-Host-is_created-returns-goal
+impl-Host-is_created-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-is_created-returns-clause-host : goal.impl-Host-is_created-returns-clause-host-goal
+impl-Host-is_created-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-has_slot-returns : goal.impl-Host-has_slot-returns-goal
+impl-Host-has_slot-returns known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+
+pub impl-Host-has_slot-returns-clause-host : goal.impl-Host-has_slot-returns-clause-host-goal
+impl-Host-has_slot-returns-clause-host known =
+  elim known.match-get.branch [
+    inl way ↦
+      let got = rw way.in-Some.is at known.get.ensures.value in
+      grind (with_elements, got.0, got.1)
+  | inr way ↦
+      let none = rw way.in-None.is at known.get.ensures.value in
+      let gone = absent_at known.deref.result.now known.args.index none in
+      grind (with_elements, gone)
+  ]
+

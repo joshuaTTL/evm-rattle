@@ -1,0 +1,168 @@
+-- What the specification functions of accounts say together: the readers leave the host alone,
+-- and what was written is read back. Another crate imports these from
+-- `Rattle.host.specs.Lemmas.Accounts`.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.host.specs.State use
+    balance, blank, checked, cleared, header, nonce, same, set_balance, settled, with_balance, with_fault
+from Rattle.host.specs.State use zero as zero_word
+from Rattle.host.specs.Journal use with_code, with_created
+from Rattle.host.specs.Accounts use
+    absent, account_position, code, code_hash, code_len, destroy_account, destroy_journal, emptied, exists, find,
+    hashed, index_of, is_created, load_account, loaded, mark_created, set_code, with_account, with_hash
+from Rattle.host.types use Account, Code, Entry, Host
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back
+from Rattle.keccak.specs.Keccak use keccak256
+from Rattle.u256.types use U256
+
+-- ---- The readers
+
+-- A reader leaves the host alone when the index is in range.
+pub checked_in_range : (h : Host) (index : ℕ) → index < length h.accounts → checked h index ≡ h
+checked_in_range h index fits =
+  let it = has_some h.accounts index fits in
+  grind (it.1)
+
+-- In any case it changes nothing but `fault`, which it sets when the index is out of range.
+pub checked_is : (h : Host) (index : ℕ) →
+  checked h index ≡ with_fault h (cond (ltb index (length h.accounts)) h.fault true)
+checked_is h index =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦ grind (checked_in_range h index fits)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- ---- What settling and clearing keep
+
+pub settled_code : (index : ℕ) (a : Account) (journal : List Entry) → (settled index a journal).0.code ≡ a.code
+settled_code index a journal = grind
+
+pub settled_hashed : (index : ℕ) (a : Account) (journal : List Entry) →
+  ((settled index a journal).0.hashed ≡ a.hashed) × ((settled index a journal).0.code_hash ≡ a.code_hash)
+settled_hashed index a journal = grind
+
+-- A settled account exists exactly when it is not empty.
+pub settled_exists : (index : ℕ) (a : Account) (journal : List Entry) → (settled index a journal).0.exists ≡ not (blank a)
+settled_exists index a journal = grind
+
+-- ---- Code
+
+-- After `set_code`, `code` reads the new code of that account.
+pub code_after_set : (h : Host) (index : ℕ) (bytes : List ℕ) → index < length h.accounts →
+  code (set_code h index bytes) index ≡ bytes
+code_after_set h index bytes fits =
+  let it = has_some h.accounts index fits in
+  let journal = (h.journal ++ header index it.0 ∷ []) ++ Code index it.0.code ∷ [] in
+  let after = (settled index (with_code it.0 bytes) journal).0 in
+  grind (it.1, at_set_same h.accounts index after fits, settled_code index (with_code it.0 bytes) journal)
+
+-- And `code_hash` gives Keccak-256 of the new code.
+pub code_hash_after_set : (h : Host) (index : ℕ) (bytes : List ℕ) → index < length h.accounts →
+  code_hash (set_code h index bytes) index ≡ keccak256 bytes
+code_hash_after_set h index bytes fits =
+  let it = has_some h.accounts index fits in
+  let journal = (h.journal ++ header index it.0 ∷ []) ++ Code index it.0.code ∷ [] in
+  let after = (settled index (with_code it.0 bytes) journal).0 in
+  grind (it.1, at_set_same h.accounts index after fits, settled_code index (with_code it.0 bytes) journal,
+    settled_hashed index (with_code it.0 bytes) journal)
+
+-- The account exists after `set_code` exactly when it is not empty with the new code.
+pub exists_after_set_code : (h : Host) (index : ℕ) (bytes : List ℕ) (a : Account) → get_elem? h.accounts index ≡ Some a →
+  exists (set_code h index bytes) index ≡ not (blank (with_code a bytes))
+exists_after_set_code h index bytes a has =
+  let fits = at_bound h.accounts index has in
+  let journal = (h.journal ++ header index a ∷ []) ++ Code index a.code ∷ [] in
+  let after = (settled index (with_code a bytes) journal).0 in
+  grind (has, at_set_same h.accounts index after fits, settled_exists index (with_code a bytes) journal)
+
+-- The same for `set_balance`.
+pub exists_after_set_balance : (h : Host) (index : ℕ) (value : U256) (a : Account) → get_elem? h.accounts index ≡ Some a →
+  exists (set_balance h index value) index ≡ not (blank (with_balance a value))
+exists_after_set_balance h index value a has =
+  let fits = at_bound h.accounts index has in
+  let journal = h.journal ++ header index a ∷ [] in
+  let after = (settled index (with_balance a value) journal).0 in
+  grind (has, at_set_same h.accounts index after fits, settled_exists index (with_balance a value) journal)
+
+-- Caching the hash changes neither the hash that is read next nor the code.
+pub code_hash_after_hashed : (h : Host) (index : ℕ) → code_hash (hashed h index) index ≡ code_hash h index
+code_hash_after_hashed h index =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      grind (it.1, at_set_same h.accounts index (with_hash it.0 (keccak256 it.0.code)) fits)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+pub code_after_hashed : (h : Host) (index other : ℕ) → code (hashed h index) other ≡ code h other
+code_after_hashed h index other =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let which : (other ≡ index) ⊎ (other ≢ index) = grind in
+      elim which [
+        inl here ↦ grind (it.1, at_set_same h.accounts index (with_hash it.0 (keccak256 it.0.code)) fits)
+      | inr there ↦ grind (it.1, at_set_other h.accounts index other (with_hash it.0 (keccak256 it.0.code)) there)
+      ]
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- ---- The created flag
+
+-- After `mark_created`, the account is marked.
+pub created_after_mark : (h : Host) (index : ℕ) → index < length h.accounts →
+  is_created (mark_created h index) index ≡ true
+created_after_mark h index fits =
+  let it = has_some h.accounts index fits in
+  grind (it.1, at_set_same h.accounts index (with_created it.0 true) fits)
+
+-- ---- Destroying
+
+-- After `destroy_account`, the account does not exist and reads as empty.
+pub gone_after_destroy : (h : Host) (index : ℕ) → index < length h.accounts →
+    (exists (destroy_account h index) index ≡ false)
+  × (nonce (destroy_account h index) index ≡ 0)
+  × (balance (destroy_account h index) index ≡ zero_word)
+  × (code_len (destroy_account h index) index ≡ 0)
+gone_after_destroy h index fits =
+  let it = has_some h.accounts index fits in
+  let after = (cleared index (emptied it.0) (destroy_journal index it.0 h.journal)).0 in
+  grind (it.1, at_set_same h.accounts index after fits)
+
+-- ---- Finding and adding
+
+-- An account that is added at the end is where the address is found, when no account before it
+-- has the address.
+pub position_appended : (accounts : List Account) (address : U256) (a : Account) → same a.address address ≡ true →
+  account_position (accounts ++ a ∷ []) address ≡ account_position accounts address
+position_appended [] address a hit = grind
+position_appended (first ∷ rest) address a hit = grind (position_appended rest address a hit)
+
+pub position_within : (accounts : List Account) (address : U256) → account_position accounts address ≤ length accounts
+position_within [] address = grind
+position_within (first ∷ rest) address = grind (position_within rest address)
+
+-- The index that `index_of` returns is in range afterwards.
+pub index_in_range : (h : Host) (address : U256) → index_of h address < length (with_account h address).accounts
+index_in_range h address = grind (lengths, position_within h.accounts address)
+
+-- And `find` gives it afterwards.
+pub find_after_index_of : (h : Host) (address : U256) → find (with_account h address) address ≡ Some (index_of h address)
+find_after_index_of h address =
+  grind (lengths, position_within h.accounts address, position_appended h.accounts address (absent address) (grind))
+
+-- A loaded account exists, at the index that `load_account` returns.
+pub exists_after_load : (h : Host) (address : U256) (count : ℕ) (value : U256) (bytes : List ℕ) →
+  exists (load_account h address count value bytes) (length h.accounts) ≡ true
+exists_after_load h address count value bytes =
+  grind (with_elements, at_back h.accounts (loaded address count value bytes ∷ []) (length h.accounts) 0 (grind))

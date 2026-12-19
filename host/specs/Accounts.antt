@@ -1,0 +1,200 @@
+-- The accounts of the host: finding and adding them, reading them, their code, and destroying them.
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌
+from RattleGenerated.Prelude use None, Option, Some
+from Rattle.host.types use Account, Code, Created, Entry, Host, Slot
+from Rattle.host.specs.State use
+    blank, cleared, header, same, settled, slot_position, with_accounts, with_fault, with_journal, with_storage
+from Rattle.host.specs.State use zero as zero_word
+from Rattle.host.specs.Journal use account_changed, with_code, with_created
+from Rattle.keccak.specs.Keccak use keccak256
+from Rattle.u256.types use U256
+from native.Bool use eqb, leb, ltb
+from RattleGenerated.Prelude use not
+from native.List use get_elem?, length, replicate, set
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Making accounts
+
+-- The code hash of an account whose hash was never computed: 32 zero bytes.
+abbrev pub no_hash : List ℕ
+no_hash = replicate 32 0
+
+-- `absent`: an account that is not in the state.
+abbrev pub absent : U256 → Account
+absent address = record {
+  address = address; exists = false; nonce = 0; balance = zero_word; code = []; storage = []; warm = false;
+  created = false; code_hash = no_hash; hashed = false }
+
+-- `Host::new`: nothing at all.
+abbrev pub new : Host
+new = record {
+  accounts = []; logs = []; doomed = []; fault = false; refund_added = 0; refund_removed = 0; journal = [];
+  transient = [] }
+
+-- The account that `load_account` adds: it exists, and has no storage yet.
+abbrev pub loaded : U256 → ℕ → U256 → List ℕ → Account
+loaded address nonce balance code = record {
+  address = address; exists = true; nonce = nonce; balance = balance; code = code; storage = []; warm = false;
+  created = false; code_hash = no_hash; hashed = false }
+
+-- `load_account`: one more account, at the end. Its index is the number of accounts before.
+abbrev pub load_account : Host → U256 → ℕ → U256 → List ℕ → Host
+load_account h address nonce balance code = with_accounts h (h.accounts ++ loaded address nonce balance code ∷ [])
+
+-- The slot that `load_slot` adds: its value is also its value before the transaction.
+abbrev pub loaded_slot : U256 → U256 → Slot
+loaded_slot key value = record { key = key; value = value; original = value; warm = false }
+
+-- `load_slot`: one more slot at the end of the storage of the account. An index that is out of
+-- range sets `fault`.
+abbrev pub load_slot : Host → ℕ → U256 → U256 → Host
+load_slot h index key value =
+  account_changed (λ account. with_storage account (account.storage ++ loaded_slot key value ∷ [])) h index
+
+-- ---- Finding accounts
+
+-- Where the first account with the address is, and the number of accounts when there is none.
+abbrev pub account_position : List Account → U256 → ℕ
+account_position [] _ = 0
+account_position (account ∷ rest) address = cond (same account.address address) 0 (suc (account_position rest address))
+
+-- `find`: the index of the first account with the address, if there is one.
+abbrev pub find : Host → U256 → Option ℕ
+find h address =
+  cond (ltb (account_position h.accounts address) (length h.accounts)) (Some (account_position h.accounts address)) None
+
+-- What `index_of` returns: that index, or the index of the account that it adds.
+abbrev pub index_of : Host → U256 → ℕ
+index_of h address = account_position h.accounts address
+
+-- The host after `index_of`: an absent account of the address is added at the end when no account
+-- has the address.
+abbrev pub with_account : Host → U256 → Host
+with_account h address =
+  cond (ltb (account_position h.accounts address) (length h.accounts)) h
+    (with_accounts h (h.accounts ++ absent address ∷ []))
+
+-- ---- Reading an account. An index that is out of range reads as the second value.
+
+abbrev pub exists : Host → ℕ → Bool
+exists h index = elim (get_elem? h.accounts index) [ Some account ↦ account.exists | None ↦ false ]
+
+abbrev pub is_blank : Host → ℕ → Bool
+is_blank h index = elim (get_elem? h.accounts index) [ Some account ↦ blank account | None ↦ true ]
+
+abbrev pub is_alive : Host → ℕ → Bool
+is_alive h index = elim (get_elem? h.accounts index) [ Some account ↦ account.exists && not (blank account) | None ↦ false ]
+
+abbrev pub is_deployable : Host → ℕ → Bool
+is_deployable h index =
+  elim (get_elem? h.accounts index) [ Some account ↦ eqb account.nonce 0 && eqb (length account.code) 0 | None ↦ false ]
+
+abbrev pub has_slot : Host → ℕ → U256 → Bool
+has_slot h index key =
+  elim (get_elem? h.accounts index) [
+    Some account ↦ ltb (slot_position account.storage key) (length account.storage)
+  | None ↦ false
+  ]
+
+abbrev pub is_created : Host → ℕ → Bool
+is_created h index = elim (get_elem? h.accounts index) [ Some account ↦ account.created | None ↦ false ]
+
+abbrev pub code_len : Host → ℕ → ℕ
+code_len h index = elim (get_elem? h.accounts index) [ Some account ↦ length account.code | None ↦ 0 ]
+
+abbrev pub code : Host → ℕ → List ℕ
+code h index = elim (get_elem? h.accounts index) [ Some account ↦ account.code | None ↦ [] ]
+
+-- ---- The code hash and its cache
+
+-- The account with its hash known.
+abbrev pub with_hash : Account → List ℕ → Account
+with_hash a hash = record {
+  address = a.address; exists = a.exists; nonce = a.nonce; balance = a.balance; code = a.code;
+  storage = a.storage; warm = a.warm; created = a.created; code_hash = hash; hashed = true }
+
+-- What `code_hash` returns: the hash that the account holds when it says that it holds one, and
+-- Keccak-256 of its code otherwise.
+abbrev pub code_hash : Host → ℕ → List ℕ
+code_hash h index =
+  elim (get_elem? h.accounts index) [
+    Some account ↦ cond account.hashed account.code_hash (keccak256 account.code)
+  | None ↦ no_hash
+  ]
+
+-- The host after `code_hash`: an account that held no hash now holds Keccak-256 of its code.
+abbrev pub hashed : Host → ℕ → Host
+hashed h index =
+  elim (get_elem? h.accounts index) [
+    Some account ↦ cond account.hashed h (with_accounts h (set h.accounts index (with_hash account (keccak256 account.code))))
+  | None ↦ with_fault h true
+  ]
+
+-- ---- Writing an account
+
+-- `set_code`: the journal gets the header as it was and then the old code, the account gets the
+-- code (and holds no hash), and it is settled.
+abbrev pub set_code : Host → ℕ → List ℕ → Host
+set_code h index code =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      with_journal
+        (with_accounts h (set h.accounts index
+          (settled index (with_code account code) ((h.journal ++ header index account ∷ []) ++ Code index account.code ∷ [])).0))
+        (settled index (with_code account code) ((h.journal ++ header index account ∷ []) ++ Code index account.code ∷ [])).1
+  | None ↦ with_fault h true
+  ]
+
+-- `clear_storage`: `destroy_storage` of the account.
+abbrev pub clear_storage : Host → ℕ → Host
+clear_storage h index =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      with_journal (with_accounts h (set h.accounts index (cleared index account h.journal).0)) (cleared index account h.journal).1
+  | None ↦ with_fault h true
+  ]
+
+-- `mark_created`: nothing changes for an account that is marked. Another one is marked, and the
+-- journal gets the entry that undoes that.
+abbrev pub mark_created : Host → ℕ → Host
+mark_created h index =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      cond account.created h
+        (with_journal (with_accounts h (set h.accounts index (with_created account true))) (h.journal ++ Created index ∷ []))
+  | None ↦ with_fault h true
+  ]
+
+-- The account that `destroy_account` leaves before its storage is cleared: it does not exist, and
+-- has no nonce, no balance and no code. Code that was there takes the hash with it.
+abbrev pub emptied : Account → Account
+emptied a = record {
+  address = a.address; exists = false; nonce = 0; balance = zero_word;
+  code = cond (eqb (length a.code) 0) a.code []; storage = a.storage; warm = a.warm; created = a.created;
+  code_hash = a.code_hash; hashed = cond (eqb (length a.code) 0) a.hashed false }
+
+-- The journal of `destroy_account` before the storage is cleared: the header as it was, and the
+-- code if there was any.
+abbrev pub destroy_journal : ℕ → Account → List Entry → List Entry
+destroy_journal index a journal =
+  cond (eqb (length a.code) 0)
+    (journal ++ header index a ∷ [])
+    ((journal ++ header index a ∷ []) ++ Code index a.code ∷ [])
+
+-- `destroy_account`
+abbrev pub destroy_account : Host → ℕ → Host
+destroy_account h index =
+  elim (get_elem? h.accounts index) [
+    Some account ↦
+      with_journal
+        (with_accounts h (set h.accounts index (cleared index (emptied account) (destroy_journal index account h.journal)).0))
+        (cleared index (emptied account) (destroy_journal index account h.journal)).1
+  | None ↦ with_fault h true
+  ]
+
+-- `doom`: one more pending deletion, at the end.
+abbrev pub doom : Host → ℕ → Host
+doom h index = record {
+  accounts = h.accounts; logs = h.logs; doomed = h.doomed ++ index ∷ []; fault = h.fault;
+  refund_added = h.refund_added; refund_removed = h.refund_removed; journal = h.journal; transient = h.transient }
