@@ -2,6 +2,8 @@
 
 use crate::Outcome;
 
+ghost { from native.List use get_or };
+
 const IV: [u64; 8] = [
     0x6a09e667f3bcc908,
     0xbb67ae8584caa73b,
@@ -105,24 +107,69 @@ fn word_at(input: &[u8], start: usize) -> u64 {
     }
 }
 
-/// The precompiled contract at 0x09. Gives the gas left and the outcome.
-pub fn run(input: &[u8], gas: u64) -> (u64, Outcome) {
-    if input.len() != 213 {
+/// Whether the input has the one length that the contract takes: 213 bytes.
+fn length_ok(len: usize) -> bool
+    ensures value { result ≡ specs.blake2f_length_ok len }
+{
+    len == 213
+}
+
+/// The number of rounds: the first four bytes, the most significant first. `None` if the input
+/// has fewer than four bytes.
+fn rounds_of(input: &[u8]) -> Option<u32>
+    ensures value { elim result [ Some it ↦ (4 ≤ length input.now) × (it ≡ specs.blake2f_rounds input.now) | None ↦ length input.now < 4 ] }
+{
+    match input {
+        [r0, r1, r2, r3, ..] => Some(u32::from_be_bytes([*r0, *r1, *r2, *r3])),
+        _ => None,
+    }
+}
+
+/// The gas of `rounds` rounds.
+fn gas_of(rounds: u32) -> u64
+    ensures cost { result ≡ specs.blake2f_gas rounds }
+{
+    rounds as u64
+}
+
+/// Whether the final-block flag is 0 or 1.
+fn flag_ok(flag: u8) -> bool
+    ensures value { result ≡ specs.blake2f_flag_ok flag }
+{
+    flag <= 1
+}
+
+/// The final-block flag: the byte at 212, the last of an input of 213 bytes.
+fn flag_of(input: &[u8]) -> Option<u8>
+    ensures value { elim result [ Some it ↦ (212 < length input.now) × (it ≡ get_or input.now 212 0) | None ↦ length input.now ≤ 212 ] }
+{
+    match input.get(212) {
+        Some(flag) => Some(*flag),
+        None => None,
+    }
+}
+
+/// The precompiled contract at 0x09. Gives the gas left and the outcome. The clause says nothing
+/// of the output: the compression function has no specification here.
+pub fn run(input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures gas_left { elim (specs.blake2f_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
+{
+    if !length_ok(input.len()) {
         return (0, Outcome::Halt);
     }
-    let rounds = match input {
-        [r0, r1, r2, r3, ..] => u32::from_be_bytes([*r0, *r1, *r2, *r3]),
-        _ => return (0, Outcome::Halt),
+    let rounds = match rounds_of(input) {
+        Some(rounds) => rounds,
+        None => return (0, Outcome::Halt),
     };
-    let left = match gas.checked_sub(rounds as u64) {
+    let left = match gas.checked_sub(gas_of(rounds)) {
         Some(left) => left,
         None => return (0, Outcome::Halt),
     };
-    let flag = match input.get(212) {
-        Some(flag) => *flag,
+    let flag = match flag_of(input) {
+        Some(flag) => flag,
         None => return (0, Outcome::Halt),
     };
-    if flag > 1 {
+    if !flag_ok(flag) {
         return (0, Outcome::Halt);
     }
     let mut h = [0u64; 8];

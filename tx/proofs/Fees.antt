@@ -1,0 +1,64 @@
+-- The fee rules: the definitions of `specs/Fees.antt` in other words, and on known values. The
+-- default tactic proves every goal of the functions themselves.
+from RattleGenerated.Prelude use ThisTarget
+mod Fees {𝓁} ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.tx.specs.Fees use
+    blob_gas_fee, can_pay, effective_gas_price, gas_fee, gas_limit_too_low, max_gas_fee,
+    priority_fee, priority_fee_per_gas, total_blob_gas
+
+-- A fee-market transaction whose maximum fee covers the base fee pays
+-- `min(max_fee, base_fee + max_priority_fee)` for a unit of gas.
+pub fee_market_price : (gas_price max_fee max_priority_fee base_fee : ℕ) → base_fee ≤ max_fee →
+  effective_gas_price true gas_price max_fee max_priority_fee base_fee
+  ≡ Some (min max_fee (base_fee + max_priority_fee))
+fee_market_price gas_price max_fee max_priority_fee base_fee covered = grind
+
+-- Any other transaction whose gas price covers the base fee pays its gas price.
+pub legacy_price : (gas_price max_fee max_priority_fee base_fee : ℕ) → base_fee ≤ gas_price →
+  effective_gas_price false gas_price max_fee max_priority_fee base_fee ≡ Some gas_price
+legacy_price gas_price max_fee max_priority_fee base_fee covered = grind
+
+-- A maximum fee, or a gas price, below the base fee is refused.
+pub price_below_base : (gas_price max_fee max_priority_fee base_fee : ℕ) →
+  (max_fee < base_fee → effective_gas_price true gas_price max_fee max_priority_fee base_fee ≡ None)
+  × (gas_price < base_fee → effective_gas_price false gas_price max_fee max_priority_fee base_fee ≡ None)
+price_below_base gas_price max_fee max_priority_fee base_fee = (λ below. grind, λ below. grind)
+
+-- The effective gas price is never below the base fee, so the difference that the coinbase gets
+-- for a unit of gas does not stop at 0.
+pub price_covers_base : (fee_market : Bool) (gas_price max_fee max_priority_fee base_fee price : ℕ) →
+  effective_gas_price fee_market gas_price max_fee max_priority_fee base_fee ≡ Some price → base_fee ≤ price
+price_covers_base true gas_price max_fee max_priority_fee base_fee price same = grind
+price_covers_base false gas_price max_fee max_priority_fee base_fee price same = grind
+
+-- For a fee-market transaction that difference is the priority fee of `check_transaction`.
+pub coinbase_gets_priority_fee : (max_fee max_priority_fee base_fee : ℕ) →
+  priority_fee_per_gas (priority_fee max_fee max_priority_fee base_fee + base_fee) base_fee
+  ≡ priority_fee max_fee max_priority_fee base_fee
+coinbase_gets_priority_fee max_fee max_priority_fee base_fee = grind
+
+-- ---- The specification on known values
+
+-- Base fee 50. A maximum fee of 100 and a priority fee of 10 pay 60; a maximum fee of 55 caps
+-- the price; a maximum fee of 40 is refused. A legacy transaction pays its gas price, 70, and
+-- one at 40 is refused.
+pub prices : (effective_gas_price true 0 100 10 50 ≡ Some 60) × (effective_gas_price true 0 55 10 50 ≡ Some 55)
+  × (effective_gas_price true 0 40 10 50 ≡ None) × (effective_gas_price false 70 0 0 50 ≡ Some 70)
+  × (effective_gas_price false 40 0 0 50 ≡ None)
+prices = (refl, refl, refl, refl, refl)
+
+-- 131072 blob gas a blob, for type 3 only.
+pub blob_gas : (total_blob_gas 3 1 ≡ 131072) × (total_blob_gas 3 6 ≡ 786432) × (total_blob_gas 2 6 ≡ 0)
+blob_gas = (refl, refl, refl)
+
+-- 21000 gas at a maximum fee of 100, and for type 3 one blob at a maximum blob fee of 7 more.
+-- The balance has to cover that and the value. The gas limit has to reach the calldata floor.
+pub fees : (max_gas_fee 2 21000 100 131072 7 ≡ 2100000) × (max_gas_fee 3 21000 100 131072 7 ≡ 3017504)
+  × (can_pay 3017504 3017504 0 ≡ true) × (can_pay 3017504 3017504 1 ≡ false)
+  × (blob_gas_fee 131072 3 ≡ 393216) × (gas_fee 21000 60 ≡ 1260000) × (priority_fee_per_gas 60 50 ≡ 10)
+  × (gas_limit_too_low 21000 21000 21000 ≡ false) × (gas_limit_too_low 21049 21000 21050 ≡ true)
+fees = (refl, refl, refl, refl, refl, refl, refl, refl, refl)
