@@ -11,19 +11,49 @@ const K: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-/// The compression function, on one block of 64 bytes.
-fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
-    let mut w = [0u32; 64];
-    let mut t = 0;
-    while t < 16 {
-        w[t] = u32::from_be_bytes([block[4 * t], block[4 * t + 1], block[4 * t + 2], block[4 * t + 3]]);
-        t += 1;
+/// The word at `i`, or zero outside the slice.
+#[inline]
+fn at(words: &[u32], i: usize) -> u32 {
+    match words.get(i) {
+        Some(word) => *word,
+        None => 0,
     }
-    while t < 64 {
-        let s0 = w[t - 15].rotate_right(7) ^ w[t - 15].rotate_right(18) ^ (w[t - 15] >> 3);
-        let s1 = w[t - 2].rotate_right(17) ^ w[t - 2].rotate_right(19) ^ (w[t - 2] >> 10);
-        w[t] = w[t - 16].wrapping_add(s0).wrapping_add(w[t - 7]).wrapping_add(s1);
-        t += 1;
+}
+
+/// Sets the word at `i`, if there is one.
+#[inline]
+fn put(words: &mut [u32], i: usize, value: u32) {
+    if let Some(place) = words.get_mut(i) {
+        *place = value;
+    }
+}
+
+/// The first four bytes as a big-endian word. Zero if there are fewer.
+fn word_of(bytes: &[u8]) -> u32 {
+    match bytes {
+        [b0, b1, b2, b3, ..] => u32::from_be_bytes([*b0, *b1, *b2, *b3]),
+        _ => 0,
+    }
+}
+
+/// The compression function, on one block of 64 bytes.
+fn compress(state: &mut [u32; 8], block: &[u8]) {
+    let mut w = [0u32; 64];
+    let mut rest = block;
+    for t in 0..16usize {
+        put(&mut w, t, word_of(rest));
+        rest = match rest.get(4..) {
+            Some(after) => after,
+            None => rest,
+        };
+    }
+    for t in 16..64usize {
+        let w15 = at(&w, t.wrapping_sub(15));
+        let w2 = at(&w, t.wrapping_sub(2));
+        let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
+        let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
+        let next = at(&w, t.wrapping_sub(16)).wrapping_add(s0).wrapping_add(at(&w, t.wrapping_sub(7))).wrapping_add(s1);
+        put(&mut w, t, next);
     }
 
     let mut a = state[0];
@@ -34,11 +64,10 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
     let mut f = state[5];
     let mut g = state[6];
     let mut h = state[7];
-    let mut t = 0;
-    while t < 64 {
+    for t in 0..64usize {
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ (!e & g);
-        let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[t]).wrapping_add(w[t]);
+        let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(at(&K, t)).wrapping_add(at(&w, t));
         let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let maj = (a & b) ^ (a & c) ^ (b & c);
         let t2 = s0.wrapping_add(maj);
@@ -50,7 +79,6 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
         c = b;
         b = a;
         a = t1.wrapping_add(t2);
-        t += 1;
     }
     state[0] = state[0].wrapping_add(a);
     state[1] = state[1].wrapping_add(b);
@@ -62,56 +90,50 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
     state[7] = state[7].wrapping_add(h);
 }
 
+/// The last block or two of a message: what is left of it (fewer than 64 bytes), then 0x80,
+/// zeros, and `bits`, the eight bytes of the message's length in bits. Gives 64 or 128 bytes.
+pub fn padded(rest: &[u8], bits: [u8; 8]) -> Vec<u8> {
+    let mut last = Vec::new();
+    last.extend_from_slice(rest);
+    last.push(0x80u8);
+    let size = if rest.len() < 56 { 56 } else { 120 };
+    last.resize(size, 0u8);
+    last.extend_from_slice(&bits);
+    last
+}
+
 /// SHA-256 of `data`.
-pub fn sha256(data: &[u8]) -> [u8; 32] {
+pub fn sha256(data: &[u8]) -> Vec<u8> {
     let mut state: [u32; 8] =
         [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-    let len = data.len();
-    let mut block = [0u8; 64];
-    let mut offset = 0;
-    while len - offset >= 64 {
-        let mut i = 0;
-        while i < 64 {
-            block[i] = data[offset + i];
-            i += 1;
+    let mut rest = data;
+    // The whole blocks. What is left after them is shorter than a block.
+    loop {
+        match rest.split_at_checked(64) {
+            Some((block, after)) => {
+                compress(&mut state, block);
+                rest = after;
+            }
+            None => break,
         }
-        compress(&mut state, &block);
-        offset += 64;
     }
 
     // Padding: 0x80, zeros, and the length in bits as 8 big-endian bytes.
-    let rest = len - offset;
-    let mut i = 0;
-    while i < 64 {
-        block[i] = if i < rest { data[offset + i] } else { 0 };
-        i += 1;
-    }
-    block[rest] = 0x80;
-    if rest >= 56 {
-        compress(&mut state, &block);
-        let mut i = 0;
-        while i < 64 {
-            block[i] = 0;
-            i += 1;
+    let last = padded(rest, ((data.len() as u64) << 3).to_be_bytes());
+    match last.split_at_checked(64) {
+        Some((first, second)) => {
+            compress(&mut state, first);
+            if second.len() != 0 {
+                compress(&mut state, second);
+            }
         }
+        None => {}
     }
-    let bits = ((len as u64) << 3).to_be_bytes();
-    let mut i = 0;
-    while i < 8 {
-        block[56 + i] = bits[i];
-        i += 1;
-    }
-    compress(&mut state, &block);
 
-    let mut digest = [0u8; 32];
-    let mut i = 0;
-    while i < 8 {
-        let word = state[i].to_be_bytes();
-        digest[4 * i] = word[0];
-        digest[4 * i + 1] = word[1];
-        digest[4 * i + 2] = word[2];
-        digest[4 * i + 3] = word[3];
-        i += 1;
+    let mut digest = Vec::new();
+    let words: &[u32] = &state;
+    for &word in words {
+        digest.extend_from_slice(&word.to_be_bytes());
     }
     digest
 }

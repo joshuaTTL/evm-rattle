@@ -26,62 +26,83 @@ const SIGMA: [[usize; 16]; 10] = [
     [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
 ];
 
-fn g(v: &mut [u64; 16], a: usize, b: usize, c: usize, d: usize, x: u64, y: u64) {
-    v[a] = v[a].wrapping_add(v[b]).wrapping_add(x);
-    v[d] = (v[d] ^ v[a]).rotate_right(32);
-    v[c] = v[c].wrapping_add(v[d]);
-    v[b] = (v[b] ^ v[c]).rotate_right(24);
-    v[a] = v[a].wrapping_add(v[b]).wrapping_add(y);
-    v[d] = (v[d] ^ v[a]).rotate_right(16);
-    v[c] = v[c].wrapping_add(v[d]);
-    v[b] = (v[b] ^ v[c]).rotate_right(63);
+/// The word at `i`, or zero outside the slice.
+#[inline]
+fn at(words: &[u64], i: usize) -> u64 {
+    match words.get(i) {
+        Some(word) => *word,
+        None => 0,
+    }
+}
+
+/// Sets the word at `i`, if there is one.
+#[inline]
+fn put(words: &mut [u64], i: usize, value: u64) {
+    if let Some(place) = words.get_mut(i) {
+        *place = value;
+    }
+}
+
+/// The index at `i`, or zero outside the slice.
+#[inline]
+fn index_at(indices: &[usize], i: usize) -> usize {
+    match indices.get(i) {
+        Some(index) => *index,
+        None => 0,
+    }
+}
+
+fn g(v: &mut [u64], a: usize, b: usize, c: usize, d: usize, x: u64, y: u64) {
+    put(v, a, at(v, a).wrapping_add(at(v, b)).wrapping_add(x));
+    put(v, d, (at(v, d) ^ at(v, a)).rotate_right(32));
+    put(v, c, at(v, c).wrapping_add(at(v, d)));
+    put(v, b, (at(v, b) ^ at(v, c)).rotate_right(24));
+    put(v, a, at(v, a).wrapping_add(at(v, b)).wrapping_add(y));
+    put(v, d, (at(v, d) ^ at(v, a)).rotate_right(16));
+    put(v, c, at(v, c).wrapping_add(at(v, d)));
+    put(v, b, (at(v, b) ^ at(v, c)).rotate_right(63));
 }
 
 /// F, with `rounds` rounds.
-fn compress(rounds: u32, h: &mut [u64; 8], m: &[u64; 16], t0: u64, t1: u64, last: bool) {
+fn compress(rounds: u32, h: &mut [u64], m: &[u64], t0: u64, t1: u64, last: bool) {
     let mut v = [0u64; 16];
-    let mut i = 0;
-    while i < 8 {
-        v[i] = h[i];
-        v[i + 8] = IV[i];
-        i += 1;
+    for i in 0..8usize {
+        put(&mut v, i, at(h, i));
+        put(&mut v, i.wrapping_add(8), at(&IV, i));
     }
     v[12] ^= t0;
     v[13] ^= t1;
     if last {
         v[14] = !v[14];
     }
-    let mut round = 0u32;
-    while round < rounds {
-        let s = &SIGMA[(round % 10) as usize];
-        g(&mut v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
-        g(&mut v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
-        g(&mut v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
-        g(&mut v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
-        g(&mut v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
-        g(&mut v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
-        g(&mut v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
-        g(&mut v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
-        round += 1;
+    // The schedule's row for a round: they repeat after ten.
+    let mut row: usize = 0;
+    for _ in 0..rounds {
+        let s: &[usize] = match SIGMA.get(row) {
+            Some(s) => s,
+            None => &[],
+        };
+        g(&mut v, 0, 4, 8, 12, at(m, index_at(s, 0)), at(m, index_at(s, 1)));
+        g(&mut v, 1, 5, 9, 13, at(m, index_at(s, 2)), at(m, index_at(s, 3)));
+        g(&mut v, 2, 6, 10, 14, at(m, index_at(s, 4)), at(m, index_at(s, 5)));
+        g(&mut v, 3, 7, 11, 15, at(m, index_at(s, 6)), at(m, index_at(s, 7)));
+        g(&mut v, 0, 5, 10, 15, at(m, index_at(s, 8)), at(m, index_at(s, 9)));
+        g(&mut v, 1, 6, 11, 12, at(m, index_at(s, 10)), at(m, index_at(s, 11)));
+        g(&mut v, 2, 7, 8, 13, at(m, index_at(s, 12)), at(m, index_at(s, 13)));
+        g(&mut v, 3, 4, 9, 14, at(m, index_at(s, 14)), at(m, index_at(s, 15)));
+        row = if row >= 9 { 0 } else { row.wrapping_add(1) };
     }
-    let mut i = 0;
-    while i < 8 {
-        h[i] ^= v[i] ^ v[i + 8];
-        i += 1;
+    for i in 0..8usize {
+        put(h, i, at(h, i) ^ at(&v, i) ^ at(&v, i.wrapping_add(8)));
     }
 }
 
-fn word_at(input: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes([
-        input[at],
-        input[at + 1],
-        input[at + 2],
-        input[at + 3],
-        input[at + 4],
-        input[at + 5],
-        input[at + 6],
-        input[at + 7],
-    ])
+/// The eight bytes at `start` as a little-endian word. Zero if they are not all there.
+fn word_at(input: &[u8], start: usize) -> u64 {
+    match input.get(start..) {
+        Some([b0, b1, b2, b3, b4, b5, b6, b7, ..]) => u64::from_le_bytes([*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7]),
+        _ => 0,
+    }
 }
 
 /// The precompiled contract at 0x09. Gives the gas left and the outcome.
@@ -89,36 +110,37 @@ pub fn run(input: &[u8], gas: u64) -> (u64, Outcome) {
     if input.len() != 213 {
         return (0, Outcome::Halt);
     }
-    let rounds = u32::from_be_bytes([input[0], input[1], input[2], input[3]]);
-    let cost = rounds as u64;
-    if gas < cost {
-        return (0, Outcome::Halt);
-    }
-    let flag = input[212];
+    let rounds = match input {
+        [r0, r1, r2, r3, ..] => u32::from_be_bytes([*r0, *r1, *r2, *r3]),
+        _ => return (0, Outcome::Halt),
+    };
+    let left = match gas.checked_sub(rounds as u64) {
+        Some(left) => left,
+        None => return (0, Outcome::Halt),
+    };
+    let flag = match input.get(212) {
+        Some(flag) => *flag,
+        None => return (0, Outcome::Halt),
+    };
     if flag > 1 {
         return (0, Outcome::Halt);
     }
     let mut h = [0u64; 8];
-    let mut i = 0;
-    while i < 8 {
-        h[i] = word_at(input, 4 + 8 * i);
-        i += 1;
+    for i in 0..8usize {
+        put(&mut h, i, word_at(input, i.wrapping_mul(8).wrapping_add(4)));
     }
     let mut m = [0u64; 16];
-    let mut i = 0;
-    while i < 16 {
-        m[i] = word_at(input, 68 + 8 * i);
-        i += 1;
+    for i in 0..16usize {
+        put(&mut m, i, word_at(input, i.wrapping_mul(8).wrapping_add(68)));
     }
     let t0 = word_at(input, 196);
     let t1 = word_at(input, 204);
     compress(rounds, &mut h, &m, t0, t1, flag == 1);
 
     let mut output = Vec::new();
-    let mut i = 0;
-    while i < 8 {
-        output.extend_from_slice(&h[i].to_le_bytes());
-        i += 1;
+    let words: &[u64] = &h;
+    for &word in words {
+        output.extend_from_slice(&word.to_le_bytes());
     }
-    (gas - cost, Outcome::Success(output))
+    (left, Outcome::Success(output))
 }

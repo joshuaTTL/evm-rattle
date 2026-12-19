@@ -1,5 +1,7 @@
 //! RIPEMD-160.
 
+use crate::sha256::padded;
+
 const LEFT_WORD: [usize; 80] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3,
     10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2, 4, 0,
@@ -42,12 +44,46 @@ fn mix(round: usize, x: u32, y: u32, z: u32) -> u32 {
     }
 }
 
-fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
+/// The word at `i`, or zero outside the slice.
+#[inline]
+fn at(words: &[u32], i: usize) -> u32 {
+    match words.get(i) {
+        Some(word) => *word,
+        None => 0,
+    }
+}
+
+/// The index at `i`, or zero outside the slice.
+#[inline]
+fn index_at(indices: &[usize], i: usize) -> usize {
+    match indices.get(i) {
+        Some(index) => *index,
+        None => 0,
+    }
+}
+
+/// The first four bytes as a little-endian word. Zero if there are fewer.
+fn word_of(bytes: &[u8]) -> u32 {
+    match bytes {
+        [b0, b1, b2, b3, ..] => u32::from_le_bytes([*b0, *b1, *b2, *b3]),
+        _ => 0,
+    }
+}
+
+fn compress(state: &mut [u32; 5], block: &[u8]) {
     let mut x = [0u32; 16];
-    let mut i = 0;
-    while i < 16 {
-        x[i] = u32::from_le_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
-        i += 1;
+    let mut rest = block;
+    {
+        let words: &mut [u32] = &mut x;
+        for i in 0..16usize {
+            if let Some(place) = words.get_mut(i) {
+                *place = word_of(rest);
+            }
+            rest = match rest.get(4..) {
+                Some(after) => after,
+                None => rest,
+            };
+        }
     }
 
     let mut al = state[0];
@@ -61,14 +97,13 @@ fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
     let mut dr = state[3];
     let mut er = state[4];
 
-    let mut j = 0;
-    while j < 80 {
+    for j in 0..80usize {
         let round = j / 16;
         let t = al
             .wrapping_add(mix(round, bl, cl, dl))
-            .wrapping_add(x[LEFT_WORD[j]])
-            .wrapping_add(LEFT_K[round])
-            .rotate_left(LEFT_SHIFT[j])
+            .wrapping_add(at(&x, index_at(&LEFT_WORD, j)))
+            .wrapping_add(at(&LEFT_K, round))
+            .rotate_left(at(&LEFT_SHIFT, j))
             .wrapping_add(el);
         al = el;
         el = dl;
@@ -77,17 +112,16 @@ fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
         bl = t;
 
         let t = ar
-            .wrapping_add(mix(4 - round, br, cr, dr))
-            .wrapping_add(x[RIGHT_WORD[j]])
-            .wrapping_add(RIGHT_K[round])
-            .rotate_left(RIGHT_SHIFT[j])
+            .wrapping_add(mix(4usize.wrapping_sub(round), br, cr, dr))
+            .wrapping_add(at(&x, index_at(&RIGHT_WORD, j)))
+            .wrapping_add(at(&RIGHT_K, round))
+            .rotate_left(at(&RIGHT_SHIFT, j))
             .wrapping_add(er);
         ar = er;
         er = dr;
         dr = cr.rotate_left(10);
         cr = br;
         br = t;
-        j += 1;
     }
 
     let t = state[1].wrapping_add(cl).wrapping_add(dr);
@@ -99,54 +133,36 @@ fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
 }
 
 /// RIPEMD-160 of `data`.
-pub fn ripemd160(data: &[u8]) -> [u8; 20] {
+pub fn ripemd160(data: &[u8]) -> Vec<u8> {
     let mut state: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
-    let len = data.len();
-    let mut block = [0u8; 64];
-    let mut offset = 0;
-    while len - offset >= 64 {
-        let mut i = 0;
-        while i < 64 {
-            block[i] = data[offset + i];
-            i += 1;
+    let mut rest = data;
+    // The whole blocks. What is left after them is shorter than a block.
+    loop {
+        match rest.split_at_checked(64) {
+            Some((block, after)) => {
+                compress(&mut state, block);
+                rest = after;
+            }
+            None => break,
         }
-        compress(&mut state, &block);
-        offset += 64;
     }
 
     // Padding: 0x80, zeros, and the length in bits as 8 little-endian bytes.
-    let rest = len - offset;
-    let mut i = 0;
-    while i < 64 {
-        block[i] = if i < rest { data[offset + i] } else { 0 };
-        i += 1;
-    }
-    block[rest] = 0x80;
-    if rest >= 56 {
-        compress(&mut state, &block);
-        let mut i = 0;
-        while i < 64 {
-            block[i] = 0;
-            i += 1;
+    let last = padded(rest, ((data.len() as u64) << 3).to_le_bytes());
+    match last.split_at_checked(64) {
+        Some((first, second)) => {
+            compress(&mut state, first);
+            if second.len() != 0 {
+                compress(&mut state, second);
+            }
         }
+        None => {}
     }
-    let bits = ((len as u64) << 3).to_le_bytes();
-    let mut i = 0;
-    while i < 8 {
-        block[56 + i] = bits[i];
-        i += 1;
-    }
-    compress(&mut state, &block);
 
-    let mut digest = [0u8; 20];
-    let mut i = 0;
-    while i < 5 {
-        let word = state[i].to_le_bytes();
-        digest[4 * i] = word[0];
-        digest[4 * i + 1] = word[1];
-        digest[4 * i + 2] = word[2];
-        digest[4 * i + 3] = word[3];
-        i += 1;
+    let mut digest = Vec::new();
+    let words: &[u32] = &state;
+    for &word in words {
+        digest.extend_from_slice(&word.to_le_bytes());
     }
     digest
 }
