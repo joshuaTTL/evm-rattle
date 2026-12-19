@@ -1,0 +1,71 @@
+-- The value clauses of CLZ and SAR, each from what the clauses that the function already had say.
+
+from RattleGenerated.Prelude use ThisTarget
+mod BitValues {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.u256.crate.needs {𝓁} as goal
+from Rattle.u256.specs.BitValues use clz_value, sar_value
+from Rattle.u256.specs.Lemmas.BitValues use clz_is, sar_is
+from Rattle.u256.specs.Lemmas.Signed use sar_far, sar_far_negative
+from Rattle.u256.specs.Words use HALF, M, W, value_lt, word
+from std.Path use refl, sym, ◌≡◌
+
+-- CLZ: 256 less the bit length is at most 256, the number is below 2^(bit length), and it
+-- reaches the bit below that. `clz_is` makes the count of leading zeros of those three.
+pub bits-impl-U256-clz-returns : goal.bits-impl-U256-clz-returns-goal
+bits-impl-U256-clz-returns known =
+  let x = word known.args.self in
+  let n = known.bit_length.result in
+  let r = word known.from_u64.result in
+  let is : r ≡ 256 - n = known.from_u64.ensures.value in
+  let few : n ≤ 256 = known.bit_length.ensures.value in
+  let most : r ≤ 256 = omega in
+  let back : n ≡ 256 - r = omega in
+  let under : x < 2 ^ n = known.bit_length.ensures.above in
+  let above : x < 2 ^ (256 - r) = grind only (back, under) in
+  let reached : r < 256 → 2 ^ (255 - r) ≤ x =
+    λ lt.
+      let some : 0 < n = omega in
+      let same : n - 1 ≡ 255 - r = omega in
+      let least : 2 ^ (n - 1) ≤ x = known.bit_length.ensures.reached some in
+      grind only (same, least) in
+  clz_is x r most above reached
+
+-- SAR by a shift that does not fit a limb: a shift by 256 bits is a shift by any more.
+pub signed-impl-U256-sar-returns-then-not-fits_u64 : goal.signed-impl-U256-sar-returns-then-not-fits_u64-goal
+signed-impl-U256-sar-returns-then-not-fits_u64 known =
+  let v = known.args.value in
+  let r = known.ranges in
+  let it = known.sar_bits in
+  let large : W ≤ word known.args.shift = known.fits_u64.ensures.when_false known.if-not-fits_u64.is in
+  let far : 256 ≤ word known.args.shift = omega in
+  let lt : word v < M = value_lt v.w0 v.w1 v.w2 v.w3 r.value-w0 r.value-w1 r.value-w2 r.value-w3 in
+  sar_is (word known.args.shift) (word v) (word it.result) lt
+    (λ small. sar_far (word v) (word known.args.shift) (word it.result) lt far (it.ensures.positive small))
+    (λ negative. sar_far_negative (word v) (word known.args.shift) (word it.result) lt far (it.ensures.negative negative))
+
+-- SAR by 256 bits or more.
+pub signed-impl-U256-sar-returns-then-w0-ge256 : goal.signed-impl-U256-sar-returns-then-w0-ge256-goal
+signed-impl-U256-sar-returns-then-w0-ge256 known =
+  let v = known.args.value in
+  let r = known.ranges in
+  let it = known.sar_bits-then-w0-ge256 in
+  let low : word known.args.shift ≡ known.args.shift.w0 = known.fits_u64.ensures.when_true known.if-not-fits_u64.is in
+  let ge : 256 ≤ known.args.shift.w0 = known.if-w0-ge256.is in
+  let far : 256 ≤ word known.args.shift = omega in
+  let lt : word v < M = value_lt v.w0 v.w1 v.w2 v.w3 r.value-w0 r.value-w1 r.value-w2 r.value-w3 in
+  sar_is (word known.args.shift) (word v) (word it.result) lt
+    (λ small. sar_far (word v) (word known.args.shift) (word it.result) lt far (it.ensures.positive small))
+    (λ negative. sar_far_negative (word v) (word known.args.shift) (word it.result) lt far (it.ensures.negative negative))
+
+-- SAR by less than 256 bits: the shift is its low limb.
+pub signed-impl-U256-sar-returns : goal.signed-impl-U256-sar-returns-goal
+signed-impl-U256-sar-returns known =
+  let v = known.args.value in
+  let r = known.ranges in
+  let it = known.sar_bits-2 in
+  let low : word known.args.shift ≡ known.args.shift.w0 = known.fits_u64.ensures.when_true known.if-not-fits_u64.is in
+  let lt : word v < M = value_lt v.w0 v.w1 v.w2 v.w3 r.value-w0 r.value-w1 r.value-w2 r.value-w3 in
+  sar_is (word known.args.shift) (word v) (word it.result) lt
+    (λ small. grind only (low, it.ensures.positive small))
+    (λ negative. grind only (low, it.ensures.negative negative))

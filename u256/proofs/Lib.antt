@@ -3,4 +3,5 @@ pub mod Bits
 pub mod Division
 pub mod Modular
 pub mod Signed
+pub mod BitValues
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

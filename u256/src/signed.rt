@@ -97,6 +97,7 @@ impl U256 {
         ensures when_false {
             result ≡ false → (specs.word other + specs.HALF) % specs.M ≤ (specs.word self + specs.HALF) % specs.M
         }
+        ensures value { result ≡ ltb (specs.raised (specs.word self)) (specs.raised (specs.word other)) }
     {
         let negative = self.is_negative();
         if negative != other.is_negative() {
@@ -114,6 +115,7 @@ impl U256 {
         ensures when_false {
             result ≡ false → (specs.word self + specs.HALF) % specs.M ≤ (specs.word other + specs.HALF) % specs.M
         }
+        ensures value { result ≡ ltb (specs.raised (specs.word other)) (specs.raised (specs.word self)) }
     {
         other.slt(self)
     }
@@ -142,6 +144,7 @@ impl U256 {
             specs.HALF ≤ specs.word value
             → specs.word result ≡ specs.M - 1 - (specs.M - 1 - specs.word value) / 2 ^ specs.word shift
         }
+        ensures value { specs.word result ≡ specs.sar_value (specs.word shift) (specs.word value) }
     {
         if !shift.fits_u64() {
             return value.sar_bits(256);

@@ -1,0 +1,89 @@
+-- The value of SLT, SAR, BYTE and CLZ from the clauses that their functions already have.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+from Rattle.u256.specs.BitValues use byte_value, clz_value, raised, sar_value, slt_value, zeros_above
+from Rattle.u256.specs.Lemmas.Quotients use div_unique
+from Rattle.u256.specs.Words use HALF, M
+
+-- SLT: adding 2^255 modulo 2^256 orders two words as their two's complement numbers.
+pub slt_is : (a b : ℕ) (r : Bool) → a < M → b < M
+  → (r ≡ true → (a + HALF) % M < (b + HALF) % M)
+  → (r ≡ false → (b + HALF) % M ≤ (a + HALF) % M)
+  → r ≡ ltb (raised a) (raised b)
+slt_is a b r la lb when_true when_false = grind
+
+-- One more divisor in the dividend is one more in the quotient.
+pub quotient_up : (n q : ℕ) → 0 < q → (n + q) / q ≡ n / q + 1
+quotient_up n q pos =
+  let parts : n ≡ (n / q) * q + n % q = grind in
+  let below : n % q < q = grind in
+  let whole : (n / q + 1) * q + n % q ≡ n + q = grind in
+  (div_unique (n + q) q (n / q + 1) (n % q) whole below).0
+
+-- SAR: the two clauses of `sar` are the quotient rounded toward minus infinity.
+pub sar_is : (s x r : ℕ) → x < M
+  → (x < HALF → r ≡ x / 2 ^ s)
+  → (HALF ≤ x → r ≡ M - 1 - (M - 1 - x) / 2 ^ s)
+  → r ≡ sar_value s x
+sar_is s x r lt positive negative =
+  let cases : (x < HALF) ⊎ (HALF ≤ x) = omega in
+  elim cases [
+    inl small ↦ grind (positive small)
+  | inr large ↦
+      let some : 0 < 2 ^ s = two-pow-pos s in
+      let up : (M - 1 - x + 2 ^ s) / 2 ^ s ≡ (M - 1 - x) / 2 ^ s + 1 = quotient_up (M - 1 - x) (2 ^ s) some in
+      let same : M - x + 2 ^ s - 1 ≡ M - 1 - x + 2 ^ s = grind in
+      let is : r ≡ M - 1 - (M - 1 - x) / 2 ^ s = negative large in
+      grind
+  ]
+
+-- BYTE: the two clauses of `byte` are one value.
+pub byte_is : (i x r : ℕ)
+  → (i < 32 → r ≡ (x / 2 ^ (8 * (31 - i))) % 256)
+  → (32 ≤ i → r ≡ 0)
+  → r ≡ byte_value i x
+byte_is i x r inside outside =
+  let cases : (i < 32) ⊎ (32 ≤ i) = omega in
+  elim cases [
+    inl lt ↦ grind (inside lt)
+  | inr ge ↦ grind (outside ge)
+  ]
+
+-- A number of `n` bits has `width - n` zero bits above them in `width` bits.
+pub zeros_of_length : (width n x : ℕ) → n ≤ width → x < 2 ^ n → (0 < n → 2 ^ (n - 1) ≤ x)
+  → zeros_above width x ≡ width - n
+zeros_of_length zero n x most above reached = grind
+zeros_of_length (suc width) n x most above reached =
+  let cases : (n ≡ suc width) ⊎ (n ≤ width) = omega in
+  elim cases [
+    inl all ↦
+      let some : 0 < n = omega in
+      let top : n - 1 ≡ width = omega in
+      let least : 2 ^ (n - 1) ≤ x = reached some in
+      let set : 2 ^ width ≤ x = grind only (top, least) in
+      grind
+  | inr fewer ↦
+      let rest : zeros_above width x ≡ width - n = zeros_of_length width n x fewer above reached in
+      let under : 2 ^ n ≤ 2 ^ width = two-pow-le-two-pow n width fewer in
+      let clear : x < 2 ^ width = omega in
+      grind
+  ]
+
+-- CLZ: the three clauses of `clz` say that the result is the number of leading zero bits.
+pub clz_is : (x r : ℕ) → r ≤ 256 → x < 2 ^ (256 - r) → (r < 256 → 2 ^ (255 - r) ≤ x) → r ≡ clz_value x
+clz_is x r most above reached =
+  let n = 256 - r in
+  let fits : n ≤ 256 = omega in
+  let back : 256 - n ≡ r = omega in
+  let least : 0 < n → 2 ^ (n - 1) ≤ x =
+    λ some.
+      let lt : r < 256 = omega in
+      let same : 255 - r ≡ n - 1 = omega in
+      let is : 2 ^ (255 - r) ≤ x = reached lt in
+      grind only (same, is) in
+  let count : zeros_above 256 x ≡ 256 - n = zeros_of_length 256 n x fits above least in
+  grind only (count, back)
