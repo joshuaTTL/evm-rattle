@@ -1,0 +1,187 @@
+-- The answers for the loop of a frame (`run.rt`) and for `process_message`.
+from RattleGenerated.Prelude use ThisTarget
+mod Turns {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.engine.crate.needs {𝓁} as goal
+from Rattle.engine.types use Halt, Revert, Unsupported, frame-Exit, frame-Frame
+from Rattle.engine.specs.Machine use fresh
+from Rattle.engine.specs.World use Aborts, Act, Acts, Proceeds, Unwinds
+from Rattle.engine.specs.Messages use
+    Answer, Child, after_host, ended, entered, execute, host_step, process_message, turns
+from Rattle.engine.crate.proofs.Messages use
+    after_done, after_err, after_next, after_some, after_stuck, ended_halt, ended_ok, ended_revert,
+    ended_unsupported, message_some, more_turns, precompile_ran, turns_at_host, turns_done, turns_failed
+from Rattle.host.types use Host
+from Rattle.host.specs.State use checkpoint
+from Rattle.host.specs.Accounts use index_of
+
+-- ---- The loop of a frame
+
+-- The instructions inside the frame failed or reverted.
+pub run-run-returns-in_err-run-clause-meaning : goal.run-run-returns-in_err-run-clause-meaning-goal
+run-run-returns-in_err-run-clause-meaning known = λ fuel depth act is.
+  turns_failed fuel (process_message depth known.args.env.now) known.args.env.now known.args.message.now
+    known.turns.frame known.turns.host known.args.host.new act known.run.result known.in_err-run.field-0
+    known.borrow-run.new known.args.frame.new
+    (known.turns.invariant fuel depth act is) known.run.ensures.whole known.in_err-run.is known.end-frame
+    known.end-host
+
+-- The instructions inside the frame ended it.
+pub run-run-returns-in-Done-clause-meaning : goal.run-run-returns-in-Done-clause-meaning-goal
+run-run-returns-in-Done-clause-meaning known = λ fuel depth act is.
+  turns_done fuel (process_message depth known.args.env.now) known.args.env.now known.args.message.now
+    known.turns.frame known.turns.host known.args.host.new act known.run.result
+    known.borrow-run.new known.args.frame.new
+    (known.turns.invariant fuel depth act is) known.run.ensures.whole
+    (grind only (known.in_ok-run.is, known.in-Done.is)) known.end-frame known.end-host
+
+-- The instruction that asked the host failed or reverted.
+pub run-run-returns-in_err-host_step-clause-meaning : goal.run-run-returns-in_err-host_step-clause-meaning-goal
+run-run-returns-in_err-host_step-clause-meaning known = λ fuel depth act is.
+  let child = process_message depth known.args.env.now in
+  let env = known.args.env.now in
+  let m = known.args.message.now in
+  let at = turns_at_host fuel child env m known.turns.frame known.turns.host act known.run.result
+    known.in-Host.field-0 known.borrow-run.new
+    (known.turns.invariant fuel depth act is) known.run.ensures.whole
+    (grind only (known.in_ok-run.is, known.in-Host.is)) in
+  let found = after_some (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
+    known.borrow-run.new.gas_left (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
+    act at.2 in
+  let acts = known.host_step.ensures.meaning depth found.0 found.1 in
+  after_err (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
+    known.borrow-run.new.gas_left found.0 act known.host_step.result known.in_err-host_step.field-0
+    known.borrow-host_step-in-Host.new known.args.frame.new known.borrow-host_step.new known.args.host.new
+    found.2 acts known.in_err-host_step.is known.end-frame known.end-host
+
+-- The instruction that asked the host stopped the frame.
+pub run-run-returns-then-not-running-clause-meaning : goal.run-run-returns-then-not-running-clause-meaning-goal
+run-run-returns-then-not-running-clause-meaning known = λ fuel depth act is.
+  let child = process_message depth known.args.env.now in
+  let env = known.args.env.now in
+  let m = known.args.message.now in
+  let at = turns_at_host fuel child env m known.turns.frame known.turns.host act known.run.result
+    known.in-Host.field-0 known.borrow-run.new
+    (known.turns.invariant fuel depth act is) known.run.ensures.whole
+    (grind only (known.in_ok-run.is, known.in-Host.is)) in
+  let found = after_some (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
+    known.borrow-run.new.gas_left (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
+    act at.2 in
+  let acts = known.host_step.ensures.meaning depth found.0 found.1 in
+  after_done (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
+    known.borrow-run.new.gas_left found.0 act known.host_step.result known.in_ok-host_step.field-0
+    known.borrow-host_step-in-Host.new known.args.frame.new known.borrow-host_step.new known.args.host.new
+    found.2 acts known.in_ok-host_step.is known.if-not-running.is known.end-frame known.end-host
+
+-- The instruction that asked the host left no less gas: the fault.
+pub run-run-returns-then-gas_left-start-clause-meaning : goal.run-run-returns-then-gas_left-start-clause-meaning-goal
+run-run-returns-then-gas_left-start-clause-meaning known = λ fuel depth act is.
+  let child = process_message depth known.args.env.now in
+  let env = known.args.env.now in
+  let m = known.args.message.now in
+  let at = turns_at_host fuel child env m known.turns.frame known.turns.host act known.run.result
+    known.in-Host.field-0 known.borrow-run.new
+    (known.turns.invariant fuel depth act is) known.run.ensures.whole
+    (grind only (known.in_ok-run.is, known.in-Host.is)) in
+  let found = after_some (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
+    known.borrow-run.new.gas_left (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
+    act at.2 in
+  let acts = known.host_step.ensures.meaning depth found.0 found.1 in
+  after_stuck (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
+    known.borrow-run.new.gas_left found.0 act known.host_step.result known.in_ok-host_step.field-0 known.fault.result
+    known.borrow-host_step-in-Host.new known.args.frame.new known.borrow-host_step.new known.args.host.new
+    found.2 acts known.in_ok-host_step.is known.if-not-running.is
+    (elim known.after-if-gas_left-before-in-Host.branch [
+      inl way ↦ inl way.if-gas_left-before.is
+    | inr way ↦ inr way.if-gas_left-start.is ])
+    known.fault.ensures.value known.end-host
+
+-- The loop goes round: what the specification says of the start, it says of the frame and the
+-- host now.
+pub run-run-turns-preserved : goal.run-run-turns-preserved-goal
+run-run-turns-preserved known = λ fuel depth act is.
+  let child = process_message depth known.args.env.now in
+  let env = known.args.env.now in
+  let m = known.args.message.now in
+  let at = turns_at_host fuel child env m known.turns.frame known.turns.host act known.run.result
+    known.in-Host.field-0 known.borrow-run.new
+    (known.turns.invariant fuel depth act is) known.run.ensures.whole
+    (grind only (known.in_ok-run.is, known.in-Host.is)) in
+  let found = after_some (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
+    known.borrow-run.new.gas_left (host_step child m known.in-Host.field-0 known.borrow-run.new known.turns.host)
+    act at.2 in
+  let acts = known.host_step.ensures.meaning depth found.0 found.1 in
+  let next = after_next (λ next world. turns at.0 child env m next world) known.turns.frame.gas_left
+    known.borrow-run.new.gas_left found.0 act known.host_step.result known.in_ok-host_step.field-0
+    known.borrow-host_step-in-Host.new known.borrow-host_step.new
+    found.2 acts known.in_ok-host_step.is known.if-not-running.is known.if-gas_left-before.is
+    known.if-gas_left-start.is in
+  subst (λ n. turns n child env m known.borrow-host_step-in-Host.new known.borrow-host_step.new ≡ Some act)
+    (sym at.1)
+    (more_turns at.0 child env m known.borrow-host_step-in-Host.new known.borrow-host_step.new act next)
+
+-- ---- A message
+
+-- `process_message`: the frame and the host that the code starts with are those of the
+-- specification, and each way that the code ends gives the answer of `ended`.
+pub process_message-returns-clause-meaning : goal.process_message-returns-clause-meaning-goal
+process_message-returns-clause-meaning known = λ fuel answer is.
+  let env = known.args.env.now in
+  let m = known.args.message.now in
+  let h = known.args.host.old in
+  let found = message_some fuel env h m answer is in
+  let child = process_message found.0 env in
+  let same_frame : fresh m.code m.gas (index_of h m.current_target) ≡ known.new-frame.result = grind in
+  let same_host : entered h m ≡ known.after-if-should_transfer_value.host = grind in
+  let ran : execute found.0 child env m known.new-frame.result known.after-if-should_transfer_value.host ≡ Some found.1 =
+    subst (λ x. execute found.0 child env m known.new-frame.result x ≡ Some found.1) same_host
+      (subst (λ x. execute found.0 child env m x (entered h m) ≡ Some found.1) same_frame found.2) in
+  let acts = known.execute.ensures.meaning found.0 found.0 found.1 ran in
+  let mark : checkpoint h ≡ known.checkpoint-checkpoint.result = sym known.checkpoint-checkpoint.ensures.value in
+  elim known.match-execute.branch [
+    inl way ↦
+      let it = ended_ok (checkpoint h) found.1 answer known.execute.result way.in-Ok.field-0
+        known.borrow-execute.new known.borrow-execute-2.new found.3 acts way.in-Ok.is in
+      grind (it, way.value-is, way.end-host)
+  | inr way ↦
+      elim way.match-execute-in-Err.branch [
+        inl halt ↦
+          let it = ended_halt (checkpoint h) found.1 answer known.execute.result halt.in-Halt.field-0
+            known.borrow-execute.new known.borrow-execute-2.new found.3 acts
+            (grind only (way.in-Err.is, halt.in-Halt.is)) in
+          grind (it, mark, way.value-is, halt.value-is, halt.revert.ensures.host, halt.new.ensures.value)
+      | inr (inl revert) ↦
+          let it = ended_revert (checkpoint h) found.1 answer known.execute.result
+            known.borrow-execute.new known.borrow-execute-2.new found.3 acts
+            (grind only (way.in-Err.is, revert.in-Revert.is)) in
+          grind (it, mark, way.value-is, revert.value-is, revert.revert-in-Revert.ensures.host)
+      | inr (inr out) ↦
+          let it = ended_unsupported (checkpoint h) found.1 answer known.execute.result out.in-Unsupported.field-0
+            known.borrow-execute.new known.borrow-execute-2.new found.3 acts
+            (grind only (way.in-Err.is, out.in-Unsupported.is)) in
+          grind (it, way.value-is, out.value-is, out.end-host)
+      ]
+  ]
+
+-- ---- A precompiled contract that gave its output
+
+pub execute-returns-then-is_precompile-clause-meaning : goal.execute-returns-then-is_precompile-clause-meaning-goal
+execute-returns-then-is_precompile-clause-meaning known = λ fuel depth act is.
+  elim known.if-not-disable_precompiles.branch [
+    inl way ↦
+      let ran = way.run-gas_left.ensures in
+      let same = precompile_ran fuel _ _ _ _ _ act known.in-Some.field-0 way.deref.result.now
+        way.run-gas_left.result known.in-Some.is
+        (grind only (known.is_precompile.ensures.value, known.if-is_precompile.is))
+        way.if-not-disable_precompiles.is (grind (with_elements, way.deref.ensures.value))
+        ran.sha256 ran.ripemd160 ran.identity ran.blake2f ran.other is in
+      grind only (same, way.in-Success.is, known.end-host, known.end-frame, way.frame-gas_left-is,
+        way.frame-output-is)
+  | inr way ↦ grind (is)
+  ]

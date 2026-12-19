@@ -82,42 +82,65 @@ fn gas_cost(base_length: u64, modulus_length: u64, exponent_length: u64, exponen
     if cost > 500 { cost } else { 500 }
 }
 
+/// One round of square and multiply. `power` is a power of `b` modulo `m`, and `started` says
+/// whether its exponent has a set bit yet. The round doubles the exponent and adds the bit `set`.
+/// Before the first set bit the power is 1, and squaring it is skipped.
+fn round(power: Vec<u64>, b: &[u64], m: &[u64], started: bool, set: bool) -> (Vec<u64>, bool)
+    requires { 0 < specs.number m.now }
+    ensures power {
+        (h : ℕ) → specs.number power ≡ specs.number b.now ^ h % specs.number m.now → (started ≡ false → h ≡ 0)
+        → specs.number result.0 ≡ specs.number b.now ^ (2 * h + cond set 1 0) % specs.number m.now
+    }
+    ensures still_none { result.1 ≡ false → started ≡ false }
+    ensures no_bit { result.1 ≡ false → set ≡ false }
+{
+    if !started {
+        if set {
+            return (bigint::rem(&bigint::mul(&power, b), m), true);
+        }
+        return (power, false);
+    }
+    let squared = bigint::rem(&bigint::mul(&power, &power), m);
+    if set {
+        return (bigint::rem(&bigint::mul(&squared, b), m), true);
+    }
+    (squared, true)
+}
+
 /// `base ^ exponent % modulus`, as `modulus.len()` big-endian bytes. Zeros when the modulus is zero.
-fn power(base: &[u8], exponent: &[u8], modulus: &[u8]) -> Vec<u8> {
+///
+/// The bits of the exponent come from the top, a byte at a time, as the carries of doubling the
+/// byte eight times.
+fn power(base: &[u8], exponent: &[u8], modulus: &[u8]) -> Vec<u8>
+    ensures value { result ≡ specs.modexp_output base.now exponent.now modulus.now }
+{
     let mut m = bigint::from_be_bytes(modulus);
     bigint::trim(&mut m);
-    let is_one = match m.first() {
-        Some(low) => m.len() == 1 && *low == 1,
-        None => false,
-    };
-    if m.len() == 0 || is_one {
+    if m.len() == 0 || bigint::is_one(&m) {
         return bigint::to_be_bytes(&[], modulus.len());
     }
     let b = bigint::rem(&bigint::from_be_bytes(base), &m);
     let mut result = Vec::new();
     result.push(1u64);
     let mut started = false;
-    for &byte in exponent {
-        // The byte's bits from the top: each doubling moves the next one out.
+    for i in 0..exponent.len() {
+        let byte = bigint::byte_at(exponent, i);
         let mut rest = byte;
-        for _ in 0..8u32 {
-            let set = rest >= 0x80;
-            rest = rest.wrapping_add(rest);
-            if started {
-                result = bigint::rem(&bigint::mul(&result, &result), &m);
-            }
-            if set {
-                started = true;
-                result = bigint::rem(&bigint::mul(&result, &b), &m);
-            }
+        for bit in 0..8u32 {
+            let (doubled, set) = rest.overflowing_add(rest);
+            rest = doubled;
+            let (next, any) = round(result, &b, &m, started, set);
+            result = next;
+            started = any;
         }
     }
     bigint::to_be_bytes(&result, modulus.len())
 }
 
-/// The precompiled contract at 0x05. Gives the gas left and the outcome. The clause says nothing
-/// of the output: the exponentiation has no specification here.
+/// The precompiled contract at 0x05. Gives the gas left and the outcome, which are those of
+/// `specs.modexp_run`: the EIP as a function of the input and the gas.
 pub fn run(input: &[u8], gas: u64) -> (u64, Outcome)
+    ensures whole { result ≡ specs.modexp_run input.now gas }
     ensures gas_left { elim (specs.modexp_charged input.now gas) [ Some left ↦ (result.0 ≡ left) × (result.1 ≢ types.Halt) | None ↦ result ≡ (0, types.Halt) ] }
 {
     let (base_length, exponent_length, modulus_length) =

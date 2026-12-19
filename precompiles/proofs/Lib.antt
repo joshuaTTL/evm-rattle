@@ -3,4 +3,6 @@ pub mod Gas
 pub mod Ripemd160
 pub mod Blake2
 pub mod Runs
+pub mod Bigint
+pub mod Modexp
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

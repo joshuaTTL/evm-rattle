@@ -12,7 +12,9 @@ use host::Host;
 /// The loop ends because the gas that is left goes down. Every instruction that leaves the frame
 /// running charges gas, and the loop checks that it did: an instruction that asks the host must
 /// leave less gas than it found, and less than the turn started with.
-pub fn run(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
+pub fn run(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit>
+    ensures meaning { (fuel depth : ℕ) (act : specs.Act) → specs.turns fuel (specs.process_message depth env.now) env.now message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     'turns: loop {
         let start = frame.gas_left;
         match local::run(frame, env, message)? {

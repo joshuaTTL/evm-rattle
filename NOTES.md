@@ -311,6 +311,61 @@ Times are UTC, read with `date` on the server.
   refused. RIPEMD's gas is stated with the saturation that the code has (the plain cost
   whenever the input is under 2^62 bytes). Three new `requires`, on private functions.
   Speed of the two precompiles unchanged within noise (helper's unproved timings).
+- 20:01 Calls, creates and the processing of a message merged (L4 step 3; reference build exit
+  0, binary 7d6ab39a…, suite 11,990 pass). SELFDESTRUCT, the four calls, the two creates,
+  `host_step` (all 21 opcodes that ask the host), the outer loop `run::run`, `execute`,
+  `process_message`, `process_create_message`, `set_delegation` and `process_message_call`
+  each equal a specification function of the old frame and host (`reference/specs/
+  Messages.antt`), the host left named in every case, failures included. The specification
+  recurses on a fuel (one unit a turn of the loop or a level of depth); a contract reads "for
+  every fuel and answer, if the specification at that fuel is `Some answer`, the result and
+  the host left are that answer". Proved beside it: more fuel never changes an answer, and
+  where the code of a message has an end the message has one. 36 planted bugs refused.
+  With it `tx::run` got its last clause (`whole`): the receipt and the host left are
+  `phases.run (enginespecs.process_message_call fuel) host prepared tx` wherever that answers.
+  **Open in this statement, to be said in RESULTS.md until closed:** (1) no clause yet says
+  that a fuel with an answer exists for every input (the helper is on it: gas goes down each
+  turn, depth is bounded); (2) a message that runs MODEXP has no answer in the specification
+  yet (the MODEXP helper's contract is the missing piece); (3) the outer loop's run-time gas
+  check is part of the specification (`Unsupported 10` if a host instruction leaves the frame
+  running with no less gas), not yet proved unreachable.
+- 20:10 **L3 reached.** The fast loop's contract is merged (commit 580b8f5):
+  `interp/src/local.rt`'s `run` has the reference loop's two clauses word for word (`meaning`,
+  `whole`: checked with `diff`), every one of its in-place arms proved, and
+  `bazel build //cli:evm-rattle --define=variant=fast` exits 0 with it (0 open goals), as does
+  the reference build. Fast binary 5c0afc3f…, reference 7d6ab39a…; suite 11,990 pass on each;
+  0 of 14,664 fixture jobs differ; fuzz seed 2009, 30,000 cases on both: 29,612 match, 0
+  mismatch, 0 variant mismatch, 46 known revm deviation, 342 unsupported. Speed kept: least
+  user time of 7 runs, before and after the proof: loop_arith 0.35 / 0.35 s per 40,
+  snailtracer 0.47 / 0.46, loop_memory 0.25 / 0.23. I took the helper's commit 11907ba
+  ("every arm of the fast loop is proved") while it was still planting bugs; its report
+  follows. `tools/sync_interp.sh` now knows the fast variant's own proof files
+  (`interp/proofs/Fast*.antt`).
+  What L3 says here: for one frame, `local::run` of either variant leaves the frame and returns
+  the stop that `specs.run_frame` gives; the instructions that ask the host, the outer loop
+  and the message are the same text in both variants and equal `specs.turns` and
+  `specs.process_message`. So status, gas left, return data and the sequence of host calls of
+  a frame are the same function of the inputs in both. The "abstract host" of the spec's
+  wording is the `host` crate's specification functions.
+- 20:19 MODEXP merged (both proved builds exit 0; reference binary 051bb8c6…, fast 6c8034a1…;
+  suite 11,990 pass on each; 0 of 14,664 jobs differ). `precompiles::run` at address 5 equals
+  `specs.modexp_run`: the EIP as a function of the input and the gas, with the output
+  `big_endian (length modulus) (base ^ exponent % modulus)` (0 for a zero modulus), for every
+  input. No mirror specification anywhere: `mul` is the product, `rem` the remainder,
+  `power` the modular power, over `number` (the value of a limb vector). The helper first built
+  the checked-guess division I had asked for and measured it 1.3 to 2.75 times slower on
+  MODEXP jobs, then replaced it by Knuth's loop proved step by step (each subtraction of a
+  multiple and each add-back keeps the remainder), with only the guess of a quotient digit
+  unproved: a wrong guess makes the fast path decline and a proved bit-by-bit division answer.
+  Speed at parity with before (sum over the 265 MODEXP jobs 76.9 → 76.6 ms, helper's unproved
+  timings). 15 planted bugs refused; the helper flags one of them ("power not reducing the base
+  first") as not a real bug in this structure and refused only because the proof names a call
+  that the change removes. So the line in RESULTS.md about MODEXP's unchecked division goes.
+  The merge needed two repairs by hand (the union merge of `precompiles/proofs/
+  Invariants.antt` dropped a closing brace; `proofs/Lib.antt` had modules after the tactic
+  line).
+
+
 
 
 

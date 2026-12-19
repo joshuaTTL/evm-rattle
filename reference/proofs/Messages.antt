@@ -12,7 +12,13 @@ from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-
 from Rattle.engine.types use Host as AtHost
 from Rattle.engine.specs.Machine use advanced, fresh, popped
 from Rattle.engine.specs.Run use Ends, Failed, Goes, Fails, Outcome, Reverted, Reverts, Step, Stopped, run, run_frame
-from Rattle.engine.specs.Run use asks_host, local, opcode
+from Rattle.engine.specs.Run use asks_host, frames, keccak, local, no_instruction, opcode, settled, unwound
+from Rattle.engine.specs.Arithmetic use arithmetic
+from Rattle.engine.specs.Comparison use comparison
+from Rattle.engine.specs.Environment use block, environment
+from Rattle.engine.specs.Flow use dup_n, push_n, return_, storage, swap_n
+from Rattle.engine.specs.Flow use reverted as revert_instruction
+from Rattle.engine.crate.proofs.RunLemmas use dispatch
 from Rattle.engine.crate.proofs.RunLemmas use turn
 from Rattle.engine.crate.proofs.RunGas use local_spends, whole
 from Rattle.engine.crate.proofs.RunReverts use run_never_fails_reverted
@@ -31,6 +37,7 @@ from Rattle.precompiles.types use Outcome as Gave
 from Rattle.precompiles.types use Success as Returned
 from Rattle.precompiles.specs.Gas use identity_run, sha256_run
 from Rattle.precompiles.specs.Runs use blake2f_run, ripemd160_run, unsupported_run
+from Rattle.precompiles.specs use modexp_run
 from Rattle.engine.specs.Messages use
     Answer, Child, after_host, beneath, ended, entered, execute, generic_create, host_step, moved_on, process_message,
     turns
@@ -657,9 +664,48 @@ turns_named (suc k) child env m f h world is =
     (λ op last. host_step_named child m op last h world)
     (whole_named (run (suc f.gas_left) env m f) (run_never_fails_reverted (suc f.gas_left) env m f)) is
 
+pub either_way : {C : Type 0} (test : Bool) → (test ≡ true → C) → (test ≡ false → C) → C
+either_way true one other = one refl
+either_way false one other = other refl
+
+-- One of the runs is the answer.
+pub one_of : (address : ℕ) (end : ℕ × Gave → Act) (a b c x d e : ℕ × Gave)
+  → (it : ℕ × Gave)
+    × (cond (eqb address 2) (Some (end a)) (
+       cond (eqb address 3) (Some (end b)) (
+       cond (eqb address 4) (Some (end c)) (
+       cond (eqb address 5) (Some (end x)) (
+       cond (eqb address 9) (Some (end d)) (
+       Some (end e)))))) ≡ Some (end it))
+one_of address end a b c x d e =
+  either_way (eqb address 2) (λ on. (a, grind (on))) (λ no2.
+  either_way (eqb address 3) (λ on. (b, grind (on, no2))) (λ no3.
+  either_way (eqb address 4) (λ on. (c, grind (on, no2, no3))) (λ no4.
+  either_way (eqb address 5) (λ on. (x, grind (on, no2, no3, no4))) (λ no5.
+  either_way (eqb address 9) (λ on. (d, grind (on, no2, no3, no4, no5))) (λ no9.
+    (e, grind (no2, no3, no4, no5, no9)))))))
+
+-- A precompiled contract always has an answer: the end of one of its runs.
+pub precompiled_is : (address : ℕ) (input : List ℕ) (f : frame-Frame) (h : Host)
+  → (it : ℕ × Gave) × (precompiled address input f h ≡ Some (precompile_ended it f h))
+precompiled_is address input f h =
+  one_of address (λ it. precompile_ended it f h) (sha256_run input f.gas_left) (ripemd160_run input f.gas_left)
+    (identity_run input f.gas_left) (modexp_run input f.gas_left) (blake2f_run input f.gas_left)
+    (unsupported_run address f.gas_left)
+
+pub some_same : {A : Type 0} (a b : A) → Some a ≡ Some b → a ≡ b
+some_same a b is = grind (is)
+
+pub precompile_ended_named : (it : ℕ × Gave) (f : frame-Frame) (h world : Host)
+  → precompile_ended it f h ≢ Aborts Revert world
+precompile_ended_named it f h world is = grind (is)
+
 pub precompiled_named : (address : ℕ) (input : List ℕ) (f : frame-Frame) (h world : Host)
   → precompiled address input f h ≢ Some (Aborts Revert world)
-precompiled_named address input f h world is = grind (is)
+precompiled_named address input f h world is =
+  let it = precompiled_is address input f h in
+  precompile_ended_named it.0 f h world
+    (some_same (precompile_ended it.0 f h) (Aborts Revert world) (sym it.1 ∙ is))
 
 pub execute_named : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f : frame-Frame) (h world : Host)
   → execute fuel child env m f h ≢ Some (Aborts Revert world)
@@ -709,18 +755,19 @@ chosen (Some a) address true turned other pre act code is_pre enabled is = absur
 chosen (Some a) address false turned other pre act code is_pre enabled is = grind (code, is_pre, is)
 
 -- The run that the address selects is the one that the clauses of `precompiles::run` name.
-pub dispatched : (address : ℕ) (end : ℕ × Gave → Act) (a b c d e result : ℕ × Gave) (act : Act)
+pub dispatched : (address : ℕ) (end : ℕ × Gave → Act) (a b c x d e result : ℕ × Gave) (act : Act)
   → (address ≡ 2 → result ≡ a) → (address ≡ 3 → result ≡ b) → (address ≡ 4 → result ≡ c)
-  → (address ≡ 9 → result ≡ d)
+  → (address ≡ 5 → result ≡ x) → (address ≡ 9 → result ≡ d)
   → (address ≢ 2 → address ≢ 3 → address ≢ 4 → address ≢ 5 → address ≢ 9 → result ≡ e)
   → cond (eqb address 2) (Some (end a)) (
     cond (eqb address 3) (Some (end b)) (
     cond (eqb address 4) (Some (end c)) (
-    cond (eqb address 5) None (
+    cond (eqb address 5) (Some (end x)) (
     cond (eqb address 9) (Some (end d)) (
     Some (end e)))))) ≡ Some act
   → act ≡ end result
-dispatched address end a b c d e result act two three four nine rest is = grind (is, two, three, four, nine, rest)
+dispatched address end a b c x d e result act two three four five nine rest is =
+  grind (is, two, three, four, five, nine, rest)
 
 -- A message to a precompiled contract that is not disabled, whose run gave `result`: the end of
 -- the message is made of that result.
@@ -731,20 +778,23 @@ pub precompile_ran : (fuel : ℕ) (child : Child) (env : Env) (m : Message) (f :
   → (address.w0 ≡ 2 → result ≡ sha256_run input f.gas_left)
   → (address.w0 ≡ 3 → result ≡ ripemd160_run input f.gas_left)
   → (address.w0 ≡ 4 → result ≡ identity_run input f.gas_left)
+  → (address.w0 ≡ 5 → result ≡ modexp_run input f.gas_left)
   → (address.w0 ≡ 9 → result ≡ blake2f_run input f.gas_left)
   → (address.w0 ≢ 2 → address.w0 ≢ 3 → address.w0 ≢ 4 → address.w0 ≢ 5 → address.w0 ≢ 9
       → result ≡ unsupported_run address.w0 f.gas_left)
   → execute fuel child env m f h ≡ Some act
   → act ≡ precompile_ended result f h
-precompile_ran fuel child env m f h act address input result code is_pre enabled same two three four nine rest is =
+precompile_ran fuel child env m f h act address input result code is_pre enabled same two three four five nine
+    rest is =
   let pre : precompiled address.w0 m.«data» f h ≡ Some act =
     chosen m.code_address address m.disable_precompiles (turns fuel child env m f h) (Some (Proceeds f h))
       (λ a. precompiled a.w0 m.«data» f h) act code is_pre enabled is in
   let here : precompiled address.w0 input f h ≡ Some act =
     subst (λ x. precompiled address.w0 x f h ≡ Some act) (sym same) pre in
   dispatched address.w0 (λ it. precompile_ended it f h) (sha256_run input f.gas_left)
-    (ripemd160_run input f.gas_left) (identity_run input f.gas_left) (blake2f_run input f.gas_left)
-    (unsupported_run address.w0 f.gas_left) result act two three four nine rest here
+    (ripemd160_run input f.gas_left) (identity_run input f.gas_left) (modexp_run input f.gas_left)
+    (blake2f_run input f.gas_left) (unsupported_run address.w0 f.gas_left) result act two three four five nine
+    rest here
 
 -- ---- Every instruction of the host has an answer when the messages below have one
 
@@ -953,3 +1003,159 @@ pub whole_call : (env : Env) (h : Host) (m : Message) (result : Result FrameResu
   → (result ≡ (message_call env h m).0) × (left ≡ (message_call env h m).1)
 whole_call env h m result left meaning =
   meaning (call_fuel m.gas) (message_call env h m) (message_call_answers env h m)
+-- ---- No instruction inside the frame raises the gas
+
+-- The frame that a step leaves, if it leaves one, has no more gas than `f`.
+abbrev pub Keeps : frame-Frame → Step → Type 0
+Keeps f step =
+  elim step [
+    Goes next ↦ next.gas_left ≤ f.gas_left
+  | Reverts kept ↦ kept.gas_left ≤ f.gas_left
+  | Fails exit ↦ ⊤ ]
+
+pub arithmetic_keeps : (op : ℕ) (f next : frame-Frame) → arithmetic op f ≡ inl next → next.gas_left ≤ f.gas_left
+arithmetic_keeps op f next is = grind (is)
+
+pub comparison_keeps : (op : ℕ) (f next : frame-Frame) → comparison op f ≡ inl next → next.gas_left ≤ f.gas_left
+comparison_keeps op f next is = grind (is)
+
+pub keccak_keeps : (f next : frame-Frame) → keccak f ≡ inl next → next.gas_left ≤ f.gas_left
+keccak_keeps f next is = grind (is)
+
+pub environment_keeps : (env : Env) (message : Message) (op : ℕ) (f next : frame-Frame)
+  → environment env message op f ≡ inl next → next.gas_left ≤ f.gas_left
+environment_keeps env message op f next is = grind (is)
+
+pub block_keeps : (env : Env) (op : ℕ) (f next : frame-Frame) → block env op f ≡ inl next → next.gas_left ≤ f.gas_left
+block_keeps env op f next is = grind (is)
+
+pub storage_keeps : (code : List ℕ) (op : ℕ) (f next : frame-Frame)
+  → storage code op f ≡ inl next → next.gas_left ≤ f.gas_left
+storage_keeps code op f next is = grind (is)
+
+pub push_keeps : (code : List ℕ) (count : ℕ) (f next : frame-Frame)
+  → push_n code count f ≡ inl next → next.gas_left ≤ f.gas_left
+push_keeps code count f next is = grind (is)
+
+pub dup_keeps : (depth : ℕ) (f next : frame-Frame) → dup_n depth f ≡ inl next → next.gas_left ≤ f.gas_left
+dup_keeps depth f next is = grind (is)
+
+pub swap_keeps : (depth : ℕ) (f next : frame-Frame) → swap_n depth f ≡ inl next → next.gas_left ≤ f.gas_left
+swap_keeps depth f next is = grind (is)
+
+pub return_keeps : (f next : frame-Frame) → return_ f ≡ inl next → next.gas_left ≤ f.gas_left
+return_keeps f next is = grind (is)
+
+pub revert_keeps : (f kept : frame-Frame) → revert_instruction f ≡ inl kept → kept.gas_left ≤ f.gas_left
+revert_keeps f kept is = grind (is)
+
+pub settled_keeps : (it : frame-Frame ⊎ frame-Exit) (f : frame-Frame)
+  → ((next : frame-Frame) → it ≡ inl next → next.gas_left ≤ f.gas_left) → Keeps f (settled it)
+settled_keeps (inl other) f spent = spent other refl
+settled_keeps (inr exit) f spent = grind
+
+pub unwound_keeps : (it : frame-Frame ⊎ frame-Exit) (f : frame-Frame)
+  → ((kept : frame-Frame) → it ≡ inl kept → kept.gas_left ≤ f.gas_left) → Keeps f (unwound it)
+unwound_keeps (inl other) f spent = spent other refl
+unwound_keeps (inr exit) f spent = grind
+
+pub pick : (P : Step → Type 0) (test : Bool) (one other : Step) → P one → P other → P (cond test one other)
+pick P true one other first second = first
+pick P false one other first second = second
+
+pub dispatch_holds : (P : Step → Type 0) (asks : Bool) (op : ℕ) (a b c d e g h i j k l m : Step)
+  → P (Fails (Unsupported 10)) → P a → P b → P c → P d → P e → P g → P h → P i → P j → P k → P l → P m
+  → P (dispatch asks op a b c d e g h i j k l m)
+dispatch_holds P asks op a b c d e g h i j k l m qf qa qb qc qd qe qg qh qi qj qk ql qm =
+  pick P asks (Fails (Unsupported 10)) (cond (ltb op 16) a (cond (ltb op 32) b (cond (eqb op 32) c (cond (ltb op 48) d (cond (ltb op 64) e (cond (ltb op 80) g (cond (ltb op 96) h (cond (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m))))))))))) qf (
+    pick P (ltb op 16) a (cond (ltb op 32) b (cond (eqb op 32) c (cond (ltb op 48) d (cond (ltb op 64) e (cond (ltb op 80) g (cond (ltb op 96) h (cond (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m)))))))))) qa (
+    pick P (ltb op 32) b (cond (eqb op 32) c (cond (ltb op 48) d (cond (ltb op 64) e (cond (ltb op 80) g (cond (ltb op 96) h (cond (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m))))))))) qb (
+    pick P (eqb op 32) c (cond (ltb op 48) d (cond (ltb op 64) e (cond (ltb op 80) g (cond (ltb op 96) h (cond (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m)))))))) qc (
+    pick P (ltb op 48) d (cond (ltb op 64) e (cond (ltb op 80) g (cond (ltb op 96) h (cond (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m))))))) qd (
+    pick P (ltb op 64) e (cond (ltb op 80) g (cond (ltb op 96) h (cond (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m)))))) qe (
+    pick P (ltb op 80) g (cond (ltb op 96) h (cond (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m))))) qg (
+    pick P (ltb op 96) h (cond (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m)))) qh (
+    pick P (ltb op 128) i (cond (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m))) qi (
+    pick P (ltb op 144) j (cond (ltb op 160) k (cond (ltb op 240) l m)) qj (
+    pick P (ltb op 160) k (cond (ltb op 240) l m) qk (
+    pick P (ltb op 240) l m ql (
+    qm))))))))))))
+
+pub frames_keeps : (op : ℕ) (f : frame-Frame) → Keeps f (frames op f)
+frames_keeps op f =
+  let none : Keeps f no_instruction = grind in
+  pick (Keeps f) (eqb op 243) (settled (return_ f)) (cond (eqb op 253) (unwound (revert_instruction f)) no_instruction)
+    (settled_keeps (return_ f) f (λ next at. return_keeps f next at))
+    (pick (Keeps f) (eqb op 253) (unwound (revert_instruction f)) no_instruction
+      (unwound_keeps (revert_instruction f) f (λ kept at. revert_keeps f kept at)) none)
+
+pub local_keeps : (env : Env) (message : Message) (op : ℕ) (f : frame-Frame) → Keeps f (local env message op f)
+local_keeps env message op f =
+  let none : Keeps f no_instruction = grind in
+  let fault : Keeps f (Fails (Unsupported 10)) = grind in
+  dispatch_holds (Keeps f) (asks_host op) op
+    (settled (arithmetic op f)) (settled (comparison op f)) (settled (keccak f)) no_instruction
+    (settled (environment env message op f)) (settled (block env op f)) (settled (storage message.code op f))
+    (settled (push_n message.code (op - 95) f)) (settled (dup_n (op - 128) f)) (settled (swap_n (op - 143) f))
+    no_instruction (frames op f)
+    fault
+    (settled_keeps (arithmetic op f) f (λ next at. arithmetic_keeps op f next at))
+    (settled_keeps (comparison op f) f (λ next at. comparison_keeps op f next at))
+    (settled_keeps (keccak f) f (λ next at. keccak_keeps f next at))
+    none
+    (settled_keeps (environment env message op f) f (λ next at. environment_keeps env message op f next at))
+    (settled_keeps (block env op f) f (λ next at. block_keeps env op f next at))
+    (settled_keeps (storage message.code op f) f (λ next at. storage_keeps message.code op f next at))
+    (settled_keeps (push_n message.code (op - 95) f) f (λ next at. push_keeps message.code (op - 95) f next at))
+    (settled_keeps (dup_n (op - 128) f) f (λ next at. dup_keeps (op - 128) f next at))
+    (settled_keeps (swap_n (op - 143) f) f (λ next at. swap_keeps (op - 143) f next at))
+    none
+    (frames_keeps op f)
+
+-- The frame that a run leaves, if it leaves one, has at most the gas `gas`.
+abbrev pub Kept : Outcome → ℕ → Type 0
+Kept outcome gas =
+  elim outcome [
+    Stopped last stop ↦ last.gas_left ≤ gas
+  | Reverted kept ↦ kept.gas_left ≤ gas
+  | Failed exit ↦ ⊤ ]
+
+pub kept_more : (outcome : Outcome) (less more : ℕ) → less ≤ more → Kept outcome less → Kept outcome more
+kept_more (Stopped last stop) less more least kept = omega (least, kept)
+kept_more (Reverted frame) less more least kept = omega (least, kept)
+kept_more (Failed exit) less more least kept = grind
+
+pub turn_kept : (rest : frame-Frame → Option Outcome) (code : List ℕ) (f : frame-Frame)
+  (asks : Bool) (op : ℕ) (step : Step) (o : Outcome)
+  → Keeps f step → ((next : frame-Frame) → rest next ≡ Some o → Kept o next.gas_left)
+  → turn rest code f asks op step ≡ Some o → Kept o f.gas_left
+turn_kept rest code f asks op (Goes next) o keeps deeper is =
+  by_cases (ltb f.pc (length code) && not asks && next.running)
+    (λ on. kept_more o next.gas_left f.gas_left keeps (deeper next (grind (is, on))))
+    (λ off.
+      let here : (o ≡ Stopped f (AtHost op)) ⊎ (o ≡ Stopped f Done) ⊎ (o ≡ Stopped next Done) = grind (is, off) in
+      elim here [
+        inl first ↦ grind (first)
+      | inr others ↦ elim others [ inl second ↦ grind (second) | inr third ↦ grind (third, keeps) ] ])
+turn_kept rest code f asks op (Reverts kept) o keeps deeper is =
+  let here : (o ≡ Stopped f (AtHost op)) ⊎ (o ≡ Stopped f Done) ⊎ (o ≡ Reverted kept) = grind (is) in
+  elim here [
+    inl first ↦ grind (first)
+  | inr others ↦ elim others [ inl second ↦ grind (second) | inr third ↦ grind (third, keeps) ] ]
+turn_kept rest code f asks op (Fails exit) o keeps deeper is =
+  let here : (o ≡ Stopped f (AtHost op)) ⊎ (o ≡ Stopped f Done) ⊎ (o ≡ Failed exit) = grind (is) in
+  elim here [
+    inl first ↦ grind (first)
+  | inr others ↦ elim others [ inl second ↦ grind (second) | inr third ↦ grind (third) ] ]
+
+pub run_kept : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame) (o : Outcome)
+  → run fuel env message f ≡ Some o → Kept o f.gas_left
+run_kept zero env message f o is = absurd (grind (is))
+run_kept (suc k) env message f o is =
+  turn_kept (λ next. run k env message next) message.code f
+    (asks_host (opcode message.code f)) (opcode message.code f) (local env message (opcode message.code f) f) o
+    (local_keeps env message (opcode message.code f) f)
+    (λ next ran. run_kept k env message next o ran) is
+
+pub frame_kept : (env : Env) (message : Message) (f : frame-Frame) → Kept (run_frame env message f) f.gas_left
+frame_kept env message f = run_kept (suc f.gas_left) env message f (run_frame env message f) (whole env message f)

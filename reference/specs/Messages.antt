@@ -19,6 +19,7 @@ from Rattle.precompiles.types use Halt as Refused
 from Rattle.precompiles.types use Unsupported as Beyond
 from Rattle.precompiles.specs.Gas use identity_run, sha256_run
 from Rattle.precompiles.specs.Runs use blake2f_run, is_precompile_address, ripemd160_run, unsupported_run
+from Rattle.precompiles.specs use modexp_run
 from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, system-Call, system-Ranges
 from Rattle.engine.types use Host as AtHost
 from Rattle.engine.specs.Run use Failed, Reverted, Stopped, run_frame
@@ -496,16 +497,16 @@ precompile_ended it f h =
   | Beyond reason ↦ Aborts (Unsupported reason) h ]
 
 -- The precompiled contract at `address` (the low limb of the code address) on the data of the
--- message, with the gas of the frame: SHA-256 (2), RIPEMD-160 (3), the identity (4), BLAKE2 F (9),
--- and the ones that are out of scope (`unsupported_run`: a halt below their least charge, else
--- their reason). Of MODEXP (5) nothing is said yet (`None`): `precompiles::run` does not give its
--- output.
+-- message, with the gas of the frame: SHA-256 (2), RIPEMD-160 (3), the identity (4), MODEXP (5),
+-- BLAKE2 F (9), and the ones that are out of scope (`unsupported_run`: a halt below their least
+-- charge, else their reason). It always has an answer; it is an `Option` as one case of
+-- `execute`.
 abbrev pub precompiled : ℕ → List ℕ → frame-Frame → Host → Option Act
 precompiled address input f h =
   cond (eqb address 2) (Some (precompile_ended (sha256_run input f.gas_left) f h)) (
   cond (eqb address 3) (Some (precompile_ended (ripemd160_run input f.gas_left) f h)) (
   cond (eqb address 4) (Some (precompile_ended (identity_run input f.gas_left) f h)) (
-  cond (eqb address 5) None (
+  cond (eqb address 5) (Some (precompile_ended (modexp_run input f.gas_left) f h)) (
   cond (eqb address 9) (Some (precompile_ended (blake2f_run input f.gas_left) f h)) (
   Some (precompile_ended (unsupported_run address f.gas_left) f h))))))
 
