@@ -855,6 +855,7 @@ fn finish(
 pub fn run(host: &mut Host, prepared: &Prepared, tx: &Transaction) -> Result<Receipt, Failure>
     ensures wraps { phases.Wraps (phases.begin host.old prepared.now tx.now) prepared.now result host.new }
     ensures whole { (fuel : ℕ) → phases.Whole (phases.run (enginespecs.process_message_call fuel) host.old prepared.now tx.now) result host.new }
+    ensures unconditional { phases.Whole (phases.run (λ env world message. Some (enginespecs.message_call env world message)) host.old prepared.now tx.now) result host.new }
 {
     let (sender, coinbase, start, message) = match begin(host, prepared, tx) {
         Ok(started) => started,

@@ -144,6 +144,15 @@ fn set_delegation(host: &mut Host, env: &Env, message: &mut Message) -> Result<(
 /// accounts to delete are left in the host, which holds none from a message that failed.
 pub fn process_message_call(host: &mut Host, env: &Env, message: Message) -> Result<FrameResult, Unsupported>
     ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_message_call fuel env.now host.old message ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
+    ensures whole { (result ≡ (specs.message_call env.now host.old message).0) × (host.new ≡ (specs.message_call env.now host.old message).1) }
+{
+    run_message_call(host, env, message)
+}
+
+/// The body of `process_message_call`, with its contract by fuel.
+#[inline]
+fn run_message_call(host: &mut Host, env: &Env, message: Message) -> Result<FrameResult, Unsupported>
+    ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_message_call fuel env.now host.old message ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
 {
     let mut message = message;
     if message.is_create {

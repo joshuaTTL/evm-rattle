@@ -16,7 +16,8 @@ from Rattle.engine.specs.Messages use
     Answer, Child, after_host, ended, entered, execute, host_step, process_message, turns
 from Rattle.engine.crate.proofs.Messages use
     after_done, after_err, after_next, after_some, after_stuck, ended_halt, ended_ok, ended_revert,
-    ended_unsupported, message_some, more_turns, precompile_ran, turns_at_host, turns_done, turns_failed
+    ended_unsupported, message_some, more_turns, precompile_ran, turns_at_host, turns_done, turns_failed,
+    whole_call
 from Rattle.host.types use Host
 from Rattle.host.specs.State use checkpoint
 from Rattle.host.specs.Accounts use index_of
@@ -185,3 +186,10 @@ execute-returns-then-is_precompile-clause-meaning known = λ fuel depth act is.
         way.frame-output-is)
   | inr way ↦ grind (is)
   ]
+
+-- ---- The message of a transaction, without fuel
+
+pub process_message_call-returns-clause-whole : goal.process_message_call-returns-clause-whole-goal
+process_message_call-returns-clause-whole known =
+  whole_call known.args.env.now known.args.host.old known.args.message known.run_message_call.result
+    known.args.host.new known.run_message_call.ensures.meaning
