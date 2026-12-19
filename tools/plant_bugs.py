@@ -102,7 +102,10 @@ BUGS = [
         in_arm("0x61", "pc = end;", "pc = end - 1;")]),
     ("fast-mstore-offset", "fast loop: the MSTORE arm writing at offset + 1", "L3", FAST, [
         in_arm("0x52", "holds_word(&frame.memory, start)", "holds_word(&frame.memory, start + 1)"),
-        in_arm("0x52", "write_word(&mut frame.memory, start, value)", "write_word(&mut frame.memory, start + 1, value)")]),
+        in_arm("0x52", "let value = item(&frame.stack, len - 2);\n                            write_word(&mut frame.memory, start, value);",
+               "let value = item(&frame.stack, len - 2);\n                            write_word(&mut frame.memory, start + 1, value);")]),
+    ("fast-growth-free", "fast loop: the MSTORE arm growing the memory without paying for it", "L3", FAST, [
+        in_arm("0x52", "gas = gas - VERY_LOW - cost;", "gas = gas - VERY_LOW;")]),
     ("fast-mload-cover", "fast loop: the MLOAD arm not checking that the memory covers the word", "L3", FAST, [
         in_arm("0x51", "if frame.size_with(size, start, 32) == size {", "if frame.size_with(size, start, 32) >= size {")]),
     ("fast-no-writeback", "fast loop: the locals not written back before the plain path", "L3", FAST, [
