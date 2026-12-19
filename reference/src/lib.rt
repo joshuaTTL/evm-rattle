@@ -23,7 +23,7 @@ mod system;
 pub use address::{create2_address, create_address};
 
 use common::{
-    Env, FrameResult, HALT_ADDRESS_COLLISION, HALT_PRECOMPILE, Message, SECP256K1N, SECP256K1N_HALF, Status,
+    Authorization, Env, FrameResult, HALT_ADDRESS_COLLISION, HALT_PRECOMPILE, Message, SECP256K1N, SECP256K1N_HALF, Status,
     UNSUPPORTED_AUTHORITY_RECOVERY, Unsupported,
 };
 use frame::{Exit, Frame};
@@ -37,7 +37,9 @@ const REFUND_AUTH_PER_EXISTING_ACCOUNT: u64 = 12500;
 const AUTH_REFUND: u64 = AUTH_PER_EMPTY_ACCOUNT - REFUND_AUTH_PER_EXISTING_ACCOUNT;
 
 /// `is_valid_delegation`: the code is `0xef0100` and an address.
-pub fn is_valid_delegation(code: &[u8]) -> bool {
+pub fn is_valid_delegation(code: &[u8]) -> bool
+    ensures rule { result ≡ specs.is_valid_delegation code.now }
+{
     if code.len() != 23 {
         return false;
     }
@@ -48,7 +50,9 @@ pub fn is_valid_delegation(code: &[u8]) -> bool {
 }
 
 /// `get_delegated_code_address`
-pub fn delegated_address(code: &[u8]) -> Option<U256> {
+pub fn delegated_address(code: &[u8]) -> Option<U256>
+    ensures rule { result ≡ specs.delegated_address code.now }
+{
     if !is_valid_delegation(code) {
         return None;
     }
@@ -58,53 +62,76 @@ pub fn delegated_address(code: &[u8]) -> Option<U256> {
     }
 }
 
-/// `set_delegation`: applies the transaction's authorizations, then reloads the message's code.
-/// The refund goes to the host's counter.
-fn set_delegation(host: &mut Host, env: &Env, message: &mut Message) -> Result<(), Unsupported> {
-    for auth in &env.authorizations {
-        // `validate_authorization`
-        if !(auth.chain_id.eq(env.chain_id) || auth.chain_id.is_zero()) {
-            continue;
-        }
-        if !auth.nonce.fits_u64() || auth.nonce.w0 == 0xffff_ffff_ffff_ffff {
-            continue;
-        }
-        // `recover_authority`, up to the recovery itself
-        if !(auth.y_parity.is_zero() || auth.y_parity.eq(U256::ONE)) {
-            continue;
-        }
-        if auth.r.is_zero() || auth.r.ge(SECP256K1N) {
-            continue;
-        }
-        if auth.s.is_zero() || auth.s.gt(SECP256K1N_HALF) {
-            continue;
-        }
-        let authority = match auth.signer {
-            Some(signer) => signer,
-            None => return Err(Unsupported { reason: UNSUPPORTED_AUTHORITY_RECOVERY }),
-        };
-        let index = host.index_of(authority);
-        host.warm_account(index);
-        let code = host.code(index);
-        if code.len() != 0 && !is_valid_delegation(&code) {
-            continue;
-        }
-        if host.nonce(index) != auth.nonce.w0 {
-            continue;
-        }
+/// The code of a delegation to `address`: `0xef0100` and the address, or nothing for the zero
+/// address.
+#[inline]
+fn delegation_code(address: U256) -> Vec<u8>
+    ensures rule { result ≡ specs.delegation_code address }
+{
+    let mut code = Vec::new();
+    if !address.is_zero() {
+        code.push(0xefu8);
+        code.push(0x01u8);
+        code.push(0x00u8);
+        code.extend_from_slice(&address.to_address_bytes());
+    }
+    code
+}
 
-        if host.exists(index) {
-            host.add_refund(AUTH_REFUND);
-        }
-        let mut code_to_set = Vec::new();
-        if !auth.address.is_zero() {
-            code_to_set.push(0xefu8);
-            code_to_set.push(0x01u8);
-            code_to_set.push(0x00u8);
-            code_to_set.extend_from_slice(&auth.address.to_address_bytes());
-        }
-        host.set_code(index, code_to_set);
-        host.increment_nonce(index);
+/// One authorization of the transaction. `Err` if recovering its authority is out of scope.
+#[inline]
+fn apply_authorization(host: &mut Host, chain_id: U256, auth: &Authorization) -> Result<(), Unsupported>
+    ensures refused { elim result [ Ok unit ↦ (specs.authorized chain_id auth.now host.old).0 ≡ false | Err refusal ↦ ((specs.authorized chain_id auth.now host.old).0 ≡ true) × (refusal.reason ≡ 8) ] }
+    ensures left { host.new ≡ (specs.authorized chain_id auth.now host.old).1 }
+{
+    // `validate_authorization`
+    if !(auth.chain_id.eq(chain_id) || auth.chain_id.is_zero()) {
+        return Ok(());
+    }
+    if !auth.nonce.fits_u64() || auth.nonce.w0 == 0xffff_ffff_ffff_ffff {
+        return Ok(());
+    }
+    // `recover_authority`, up to the recovery itself
+    if !(auth.y_parity.is_zero() || auth.y_parity.eq(U256::ONE)) {
+        return Ok(());
+    }
+    if auth.r.is_zero() || auth.r.ge(SECP256K1N) {
+        return Ok(());
+    }
+    if auth.s.is_zero() || auth.s.gt(SECP256K1N_HALF) {
+        return Ok(());
+    }
+    let authority = match auth.signer {
+        Some(signer) => signer,
+        None => return Err(Unsupported { reason: UNSUPPORTED_AUTHORITY_RECOVERY }),
+    };
+    let index = host.index_of(authority);
+    host.warm_account(index);
+    let code = host.code(index);
+    if code.len() != 0 && !is_valid_delegation(&code) {
+        return Ok(());
+    }
+    if host.nonce(index) != auth.nonce.w0 {
+        return Ok(());
+    }
+
+    if host.exists(index) {
+        host.add_refund(AUTH_REFUND);
+    }
+    host.set_code(index, delegation_code(auth.address));
+    host.increment_nonce(index);
+    Ok(())
+}
+
+/// 'set_delegation`: applies the transaction's authorizations, then reloads the message's code.
+/// The refund goes to the host's counter.
+fn set_delegation(host: &mut Host, env: &Env, message: &mut Message) -> Result<(), Unsupported>
+    ensures refused { elim result [ Ok unit ↦ (specs.set_delegation env.now message.old host.old).0 ≡ false | Err refusal ↦ ((specs.set_delegation env.now message.old host.old).0 ≡ true) × (refusal.reason ≡ 8) ] }
+    ensures left { host.new ≡ (specs.set_delegation env.now message.old host.old).1 }
+    ensures reloaded { elim result [ Ok unit ↦ message.new ≡ (specs.set_delegation env.now message.old host.old).2 | Err refusal ↦ ⊤ ] }
+{
+    for auth in &env.authorizations {
+        apply_authorization(host, env.chain_id, auth)?;
     }
     if let Some(code_address) = message.code_address {
         let index = host.index_of(code_address);
@@ -115,7 +142,9 @@ fn set_delegation(host: &mut Host, env: &Env, message: &mut Message) -> Result<(
 
 /// `process_message_call`: runs the transaction's message. Logs, the refund counter and the
 /// accounts to delete are left in the host, which holds none from a message that failed.
-pub fn process_message_call(host: &mut Host, env: &Env, message: Message) -> Result<FrameResult, Unsupported> {
+pub fn process_message_call(host: &mut Host, env: &Env, message: Message) -> Result<FrameResult, Unsupported>
+    ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_message_call fuel env.now host.old message ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
+{
     let mut message = message;
     if message.is_create {
         let target = host.index_of(message.current_target);
@@ -140,14 +169,16 @@ pub fn process_message_call(host: &mut Host, env: &Env, message: Message) -> Res
 }
 
 /// `process_create_message`
-pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported> {
+pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported>
+    ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_create_message fuel env.now host.old message.now ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
+{
     let checkpoint = host.checkpoint();
     let target = host.index_of(message.current_target);
     host.clear_storage(target);
     host.mark_created(target);
     host.increment_nonce(target);
     let mut result = process_message(host, env, message)?;
-    if result.status.is_success() {
+    if system::succeeded(result.status) {
         // The checks, in the specification's order, are in `system::code_deposit`.
         match system::code_deposit(&result.output, result.gas_left) {
             Ok(left) => {
@@ -165,10 +196,21 @@ pub fn process_create_message(host: &mut Host, env: &Env, message: &Message) -> 
     Ok(result)
 }
 
+/// `precompiles::is_precompile`, with its meaning: whether the address is a precompiled
+/// contract: 0x01 to 0x11 and 0x100.
+#[inline]
+fn is_precompile(address: U256) -> bool
+    ensures rule { result ≡ specs.is_precompile address }
+{
+    address.fits_u64() && ((address.w0 >= 1 && address.w0 <= 0x11) || address.w0 == 0x100)
+}
+
 /// The body of `process_message`: a precompiled contract, or the instructions one by one.
-fn execute(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
+fn execute(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit>
+    ensures meaning { (fuel depth : ℕ) (act : specs.Act) → specs.execute fuel (specs.process_message depth env.now) env.now message.now frame.old host.old ≡ Some act → specs.Acts act result frame.new host.new }
+{
     if let Some(code_address) = message.code_address {
-        if precompiles::is_precompile(code_address) {
+        if is_precompile(code_address) {
             if !message.disable_precompiles {
                 let (gas_left, outcome) = precompiles::run(code_address.w0, &message.data, frame.gas_left);
                 match outcome {
@@ -187,7 +229,9 @@ fn execute(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> 
 }
 
 /// `process_message`
-pub fn process_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported> {
+pub fn process_message(host: &mut Host, env: &Env, message: &Message) -> Result<FrameResult, Unsupported>
+    ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_message fuel env.now host.old message.now ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
+{
     let checkpoint = host.checkpoint();
     let target = host.index_of(message.current_target);
     if message.should_transfer_value && !message.value.is_zero() {

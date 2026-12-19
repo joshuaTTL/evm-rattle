@@ -391,7 +391,9 @@ fn copy_to_memory(frame: &mut Frame, source: &[u8], extra: u64, start: U256, fro
     Ok(())
 }
 
-fn balance(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+fn balance(frame: &mut Frame, host: &mut Host) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.balance frame.old host.old) result frame.new host.new }
+{
     let address = frame.pop()?.low_160();
     let index = host.index_of(address);
     let cost = access_cost(host, index);
@@ -426,7 +428,9 @@ fn codecopy(frame: &mut Frame, message: &Message) -> Result<(), Exit>
     copy_to_memory(frame, &message.code, VERY_LOW, memory_start, code_start, size)
 }
 
-fn extcodesize(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+fn extcodesize(frame: &mut Frame, host: &mut Host) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.extcodesize frame.old host.old) result frame.new host.new }
+{
     let address = frame.pop()?.low_160();
     let index = host.index_of(address);
     let cost = access_cost(host, index);
@@ -435,7 +439,9 @@ fn extcodesize(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
     done(frame, length(size))
 }
 
-fn extcodecopy(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+fn extcodecopy(frame: &mut Frame, host: &mut Host) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.extcodecopy frame.old host.old) result frame.new host.new }
+{
     let address = frame.pop()?.low_160();
     let memory_start = frame.pop()?;
     let code_start = frame.pop()?;
@@ -478,7 +484,9 @@ fn returndatacopy(frame: &mut Frame) -> Result<(), Exit>
     Ok(())
 }
 
-fn extcodehash(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+fn extcodehash(frame: &mut Frame, host: &mut Host) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.extcodehash frame.old host.old) result frame.new host.new }
+{
     let address = frame.pop()?.low_160();
     let index = host.index_of(address);
     let cost = access_cost(host, index);
@@ -663,7 +671,9 @@ fn sstore_refund(original: U256, current: U256, new_value: U256) -> (u64, u64)
     if current.eq(new_value) { (0, 0) } else { (cleared + restored, removed) }
 }
 
-fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
+fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.sstore message.now.is_static frame.old host.old) result frame.new host.new }
+{
     let key = frame.pop()?;
     let new_value = frame.pop()?;
     if !sstore_has_gas(frame.gas_left) {
@@ -852,7 +862,9 @@ fn log_gas(topic_count: usize, size: usize, memory: u64) -> u64
     data_cost.saturating_add(375).saturating_add(topic_cost).saturating_add(memory)
 }
 
-fn log_n(frame: &mut Frame, host: &mut Host, message: &Message, topic_count: usize) -> Result<(), Exit> {
+fn log_n(frame: &mut Frame, host: &mut Host, message: &Message, topic_count: usize) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.log_n message.now.current_target message.now.is_static topic_count frame.old host.old) result frame.new host.new }
+{
     let start = frame.pop()?;
     let size = frame.pop()?;
     let mut topics = Vec::new();

@@ -23,3 +23,6 @@ pub from Rattle.engine.specs.World use *
 -- The pure rules of the instructions that ask the host.
 pub mod Rules
 pub from Rattle.engine.specs.Rules use *
+-- Calls, creates and whole messages.
+pub mod Messages
+pub from Rattle.engine.specs.Messages use *

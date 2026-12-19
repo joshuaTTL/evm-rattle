@@ -224,6 +224,64 @@ Times are UTC, read with `date` on the server.
   still have no contract, so a wiring mistake in them is caught by tests only for now (the
   helper checked one: the two refunds swapped fails 2,365 tests).
   One conflict at the merge (`access_cost`): kept both sides, its two clauses still prove.
+- 18:57 Rest of the host merged (commit 13f21c5; proved build exit 0, binary unchanged e6a2bbaa…,
+  suite 11,990 pass). Every function of `host` now equals a specification function of the old
+  host, `undo` and `revert` included (`specs.reverted`); no body changed. 40 planted bugs
+  refused (one of them, by the helper's own account, not a clean test). Not shown: that `revert`
+  gives back the accounts as they were at the checkpoint (the contract is the exact function
+  the code computes, the base for that theorem, not the theorem), and that a set `hashed` flag
+  means the stored hash is the Keccak of the code (no type invariant).
+- 18:59 **Step 7 done, step 8 started: the fast interpreter is in the main repository and passes
+  the proved build** (commit 2b99c09; `bazel build //cli:evm-rattle --define=variant=fast`
+  exit 0, 0 open goals; binary 8b3b718c…; suite 11,990 pass, 0 fail, 2,674 unsupported;
+  against the proved reference binary: 14,664 fixture jobs, 0 differ; fuzz seed 1912, 30,000
+  cases, 29,660 match, 0 mismatch, 0 variant mismatch, 37 known revm deviation, 303
+  unsupported). So the fast variant is at L0, and with the shared `#![total]` crates and `u256`
+  at L1 and L2. Its own text is one file, `interp/src/local.rt` (the loop inside the frame, with
+  the program counter and the gas in local variables and about 100 instructions done in place);
+  every other file of `interp/` is a copy of `reference/`'s, kept so by `tools/sync_interp.sh`
+  (run with `--check` after every merge). Decision: copies and a check, not one text on disk.
+  The helper showed that Bazel can build `interp` from generated copies of the reference's
+  files (branch `fast-shared-build`), which would make "the same text" true by construction;
+  not adopted now because proof helpers are editing both folders. Revisit before the end if
+  time allows; otherwise the check's exit code goes into RESULTS.md.
+  The helper's timings of the proved fast binary (machine shared with proof builds, so **not**
+  headline numbers): geometric mean of time / revm 0.87 over the 11 workloads, time /
+  evmone-advanced 1.02; reference 1.58 and 1.85. Its list of what would make it faster outside
+  the loop: the host's slot lookup is a linear search (23 % of snailtracer, half of
+  storage_warm), division (14 % of snailtracer), Keccak (34 % of erc20_mint_loop), the
+  jump-destination analysis per frame. Candidates for later, after the proofs.
+- 19:00 Two helpers started: the contract of the fast loop (`meaning`, `whole`: L3), and the
+  calls, creates and message processing against a specification by fuel (L4 step 3).
+- 19:04 Precompile gas and transaction fees merged (commit 80aa444; both proved builds exit 0;
+  reference binary 0b8a42a1…, fast binary 444cb20c…; suite 11,990 pass on each; 14,664 jobs,
+  0 differ). `precompiles::run` now says the gas left and the halt condition for each of the
+  five precompiles, and the whole result for SHA-256 and identity; `tx::check`/`prepare` say
+  what the fee fields are. Finding by the helper: RIPEMD-160's gas saturates above about 2^62
+  bytes of input, so its clause is `min (…) LIMIT` (the prover refused the first version).
+  Three more helpers started: RIPEMD-160 and BLAKE2 F against plain specifications; MODEXP
+  (`base ^ exponent % modulus`, with the checked-guess design of `u256` for the long division;
+  fallback: specification functions that follow the code); the `tx` crate's `check`,
+  `prepare` and `run` as functions (L4 step 5).
+- 19:11 SSTORE and LOG merged as whole instructions (commit 51b1e7e; both proved builds exit 0,
+  binaries unchanged; suite 11,990 pass on each; 0 of 14,664 jobs differ): the frame and the host
+  left are `specs.sstore` and `specs.log_n` of the frame and host before, in code order, in
+  every case (out of gas, static frame, success). 16 planted bugs refused; one planted change
+  that alters nothing (the two reads of SSTORE swapped) was accepted, as it should be. After a
+  merge that touches the reference, `tools/sync_interp.sh` copies the shared files to `interp/`,
+  `tools/sync_invariants.py` rebuilds `interp/proofs/Invariants.antt`
+  around its own paragraphs, and `~/both.sh` builds both proved variants, runs the suite on
+  each and compares them on every fixture entry.
+- 19:23 BALANCE, EXTCODESIZE, EXTCODECOPY and EXTCODEHASH merged as whole instructions (commit
+  37afb01; both proved builds exit 0, binaries unchanged; suite 11,990 pass on each; 0 of
+  14,664 jobs differ). 16 planted bugs refused. With this, every instruction that asks the host
+  has a complete contract except SELFDESTRUCT, the four calls and the two creates, which the
+  calls helper has. Note from the helper, kept for RESULTS.md: EXTCODEHASH pushes zero for a
+  blank account (no nonce, no balance, no code) whether or not it exists; the specification
+  says what the code does, and the fixtures agree with it.
+
+
+
 
 
 
