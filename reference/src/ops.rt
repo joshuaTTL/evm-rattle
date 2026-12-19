@@ -11,6 +11,7 @@ use keccak::keccak256;
 use u256::U256;
 
 ghost { use Rattle.u256.specs as u256specs };
+ghost { use Rattle.host.specs as hostspecs };
 
 const BASE: u64 = 2;
 const VERY_LOW: u64 = 3;
@@ -86,7 +87,10 @@ fn length(len: usize) -> U256
 }
 
 /// The gas for touching the address, which becomes warm: `WARM_ACCESS` or `COLD_ACCOUNT_ACCESS`.
-pub fn access_cost(host: &mut Host, index: usize) -> u64 {
+pub fn access_cost(host: &mut Host, index: usize) -> u64
+    ensures cost { result ≡ specs.access_cost host.old index }
+    ensures left { host.new ≡ hostspecs.warm_account host.old index }
+{
     if host.warm_account(index) { WARM_ACCESS } else { COLD_ACCOUNT_ACCESS }
 }
 
@@ -515,7 +519,9 @@ fn blockhash(frame: &mut Frame, env: &Env) -> Result<(), Exit>
     done(frame, hash)
 }
 
-fn selfbalance(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+fn selfbalance(frame: &mut Frame, host: &mut Host) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.selfbalance frame.old host.old) result frame.new host.new }
+{
     let balance = host.balance(frame.target);
     constant(frame, LOW, balance)
 }
@@ -599,7 +605,9 @@ fn mstore8(frame: &mut Frame) -> Result<(), Exit>
     Ok(())
 }
 
-fn sload(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+fn sload(frame: &mut Frame, host: &mut Host) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.sload frame.old host.old) result frame.new host.new }
+{
     let key = frame.pop()?;
     let cost = if host.warm_slot(frame.target, key) { WARM_ACCESS } else { COLD_STORAGE_ACCESS };
     frame.charge(cost)?;
@@ -703,13 +711,17 @@ fn jumpdest(frame: &mut Frame) -> Result<(), Exit>
     Ok(())
 }
 
-fn tload(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
+fn tload(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.tload message.now.current_target frame.old host.old) result frame.new host.new }
+{
     let key = one(frame, WARM_ACCESS)?;
     let value = host.transient(message.current_target, key);
     done(frame, value)
 }
 
-fn tstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
+fn tstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit>
+    ensures step { specs.Acts (specs.tstore message.now.current_target message.now.is_static frame.old host.old) result frame.new host.new }
+{
     let (key, new_value) = two(frame, WARM_ACCESS)?;
     if message.is_static {
         return Err(Exit::Halt(HALT_WRITE_IN_STATIC));

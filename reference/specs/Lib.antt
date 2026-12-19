@@ -17,3 +17,6 @@ pub mod Run
 pub from Rattle.engine.specs.Run use *
 pub mod Calls
 pub from Rattle.engine.specs.Calls use *
+-- The instructions that use the host: the frame and the host that each leaves.
+pub mod World
+pub from Rattle.engine.specs.World use *
