@@ -1,0 +1,54 @@
+-- Why the interpreter ends.
+--
+-- A frame's loop ends because each instruction that leaves the frame running uses gas: `run`
+-- checks that. A call or a create runs a frame one level deeper, and the depth is at most 1024.
+-- So a function's size is its depth below 1025, and then its place in the chain of calls that
+-- leads from a message to the next one.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+use Rattle.engine.crate.given as given
+from Rattle.engine.crate.given use run-run-given
+
+abbrev pub process_message-size {𝓁} : given.process_message-size-type {𝓁}
+process_message-size host env message = 8 * (1025 - message.now.depth) + 6
+
+abbrev pub process_create_message-size {𝓁} : given.process_create_message-size-type {𝓁}
+process_create_message-size host env message = 8 * (1025 - message.now.depth) + 7
+
+abbrev pub execute-size {𝓁} : given.execute-size-type {𝓁}
+execute-size frame host env message = 8 * (1025 - message.now.depth) + 5
+
+abbrev pub run-run-size {𝓁} : given.run-run-size-type {𝓁}
+run-run-size frame host env message = 8 * (1025 - message.now.depth) + 4
+
+abbrev pub ops-step-size {𝓁} : given.ops-step-size-type {𝓁}
+ops-step-size frame host env message op = 8 * (1025 - message.now.depth) + 3
+
+abbrev pub ops-frames-size {𝓁} : given.ops-frames-size-type {𝓁}
+ops-frames-size frame host env message op = 8 * (1025 - message.now.depth) + 2
+
+abbrev pub system-call-size {𝓁} : given.system-call-size-type {𝓁}
+system-call-size frame host env message = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-callcode-size {𝓁} : given.system-callcode-size-type {𝓁}
+system-callcode-size frame host env message = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-delegatecall-size {𝓁} : given.system-delegatecall-size-type {𝓁}
+system-delegatecall-size frame host env message = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-staticcall-size {𝓁} : given.system-staticcall-size-type {𝓁}
+system-staticcall-size frame host env message = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-create-size {𝓁} : given.system-create-size-type {𝓁}
+system-create-size frame host env message salted = 8 * (1025 - message.now.depth) + 1
+
+abbrev pub system-generic_call-size {𝓁} : given.system-generic_call-size-type {𝓁}
+system-generic_call-size frame host env message call = 8 * (1025 - message.now.depth)
+
+abbrev pub system-generic_create-size {𝓁} : given.system-generic_create-size-type {𝓁}
+system-generic_create-size frame host env message endowment contract_address init_code = 8 * (1025 - message.now.depth)
+
+abbrev pub run-run {𝓁} : run-run-given {𝓁, _}
+run-run = record { loop-frame = λ _. Unit {0}; loop-frame-measure = λ now. now.frame.gas_left }
