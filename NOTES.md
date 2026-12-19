@@ -438,6 +438,18 @@ Times are UTC, read with `date` on the server.
   showed that a bug planted in a shared file is refused by both builds with no sync step, and
   that a file added to the reference and not listed fails the fast build. The sync scripts
   are deleted. The "same text by a check, not by construction" caveat is gone from RESULTS.md.
+- 21:03 Faster storage path merged (commit 8841782; both proved builds exit 0; reference binary
+  45565b40…, fast 5ff9d384…; suite 11,990 pass on each; 0 of 14,664 jobs differ; fuzz seed
+  2102, 30,000 cases on both: 29,622 match, 0 mismatch, 0 variant mismatch). SLOAD and SSTORE
+  now look the slot up once (three new host functions whose contracts are the compositions
+  that `specs.sload` and `specs.sstore` already name; those specifications and every existing
+  host function are unchanged), and the search compares the low limb first. My own timing of
+  the merged proved fast binary: snailtracer 0.45 → 0.40 s per 40 runs, loop_arith 0.35 → 0.34
+  (control). The helper's: snailtracer −15 %, storage_warm −28 %, erc20_mint_loop −7 %. 27
+  planted bugs refused. Not done (helper's estimate: 6 % more of snailtracer): an index from
+  key to place in each account, which would change the host's record types under everything
+  that is proved on them.
+
 
 
 

@@ -1,6 +1,6 @@
 # evm-rattle results
 
-Commit: 78eeb48 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Commit: 8841782 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
 Wall-clock used: 4.4 hours of 24 (in progress) · Level reached: reference L5, fast L5
 
 ## Headline
@@ -21,7 +21,7 @@ below in place.
 | u256 | L2 | 877 | 341 | 1,641 | 0 |
 | keccak | L5 | 218 | 163 | 408 | 0 |
 | common | L1 | 119 | 0 | 1 | 0 |
-| host | L4 (every function equals a specification function) | 742 | 671 | 1,625 | 0 |
+| host | L4 (every function equals a specification function) | 828 | 714 | 2,278 | 0 |
 | precompiles | L5 (SHA-256), L4 (the whole result of each of the five) | 1,099 | 1,127 | 2,651 | 0 |
 | reference | L4 | 1,795 | 2,048 | 3,645 | 0 |
 | tx | L4 | 698 | 773 | 676 | 0 |
