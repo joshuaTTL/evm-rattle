@@ -68,6 +68,7 @@ impl U256 {
         ensures at_most { specs.word result ≤ 256 }
         ensures above { specs.word self < 2 ^ (256 - specs.word result) }
         ensures reached { specs.word result < 256 → 2 ^ (255 - specs.word result) ≤ specs.word self }
+        ensures value { specs.word result ≡ specs.clz_value (specs.word self) }
     {
         U256::from_u64((256 - self.bit_length()) as u64)
     }
@@ -184,6 +185,7 @@ impl U256 {
     pub fn byte(index: U256, word: U256) -> U256
         ensures inside { specs.word index < 32 → specs.word result ≡ (specs.word word / 2 ^ (8 * (31 - specs.word index))) % 256 }
         ensures outside { 32 ≤ specs.word index → specs.word result ≡ 0 }
+        ensures value { specs.word result ≡ specs.byte_value (specs.word index) (specs.word word) }
     {
         if index.fits_u64() && index.w0 < 32 {
             let shift = (31 - index.w0 as u32) * 8;

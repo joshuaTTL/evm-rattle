@@ -8,3 +8,4 @@ pub mod Signed
 pub mod Bytes
 pub mod Limbs
 pub mod Values
+pub mod BitValues

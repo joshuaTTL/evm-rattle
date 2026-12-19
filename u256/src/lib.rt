@@ -82,6 +82,7 @@ impl U256 {
     pub fn eq(self, other: U256) -> bool
         ensures when_true { result ≡ true → specs.word self ≡ specs.word other }
         ensures when_false { result ≡ false → ¬ (specs.word self ≡ specs.word other) }
+        ensures value { result ≡ eqb (specs.word self) (specs.word other) }
     {
         self.w0 == other.w0 && self.w1 == other.w1 && self.w2 == other.w2 && self.w3 == other.w3
     }
@@ -108,6 +109,7 @@ impl U256 {
     pub fn gt(self, other: U256) -> bool
         ensures when_true { result ≡ true → specs.word other < specs.word self }
         ensures when_false { result ≡ false → specs.word self ≤ specs.word other }
+        ensures value { result ≡ ltb (specs.word other) (specs.word self) }
     {
         other.lt(self)
     }
