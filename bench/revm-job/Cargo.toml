@@ -1,0 +1,33 @@
+[package]
+name = "revm-job"
+description = "Reads an evm-rattle job (docs/FORMAT.md) on stdin, executes it with revm (Osaka), writes a result on stdout"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Not part of any workspace: this crate sits outside the revm checkout and
+# depends on it by path.
+[workspace]
+
+[dependencies]
+# Same feature set as revme (bins/revme/Cargo.toml in the revm checkout),
+# minus the ones that only matter to revme itself (serde, tracer, parse,
+# test-types). In particular: no "secp256k1" and no "portable", like revme.
+revm = { path = "../../../baselines/revm/crates/revm", default-features = false, features = [
+    "std",
+    "c-kzg",
+    "blst",
+    "map-foldhash",
+] }
+
+# revm's own [profile.release] (opt-level 3, panic abort, line tables) with
+# the overrides that ~/baselines.sh applied when it built revme:
+# lto fat, codegen-units 1, strip false. RUSTFLAGS="-C target-cpu=native" is
+# set by build.sh.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"
+strip = false
