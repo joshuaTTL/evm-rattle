@@ -5,16 +5,27 @@
 -- host back with `revert`, and what that makes depends on the journal that the failed instruction
 -- left. So the parts are written in the order in which the code runs them, and a part that stops
 -- the instruction carries the host as it is at that point.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌
-from RattleGenerated.Prelude use Err, Ok, Result, ⊤
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌, ◌%◌, ◌^◌
+from RattleGenerated.Prelude use Err, Ok, Result, min, ⊤
+from Rattle.core.specs.Numbers.Bits use of_big_endian
 from Rattle.engine.types use Halt, Revert, frame-Exit, frame-Frame
-from Rattle.engine.specs.Machine use advanced, charged, constant, finished, one, popped, two
+from Rattle.engine.specs.Machine use
+    LIMIT, advanced, and_then, charged, constant, extended, finished, one, popped, sliced, touched, two
+from Rattle.engine.specs.Machine use zero as zero_word
+from Rattle.engine.specs.Environment use copied
+from Rattle.engine.specs.Rules use log_gas, sstore_gas, sstore_has_gas, sstore_refund_added, sstore_refund_removed
 from Rattle.host.types use Host
 from Rattle.host.specs.State use
-    account_warm, balance, checked, set_transient, slot_warm, storage, transient, warm_account, warm_slot
+    account_warm, add_refund, checked, log, original_storage, remove_refund, set_storage, set_transient,
+    slot_warm, storage, transient, warm_account, warm_slot
+from Rattle.host.specs.State use balance as balance_at
+from Rattle.host.specs.Accounts use code, code_hash, code_len, hashed, index_of, is_blank, with_account
 from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use word
+from Rattle.u256.specs.OfWord use of_word
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ◌≡◌
 
@@ -61,7 +72,7 @@ access_cost host index = cond (account_warm host index) 100 2600
 -- SELFBALANCE: read the balance of the account that the frame runs as (which sets the fault flag
 -- of the host if there is no such account), pay 5, push the balance, move on.
 abbrev pub selfbalance : frame-Frame → Host → Act
-selfbalance f host = within (checked host f.target) (constant f 5 (balance host f.target))
+selfbalance f host = within (checked host f.target) (constant f 5 (balance_at host f.target))
 
 -- ---- Storage
 
@@ -91,3 +102,133 @@ tstore target is_static f host =
   under host (two f 100) (λ it.
   cond is_static (Aborts (Halt 6) host)
     (Proceeds (advanced it.2 1) (set_transient host target it.0 it.1)))
+
+-- ---- SSTORE
+
+-- The host after SSTORE has read the value that the slot had at the start of the transaction
+-- and its value now (each read sets the fault flag of the host if there is no such account),
+-- made the slot warm, and counted what the rule adds to the refund and what it takes from it.
+abbrev pub sstore_counted : Host → ℕ → U256 → U256 → Host
+sstore_counted host target key new_value =
+  remove_refund
+    (add_refund (warm_slot (checked (checked host target) target) target key)
+      (sstore_refund_added (word (original_storage host target key))
+        (word (storage (checked host target) target key)) (word new_value)))
+    (sstore_refund_removed (word (original_storage host target key))
+      (word (storage (checked host target) target key)) (word new_value))
+
+-- The gas of SSTORE: the rule, for the original value of the slot, its value now, the new value,
+-- and whether the slot was warm.
+abbrev pub sstore_cost : Host → ℕ → U256 → U256 → ℕ
+sstore_cost host target key new_value =
+  sstore_gas (word (original_storage host target key)) (word (storage (checked host target) target key))
+    (word new_value) (slot_warm (checked (checked host target) target) target key)
+
+-- SSTORE: pop the key and the new value; out of gas (1), with the host as it is, unless more
+-- gas is left than the stipend of a call; read the slot of the key in the account that the
+-- frame runs as, make it warm and count the refund; pay; in a static frame halt (6); else write
+-- the value and move on. A frame that cannot pay, and a static frame, leave the slot warm and the
+-- refund counted.
+abbrev pub sstore : Bool → frame-Frame → Host → Act
+sstore is_static f host =
+  under host (popped f) (λ a.
+  under host (popped a.1) (λ b.
+  cond (sstore_has_gas b.1.gas_left)
+    (under (sstore_counted host f.target a.0 b.0) (charged b.1 (sstore_cost host f.target a.0 b.0)) (λ paid.
+     cond is_static (Aborts (Halt 6) (sstore_counted host f.target a.0 b.0))
+       (Proceeds (advanced paid 1) (set_storage (sstore_counted host f.target a.0 b.0) f.target a.0 b.0))))
+    (Aborts (Halt 1) host)))
+
+-- ---- LOG0 to LOG4
+
+-- The topics of a LOG: `left` more items popped from the stack, the top first, each added at
+-- the end of `topics`. Gives the topics and the frame.
+abbrev pub topics_from : ℕ → List U256 → frame-Frame → (List U256 × frame-Frame) ⊎ frame-Exit
+topics_from zero topics f = inl (topics, f)
+topics_from (suc left) topics f = and_then (popped f) (λ a. topics_from left (topics ++ a.0 ∷ []) a.1)
+
+-- The end of LOG, after the offset, the size and the topics are popped: pay the rule for the
+-- topics, the bytes of the range and growing the memory (the sum of the code stops at the largest
+-- `u64`); grow the memory; in a static frame halt (6); else add the entry with the address, the
+-- topics and the bytes of the range to the logs, and move on.
+abbrev pub log_end : U256 → Bool → ℕ → U256 → U256 → List U256 → frame-Frame → Host → Act
+log_end target is_static count start size topics f host =
+  under host (touched f start size) (λ area.
+  under host (charged f (min (log_gas count area.size area.cost) LIMIT)) (λ paid.
+  cond is_static (Aborts (Halt 6) host)
+    (Proceeds (advanced (extended paid area.grown) 1)
+      (log host target topics (sliced (extended paid area.grown) area.start area.size)))))
+
+-- LOG with `count` topics, in the account with the address `target` (`message.current_target`):
+-- pop the offset and the size, then the topics, then `log_end`. The host stays as it is in every
+-- failure.
+abbrev pub log_n : U256 → Bool → ℕ → frame-Frame → Host → Act
+log_n target is_static count f host =
+  under host (popped f) (λ a.
+  under host (popped a.1) (λ b.
+  under host (topics_from count [] b.1) (λ t.
+  log_end target is_static count a.0 b.0 t.0 t.1 host)))
+
+-- ---- The instructions that read another account: BALANCE, EXTCODESIZE, EXTCODECOPY, EXTCODEHASH
+
+-- The address that a word names: its low 160 bits.
+abbrev pub address_of : U256 → U256
+address_of x = of_word (word x % 2 ^ 160)
+
+-- The host after an instruction looked up the account of an address and touched it: an account
+-- that the host did not have is added as an absent one, and the account becomes warm, with the
+-- journal entry for that if it was cold. Its index is `index_of host address`.
+abbrev pub accessed : Host → U256 → Host
+accessed host address = warm_account (with_account host address) (index_of host address)
+
+-- What touching the account of an address costs: 100 if it was warm, else 2600. An account that
+-- the host did not have was cold.
+abbrev pub access_gas : Host → U256 → ℕ
+access_gas host address = access_cost (with_account host address) (index_of host address)
+
+-- BALANCE: pop the address; find its account and make it warm; pay 100 or 2600; read the balance
+-- (which sets the fault flag of the host if there is no such account); push it, move on. A frame
+-- that cannot pay leaves the account found and warm.
+abbrev pub balance : frame-Frame → Host → Act
+balance f host =
+  under host (popped f) (λ a.
+  under (accessed host (address_of a.0)) (charged a.1 (access_gas host (address_of a.0))) (λ paid.
+  within (checked (accessed host (address_of a.0)) (index_of host (address_of a.0)))
+    (finished paid (balance_at (accessed host (address_of a.0)) (index_of host (address_of a.0))))))
+
+-- EXTCODESIZE: the same, with the length of the code of the account.
+abbrev pub extcodesize : frame-Frame → Host → Act
+extcodesize f host =
+  under host (popped f) (λ a.
+  under (accessed host (address_of a.0)) (charged a.1 (access_gas host (address_of a.0))) (λ paid.
+  within (checked (accessed host (address_of a.0)) (index_of host (address_of a.0)))
+    (finished paid (of_word (code_len (accessed host (address_of a.0)) (index_of host (address_of a.0)))))))
+
+-- EXTCODECOPY: pop the address, the start in memory, the offset in the code and the size; find
+-- the account and make it warm; read its code; then as CODECOPY, with 100 or 2600 for the
+-- account in place of 3: pay for the words of the range and for growing the memory, grow it, and
+-- write `size` bytes of the code from the offset, with zeros past its end; move on. Every failure
+-- after the pops leaves the account found and warm.
+abbrev pub extcodecopy : frame-Frame → Host → Act
+extcodecopy f host =
+  under host (popped f) (λ a.
+  under host (popped a.1) (λ b.
+  under host (popped b.1) (λ c.
+  under host (popped c.1) (λ d.
+  within (checked (accessed host (address_of a.0)) (index_of host (address_of a.0)))
+    (copied (code (accessed host (address_of a.0)) (index_of host (address_of a.0)))
+      (access_gas host (address_of a.0)) b.0 c.0 d.0 d.1)))))
+
+-- EXTCODEHASH: pop the address; find its account and make it warm; pay 100 or 2600; push zero
+-- for an account with no nonce, no balance and no code, and else the number of the hash of its
+-- code (the host then keeps the hash with the account); move on.
+abbrev pub extcodehash : frame-Frame → Host → Act
+extcodehash f host =
+  under host (popped f) (λ a.
+  under (accessed host (address_of a.0)) (charged a.1 (access_gas host (address_of a.0))) (λ paid.
+  cond (is_blank (accessed host (address_of a.0)) (index_of host (address_of a.0)))
+    (within (checked (accessed host (address_of a.0)) (index_of host (address_of a.0)))
+      (finished paid zero_word))
+    (within (hashed (checked (accessed host (address_of a.0)) (index_of host (address_of a.0))) (index_of host (address_of a.0)))
+      (finished paid (of_word (of_big_endian
+        (code_hash (checked (accessed host (address_of a.0)) (index_of host (address_of a.0))) (index_of host (address_of a.0)))))))))
