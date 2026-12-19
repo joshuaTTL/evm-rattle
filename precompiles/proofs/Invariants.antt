@@ -13,7 +13,11 @@ from std.Path use ◌≡◌
 from Prim.Native.Nat use ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.precompiles.crate.given use
-    bigint-from_be_bytes-given, bigint-mul-given, bigint-to_be_bytes-given, bigint-trim-given
+    bigint-add-given, bigint-from_be_bytes-given, bigint-is_one-given, bigint-is_zero-given,
+    bigint-long_remainder-given, bigint-mul-given, bigint-same-given, bigint-sub-given,
+    bigint-to_be_bytes-given, bigint-trim-given
+from Rattle.u256.specs.Lemmas.Quotients use read, rest
+from std.Bool use cond
 from Rattle.precompiles.specs.Bigint use number
 from Rattle.u256.specs.Words use W
 from native.List use get_or, length
@@ -86,4 +90,56 @@ bigint-mul = record {
     × (number now.product + W ^ (now.i + now.j) * now.carry
         ≡ number (take now.i now.a.now) * number now.b.now + W ^ now.i * now.x * number (take now.j now.b.now))
     × ((k : ℕ) → now.i + length now.b.now ≤ k → get_or now.product k 0 ≡ 0);
+}
+
+-- The sum of the limbs so far, with the carry that goes on.
+abbrev pub bigint-add {𝓁} : bigint-add-given {𝓁, _}
+bigint-add = record {
+  loop-i = λ now.
+    (length now.sum ≡ now.i)
+    × (number now.sum + W ^ now.i * cond now.c 1 0
+        ≡ number (take now.i now.a.now) + number (take now.i now.b.now) + cond now.args.carry 1 0);
+}
+
+-- The difference of the limbs so far, with the borrow that goes on. It is below one limb more.
+abbrev pub bigint-sub {𝓁} : bigint-sub-given {𝓁, _}
+bigint-sub = record {
+  loop-i = λ now.
+    (length now.difference ≡ now.i)
+    × (number now.difference + number (take now.i now.b.now)
+        ≡ number (take now.i now.a.now) + W ^ now.i * cond now.borrow 1 0)
+    × (number now.difference < W ^ now.i);
+}
+
+-- The limbs so far are the same number.
+abbrev pub bigint-same {𝓁} : bigint-same-given {𝓁, _}
+bigint-same = record {
+  loop-i = λ now. number (take now.i now.a.now) ≡ number (take now.i now.b.now);
+}
+
+-- The limbs so far are zero.
+abbrev pub bigint-is_zero {𝓁} : bigint-is_zero-given {𝓁, _}
+bigint-is_zero = record {
+  loop-i = λ now. number (take now.i now.limbs.now) ≡ 0;
+}
+
+-- The limbs so far are one.
+abbrev pub bigint-is_one {𝓁} : bigint-is_one-given {𝓁, _}
+bigint-is_one = record {
+  loop-i = λ now. number (take now.i now.limbs.now) ≡ 1;
+}
+
+-- The remainder of the limbs that have been read, from the top; and within a limb, of those
+-- limbs and the bits of it that have been read.
+abbrev pub bigint-long_remainder {𝓁} : bigint-long_remainder-given {𝓁, _}
+bigint-long_remainder = record {
+  loop-k = λ now.
+    (number now.r < number now.v.now)
+    × (number now.r ≡ number (drop (length now.u.now - now.k) now.u.now) % number now.v.now);
+  loop-bit = λ now.
+    (now.bit ≤ 64)
+    × (number now.r < number now.v.now)
+    × (now.rest ≡ rest W now.bit now.x)
+    × (number now.r
+        ≡ (number (drop (length now.u.now - now.k) now.u.now) * 2 ^ now.bit + read W now.bit now.x) % number now.v.now);
 }

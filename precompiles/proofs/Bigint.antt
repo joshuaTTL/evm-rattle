@@ -10,11 +10,11 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.precompiles.specs.Bigint use number
 from Rattle.precompiles.specs.Lemmas.Limbs use
-    Limbs, byte_of_number, limb_le, mul_row, mul_step, number_append, number_replicate, number_set,
+    Limbs, add_step, byte_of_number, limb_le, limb_read, long_bit, mul_row, mul_step, number_rest, sub_end, sub_step, number_append, number_replicate, number_set,
     number_take_next, number_zeros, read_full, read_part, tail_next, write_next, zero_replicate
 from Rattle.u256.specs.Words use W
 from native.List use
-    elements, get_or, get_or-eq_default, get_or-set-ne, length-replicate, length-set, length-take, lengths, replicate, set, set_of_length-le, take-length,
+    elements, get_or, get_or-drop, get_or-eq_default, get_or-set-ne, length-replicate, length-set, length-take, lengths, replicate, set, set_of_length-le, take-length,
     take_of_length-le
 from RattleLanguage.Target use address_space
 from std.List use append-nil, append_assoc, ◌∷◌
@@ -249,3 +249,170 @@ bigint-mul-returns known =
   let done : known.loop-i.i ≡ length a =
     grind (auto, known.loop-i-test.is, known.loop-i.is-between, known.len-3.ensures.value) in
   grind (done, inv.1, take-length a)
+
+-- ---- Sums, differences and comparisons
+
+pub bigint-add-loop-i-preserved : goal.bigint-add-loop-i-preserved-goal
+bigint-add-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let step = add_step known.args.a.now known.args.b.now known.loop-i.sum known.borrow-push.new i
+    known.carrying_add-limb.result.0 (cond known.args.carry 1 0) known.loop-i.c known.carrying_add-limb.result.1
+    inv.0 known.push.ensures.value
+    (grind (known.carrying_add-limb.ensures.value, known.at.ensures.value, known.at-2.ensures.value)) inv.1 in
+  let next : (i + 1) % address_space known.target ≡ i + 1 = grind (auto, known.loop-i-test.is) in
+  (grind (next, step.0), grind (next, step.1))
+
+pub bigint-add-returns : goal.bigint-add-returns-goal
+bigint-add-returns known =
+  let inv = known.loop-i.invariant in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.loop-i.i in
+  let la : length a ≤ i = grind (auto, known.loop-i-test.is, known.longer-count.ensures.first) in
+  let lb : length b ≤ i = grind (auto, known.loop-i-test.is, known.longer-count.ensures.second) in
+  let all_a : take i a ≡ a = take_of_length-le a la in
+  let all_b : take i b ≡ b = take_of_length-le b lb in
+  let grown = number_append known.loop-i.sum [ known.if-c.value ] in
+  let top : known.if-c.value ≡ cond known.loop-i.c 1 0 =
+    elim known.if-c.branch [ inl way ↦ grind (way.if-c.is, way.value-is) | inr way ↦ grind (way.if-c.is, way.value-is) ] in
+  grind (inv.0, inv.1, all_a, all_b, grown, top, known.push-2.ensures.value)
+
+pub bigint-sub-loop-i-preserved : goal.bigint-sub-loop-i-preserved-goal
+bigint-sub-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let step = sub_step known.args.a.now known.args.b.now known.loop-i.difference known.borrow-push.new i
+    known.borrowing_sub-limb.result.0 known.loop-i.borrow known.borrowing_sub-limb.result.1
+    inv.0 known.push.ensures.value known.borrowing_sub-limb.range-field-0
+    (grind (known.borrowing_sub-limb.ensures.value, known.at.ensures.value, known.at-2.ensures.value)) inv.1 inv.2 in
+  let next : (i + 1) % address_space known.target ≡ i + 1 = grind (auto, known.loop-i-test.is) in
+  (grind (next, step.0), grind (next, step.1), grind (next, step.2))
+
+pub bigint-sub-returns-clause-less : goal.bigint-sub-returns-clause-less-goal
+bigint-sub-returns-clause-less known =
+  let inv = known.loop-i.invariant in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.loop-i.i in
+  let la : length a ≤ i = grind (auto, known.loop-i-test.is, known.longer-count.ensures.first) in
+  let lb : length b ≤ i = grind (auto, known.loop-i-test.is, known.longer-count.ensures.second) in
+  let all_a : take i a ≡ a = take_of_length-le a la in
+  let all_b : take i b ≡ b = take_of_length-le b lb in
+  let whole : number known.loop-i.difference + number b ≡ number a + W ^ i * cond known.loop-i.borrow 1 0 =
+    grind (inv.1, all_a, all_b) in
+  (sub_end (number a) (number b) (number known.loop-i.difference) (W ^ i) known.loop-i.borrow whole inv.2).0
+
+pub bigint-sub-returns-clause-exact : goal.bigint-sub-returns-clause-exact-goal
+bigint-sub-returns-clause-exact known =
+  let inv = known.loop-i.invariant in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.loop-i.i in
+  let la : length a ≤ i = grind (auto, known.loop-i-test.is, known.longer-count.ensures.first) in
+  let lb : length b ≤ i = grind (auto, known.loop-i-test.is, known.longer-count.ensures.second) in
+  let all_a : take i a ≡ a = take_of_length-le a la in
+  let all_b : take i b ≡ b = take_of_length-le b lb in
+  let whole : number known.loop-i.difference + number b ≡ number a + W ^ i * cond known.loop-i.borrow 1 0 =
+    grind (inv.1, all_a, all_b) in
+  (sub_end (number a) (number b) (number known.loop-i.difference) (W ^ i) known.loop-i.borrow whole inv.2).1
+
+pub bigint-same-loop-i-preserved : goal.bigint-same-loop-i-preserved-goal
+bigint-same-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let next : (i + 1) % address_space known.target ≡ i + 1 = grind (auto, known.loop-i-test.is) in
+  grind (next, known.loop-i.invariant, number_take_next known.args.a.now i, number_take_next known.args.b.now i,
+    known.at.ensures.value, known.at-2.ensures.value, known.if-at-at.is)
+
+pub bigint-same-returns : goal.bigint-same-returns-goal
+bigint-same-returns known = λ _.
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.loop-i.i in
+  let la : length a ≤ i = grind (auto, known.loop-i-test.is, known.longer-count.ensures.first) in
+  let lb : length b ≤ i = grind (auto, known.loop-i-test.is, known.longer-count.ensures.second) in
+  let all_a : take i a ≡ a = take_of_length-le a la in
+  let all_b : take i b ≡ b = take_of_length-le b lb in
+  grind (known.loop-i.invariant, all_a, all_b)
+
+pub bigint-is_zero-returns-then-at-ne0-clause-positive : goal.bigint-is_zero-returns-then-at-ne0-clause-positive-goal
+bigint-is_zero-returns-then-at-ne0-clause-positive known = λ _.
+  let le = limb_le known.args.limbs.now known.loop-i.i in
+  grind (auto, le, known.at.ensures.value, known.if-at-ne0.is)
+
+pub bigint-is_zero-loop-i-preserved : goal.bigint-is_zero-loop-i-preserved-goal
+bigint-is_zero-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let next : (i + 1) % address_space known.target ≡ i + 1 = grind (auto, known.loop-i-test.is) in
+  grind (next, known.loop-i.invariant, number_take_next known.args.limbs.now i, known.at.ensures.value, known.if-at-ne0.is)
+
+pub bigint-is_zero-returns-clause-zero : goal.bigint-is_zero-returns-clause-zero-goal
+bigint-is_zero-returns-clause-zero known = λ _.
+  let limbs = known.args.limbs.now in
+  let all : length limbs ≤ known.loop-i.i = grind (auto, known.loop-i-test.is, known.len.ensures.value) in
+  grind (known.loop-i.invariant, take_of_length-le limbs all)
+
+pub bigint-is_one-returns-then-at-ne0-clause-other : goal.bigint-is_one-returns-then-at-ne0-clause-other-goal
+bigint-is_one-returns-then-at-ne0-clause-other known = λ _ one.
+  let limbs = known.args.limbs.now in
+  let i = known.loop-i.i in
+  let split = number_rest limbs in
+  let le = limb_le (drop 1 limbs) (i - 1) in
+  let here = get_or-drop 1 limbs (i - 1) 0 in
+  let same : 1 + (i - 1) ≡ i = omega (known.loop-i.is-between.0) in
+  let high : get_or (drop 1 limbs) (i - 1) 0 ≡ known.at-2.result = grind (here, same, known.at-2.ensures.value) in
+  let some : 0 < number (drop 1 limbs) = grind (auto, le, high, known.if-at-ne0.is) in
+  grind (auto, split, some, one)
+
+pub bigint-is_one-loop-i-preserved : goal.bigint-is_one-loop-i-preserved-goal
+bigint-is_one-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let next : (i + 1) % address_space known.target ≡ i + 1 = grind (auto, known.loop-i-test.is) in
+  grind (next, known.loop-i.invariant, number_take_next known.args.limbs.now i, known.at-2.ensures.value, known.if-at-ne0.is)
+
+pub bigint-is_one-returns-clause-one : goal.bigint-is_one-returns-clause-one-goal
+bigint-is_one-returns-clause-one known = λ _.
+  let limbs = known.args.limbs.now in
+  let all : length limbs ≤ known.loop-i.i = grind (auto, known.loop-i-test.is, known.len.ensures.value) in
+  grind (known.loop-i.invariant, take_of_length-le limbs all)
+
+-- ---- Long division
+
+pub bigint-long_remainder-loop-bit-preserved : goal.bigint-long_remainder-loop-bit-preserved-goal
+bigint-long_remainder-loop-bit-preserved known =
+  let inv = known.loop-bit.invariant in
+  let t = known.loop-bit.bit in
+  let u = known.args.u.now in
+  let v = known.args.v.now in
+  let hi = number (drop (length u - known.loop-k.k) u) in
+  let step = known.long_step-left in
+  let dd = known.overflowing_add-doubled in
+  let r_is : number known.deref.result.now ≡ number known.loop-bit.r = grind (auto, known.deref.ensures.value) in
+  let whole : cond step.result.1 (number v) 0 + number step.result.0 ≡ 2 * number known.loop-bit.r + cond dd.result.1 1 0 =
+    grind (r_is, step.ensures.whole) in
+  let next : (t + 1) % 2 ^ 32 ≡ t + 1 = grind (auto, known.loop-bit-test.is) in
+  let all = long_bit known.at-x.result hi (number v) (number known.loop-bit.r) (number step.result.0) t (t + 1)
+    known.loop-bit.rest dd.result.0 dd.result.1 step.result.1 refl known.requires inv.2 inv.3
+    known.ranges-loop-bit.rest dd.range-field-0 dd.ensures.value dd.ensures.overflow whole step.ensures.below in
+  (grind (auto, next, known.loop-bit-test.is), step.ensures.below, grind (next, all.0), grind (next, all.1))
+
+pub bigint-long_remainder-loop-k-preserved : goal.bigint-long_remainder-loop-k-preserved-goal
+bigint-long_remainder-loop-k-preserved known =
+  let inv = known.loop-bit.invariant in
+  let u = known.args.u.now in
+  let k = known.loop-k.k in
+  let inside : k < length u = grind (auto, known.loop-k-test.is, known.len.ensures.value) in
+  let place : known.wrapping_sub-2.result ≡ length u - 1 - k =
+    grind (auto, inside, known.len-2.ensures.value, known.wrapping_sub.ensures.exact, known.wrapping_sub-2.ensures.exact) in
+  let is_x : known.at-x.result ≡ get_or u (length u - 1 - k) 0 = grind (place, known.at-x.ensures.value) in
+  let done : known.loop-bit.bit ≡ 64 = grind (auto, inv.0, known.loop-bit-test.is) in
+  let all = limb_read u k known.at-x.result (number known.loop-bit.r) (number known.args.v.now) inside is_x
+    (grind (done, inv.3)) in
+  let next : (k + 1) % address_space known.target ≡ k + 1 = grind (auto, inside, known.ranges.u-length) in
+  (inv.1, grind (next, all))
+
+-- ---- The remainder
+
+pub bigint-rem-returns-then-is_zero-clause-by_zero : goal.bigint-rem-returns-then-is_zero-clause-by_zero-goal
+bigint-rem-returns-then-is_zero-clause-by_zero known = λ _.
+  grind (known.zeros.ensures.value, number_replicate known.len.result)
