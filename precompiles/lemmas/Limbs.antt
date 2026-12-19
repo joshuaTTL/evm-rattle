@@ -1,6 +1,5 @@
 -- Numbers as lists of 64-bit limbs: what `number` is of a list that is taken apart or changed.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.precompiles.specs.Bigint use number
 from Rattle.u256.specs.Lemmas.Quotients use div_unique, read, read_bit, read_end, rest

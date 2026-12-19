@@ -6,7 +6,6 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, max, min, refl, take, true, ℕ,
     ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
-from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.precompiles.specs.Bigint use number
 from Rattle.precompiles.specs.Lemmas.Limbs use
