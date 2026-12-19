@@ -11,7 +11,8 @@ from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.precompiles.specs.Bigint use number
 from Rattle.precompiles.specs.Lemmas.Limbs use
     Limbs, add_step, byte_of_number, limb_le, limb_read, long_bit, mul_row, mul_step, number_rest, sub_end, sub_step, number_append, number_replicate, number_set,
-    number_take_next, number_zeros, read_full, read_part, tail_next, write_next, zero_replicate
+    number_take_next, number_zeros, read_full, read_part, tail_next, write_next, zero_replicate,
+    back_step, bit_scale, number_one, remainder_is, same_remainder, short_step, take_step
 from Rattle.u256.specs.Words use W
 from native.List use
     elements, get_or, get_or-drop, get_or-eq_default, get_or-set-ne, length-replicate, length-set, length-take, lengths, replicate, set, set_of_length-le, take-length,
@@ -416,3 +417,165 @@ bigint-long_remainder-loop-k-preserved known =
 pub bigint-rem-returns-then-is_zero-clause-by_zero : goal.bigint-rem-returns-then-is_zero-clause-by_zero-goal
 bigint-rem-returns-then-is_zero-clause-by_zero known = λ _.
   grind (known.zeros.ensures.value, number_replicate known.len.result)
+
+-- ---- Division by guessed digits
+
+pub bigint-take_multiple-loop-i-preserved : goal.bigint-take_multiple-loop-i-preserved-goal
+bigint-take_multiple-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let j = known.args.j in
+  let i = known.loop-i.i in
+  let p = known.loop-i.un in
+  let q = known.borrow-deref_mut.new in
+  let k = known.wrapping_add-k.result in
+  let low = known.carrying_mul-low.result.0 in
+  let high = known.carrying_mul-low.result.1 in
+  let diff = known.borrowing_sub-difference.result.0 in
+  let inside_i : j + i < length known.args.un.old =
+    grind (auto, known.loop-i-test.is, known.saturating_sub-count.ensures.value, known.len.ensures.value) in
+  let is_k : k ≡ j + i =
+    grind (auto, inside_i, known.len.range, known.len.ensures.value, known.wrapping_add-k.ensures.value) in
+  let inside : k < length p = grind (is_k, inside_i, inv.0) in
+  let is_q : q ≡ set p k diff =
+    grind (auto, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.put.ensures.value) in
+  let is_x : known.at-2.result ≡ get_or p k 0 = grind (auto, known.at-2.ensures.value, known.deref.ensures.value) in
+  let next : (i + 1) % address_space known.target ≡ i + 1 =
+    grind (auto, inside_i, known.len.range, known.len.ensures.value) in
+  let step = take_step p q known.args.vn.now j i k known.args.digit known.at.result known.at-2.result low high
+    known.loop-i.carry diff (number known.args.un.old) known.loop-i.borrow known.borrowing_sub-difference.result.1
+    is_k inside is_q is_x known.at.ensures.value known.carrying_mul-low.ensures.value
+    known.borrowing_sub-difference.ensures.value inv.1 in
+  (grind (auto, is_q, inv.0, length-set p k diff), grind (next, step))
+
+pub bigint-take_multiple-returns : goal.bigint-take_multiple-returns-goal
+bigint-take_multiple-returns known = λ fits.
+  let inv = known.loop-i.invariant in
+  let j = known.args.j in
+  let i = known.loop-i.i in
+  let vn = known.args.vn.now in
+  let count : i ≡ length known.args.un.old - j =
+    grind (auto, known.loop-i-test.is, known.loop-i.is-between, known.saturating_sub-count.ensures.value,
+      known.len.ensures.value) in
+  let enough : length vn ≤ i = grind (count, fits) in
+  let all : take i vn ≡ vn = take_of_length-le vn enough in
+  let top : j + i ≡ length known.args.un.old = grind (count, fits) in
+  grind (inv.1, all, top, known.end-un)
+
+pub bigint-drop_top-returns : goal.bigint-drop_top-returns-goal
+bigint-drop_top-returns known =
+  let old = known.args.limbs.old in
+  let n = length old in
+  elim known.if-top-eq0.branch [
+    inl way ↦
+      let some : 0 < n = grind (auto, known.if-len-eq0.is, known.len.ensures.value) in
+      let top : get_or old (n - 1) 0 ≡ 0 =
+        grind (auto, some, known.at-top.ensures.value, known.deref.ensures.value, way.if-top-eq0.is,
+          known.wrapping_sub.ensures.exact, known.len-2.ensures.value) in
+      let same : n - 1 + 1 ≡ n = omega in
+      let step = number_take_next old (n - 1) in
+      let whole : take n old ≡ old = take-length old in
+      grind (step, same, whole, top, way.pop.ensures.rest)
+  | inr way ↦ grind (way.end-limbs)
+  ]
+
+pub bigint-add_back-loop-i-preserved : goal.bigint-add_back-loop-i-preserved-goal
+bigint-add_back-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let j = known.args.j in
+  let i = known.loop-i.i in
+  let p = known.loop-i.un in
+  let q = known.borrow-deref_mut.new in
+  let k = known.wrapping_add-k.result in
+  let sum = known.carrying_add-sum.result.0 in
+  let inside_i : j + i < length known.args.un.old =
+    grind (auto, known.loop-i-test.is, known.saturating_sub-count.ensures.value, known.len.ensures.value) in
+  let is_k : k ≡ j + i =
+    grind (auto, inside_i, known.len.range, known.len.ensures.value, known.wrapping_add-k.ensures.value) in
+  let inside : k < length p = grind (is_k, inside_i, inv.0) in
+  let is_q : q ≡ set p k sum =
+    grind (auto, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.put.ensures.value) in
+  let is_x : known.at.result ≡ get_or p k 0 = grind (auto, known.at.ensures.value, known.deref.ensures.value) in
+  let next : (i + 1) % address_space known.target ≡ i + 1 =
+    grind (auto, inside_i, known.len.range, known.len.ensures.value) in
+  let step = back_step p q known.args.vn.now j i k known.at-2.result known.at.result sum (number known.args.un.old)
+    known.loop-i.c known.carrying_add-sum.result.1 is_k inside is_q is_x known.at-2.ensures.value
+    known.carrying_add-sum.ensures.value inv.1 in
+  (grind (auto, is_q, inv.0, length-set p k sum), grind (next, step))
+
+pub bigint-add_back-returns : goal.bigint-add_back-returns-goal
+bigint-add_back-returns known = λ fits.
+  let inv = known.loop-i.invariant in
+  let j = known.args.j in
+  let i = known.loop-i.i in
+  let vn = known.args.vn.now in
+  let count : i ≡ length known.args.un.old - j =
+    grind (auto, known.loop-i-test.is, known.loop-i.is-between, known.saturating_sub-count.ensures.value,
+      known.len.ensures.value) in
+  let enough : length vn ≤ i = grind (count, fits) in
+  let all : take i vn ≡ vn = take_of_length-le vn enough in
+  let top : j + i ≡ length known.args.un.old = grind (count, fits) in
+  let bit = bit_scale known.loop-i.c (W ^ length known.args.un.old) in
+  grind (inv.1, all, top, known.end-un, bit)
+
+-- One digit: the multiple is taken, and the divisor is added back once if that borrowed. Either
+-- way what is left differs by a multiple of the divisor.
+pub bigint-reduce-loop-k-preserved : goal.bigint-reduce-loop-k-preserved-goal
+bigint-reduce-loop-k-preserved known =
+  let nv = number known.args.v.now in
+  let j = known.wrapping_sub-j.result in
+  let before = known.loop-k.left in
+  let taken = known.borrow-take_multiple.new in
+  let digit = known.guess-digit.result in
+  let t = known.take_multiple-carry in
+  let fits : j + length known.args.v.now ≤ length before =
+    grind (auto, known.saturating_sub-room.ensures.value, known.if-room-eq0.is, known.if-len-room.is,
+      known.len.ensures.value, known.len-2.ensures.value) in
+  let clean : t.result.0 ≡ 0 = known.if-carry-ne0.is in
+  let took = t.ensures.value fits in
+  let same : number known.if-borrow.left % nv ≡ number before % nv =
+    elim known.if-borrow.branch [
+      inl way ↦
+        let fits2 : j + length known.args.v.now ≤ length taken = grind (fits, t.ensures.length) in
+        let back = way.add_back-back.ensures.value fits2 in
+        let whole : number way.borrow-add_back.new + nv * (digit * W ^ j) ≡ number before + nv * W ^ j =
+          grind (took, back, clean, way.if-borrow.is, way.if-not-back.is, t.ensures.length) in
+        grind (same_remainder (number way.borrow-add_back.new) (number before) nv (digit * W ^ j) (W ^ j) whole,
+          way.left-is)
+    | inr way ↦
+        let whole : number taken + nv * (digit * W ^ j) ≡ number before + nv * 0 =
+          grind (took, clean, way.if-borrow.is) in
+        grind (same_remainder (number taken) (number before) nv (digit * W ^ j) 0 whole, way.left-is)
+    ] in
+  grind (same, known.drop_top.ensures.value, known.loop-k.invariant)
+
+-- What is left of the dividend differs from it by a multiple of the divisor and is below the
+-- divisor: it is the remainder.
+pub bigint-quick-returns : goal.bigint-quick-returns-goal
+bigint-quick-returns known = λ _.
+  let nu = number known.args.u.now in
+  let nv = number known.args.v.now in
+  let left = known.reduce-left.result.0 in
+  let un_is : number known.add-un.result ≡ nu = grind (auto, known.add-un.ensures.value) in
+  let same : number left % nv ≡ nu % nv = grind (un_is, known.reduce-left.ensures.value known.if-not-fine.is) in
+  let below : number left < nv =
+    grind (auto, known.sub-_difference.ensures.less known.if-not-below.is, known.deref.ensures.value) in
+  remainder_is (number left) nu nv same below
+
+-- ---- Division by one limb
+
+-- The guessed digit and what is over give back the two limbs, and what is over is below the
+-- divisor: it is the remainder of the limbs read so far.
+pub bigint-short-loop-k-preserved : goal.bigint-short-loop-k-preserved-goal
+bigint-short-loop-k-preserved known =
+  let u = known.args.u.now in
+  let k = known.loop-k.k in
+  let inside : k < length u = grind (auto, known.loop-k-test.is, known.len.ensures.value) in
+  let place : known.wrapping_sub-2.result ≡ length u - 1 - k =
+    grind (auto, inside, known.len-2.ensures.value, known.wrapping_sub.ensures.exact, known.wrapping_sub-2.ensures.exact) in
+  let is_x : known.at-x.result ≡ get_or u (length u - 1 - k) 0 = grind (place, known.at-x.ensures.value) in
+  let step = short_step u k known.at-x.result known.match-checked_div.q known.wrapping_sub-r.result known.args.d
+    known.loop-k.rest known.carrying_mul-low.result.0 known.carrying_mul-low.result.1 inside is_x
+    known.carrying_mul-low.ensures.value known.if-low-x.is known.if-high-rest.is known.if-r-d.is
+    known.loop-k.invariant in
+  let next : (k + 1) % address_space known.target ≡ k + 1 = grind (auto, inside, known.ranges.u-length) in
+  grind (next, step)

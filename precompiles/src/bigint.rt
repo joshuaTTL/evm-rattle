@@ -141,7 +141,7 @@ fn add(a: &[u64], b: &[u64], carry: bool) -> Vec<u64>
     ensures value { specs.number result ≡ specs.number a.now + specs.number b.now + cond carry 1 0 }
 {
     let count = longer(a, b);
-    let mut sum = Vec::new();
+    let mut sum = Vec::with_capacity(count.saturating_add(1));
     let mut c = carry;
     for i in 0..count {
         let (limb, next) = at(a, i).carrying_add(at(b, i), c);
@@ -159,7 +159,7 @@ fn sub(a: &[u64], b: &[u64]) -> (Vec<u64>, bool)
     ensures exact { result.1 ≡ false → specs.number result.0 + specs.number b.now ≡ specs.number a.now }
 {
     let count = longer(a, b);
-    let mut difference = Vec::new();
+    let mut difference = Vec::with_capacity(count);
     let mut borrow = false;
     for i in 0..count {
         let (limb, next) = at(a, i).borrowing_sub(at(b, i), borrow);
@@ -226,151 +226,203 @@ fn low_half(x: u128) -> u64 {
 
 const BASE: u128 = 1 << 64;
 
-/// Knuth's algorithm D: a guess at the quotient and the remainder of `u` by `v`, for a `v` whose
-/// top limb is not zero. The quotient has `u.len() - v.len() + 1` limbs and the remainder
-/// `v.len()`.
-///
-/// Nothing is claimed of the guess: `rem` checks it by multiplying back, and divides again in the
-/// plain way if the check fails. So this only has to be safe and to end, which it is as written:
-/// its arithmetic wraps, a limb outside a vector reads zero or is not written, and no loop is
-/// open-ended.
-fn knuth(u: &[u64], v: &[u64]) -> (Vec<u64>, Vec<u64>) {
-    let n = v.len();
-    let m = u.len();
-    let mut r = zeros(n);
-    if m < n {
-        for i in 0..m {
-            put(&mut r, i, at(u, i));
-        }
-        return (Vec::new(), r);
-    }
-    if n == 0 {
-        return (Vec::new(), r);
-    }
-    if n == 1 {
-        let mut q = zeros(m);
-        let d = at(v, 0) as u128;
-        let mut rest: u64 = 0;
-        for k in 0..m {
-            let i = m.wrapping_sub(1).wrapping_sub(k);
-            let num = join(rest, at(u, i));
-            let digit = match num.checked_div(d) {
-                Some(digit) => low_half(digit),
-                None => 0,
-            };
-            put(&mut q, i, digit);
-            rest = match num.checked_rem(d) {
-                Some(left) => low_half(left),
-                None => 0,
-            };
-        }
-        put(&mut r, 0, rest);
-        return (q, r);
-    }
-
-    // Normalize, so that the divisor's top bit is set.
-    let s = at(v, n.wrapping_sub(1)).leading_zeros();
-    let mut vn = zeros(n);
-    let mut un = zeros(m.saturating_add(1));
+/// Limb `i` of the limbs shifted up by `s` bits.
+fn scaled(limbs: &[u64], i: usize, s: u32) -> u64 {
     if s == 0 || s >= 64 {
-        for i in 0..n {
-            put(&mut vn, i, at(v, i));
-        }
-        for i in 0..m {
-            put(&mut un, i, at(u, i));
-        }
-    } else {
-        let back = 64u32.wrapping_sub(s);
-        put(&mut vn, 0, at(v, 0).wrapping_shl(s));
-        for i in 1..n {
-            put(&mut vn, i, at(v, i).wrapping_shl(s) | at(v, i.wrapping_sub(1)).wrapping_shr(back));
-        }
-        put(&mut un, 0, at(u, 0).wrapping_shl(s));
-        for i in 1..m {
-            put(&mut un, i, at(u, i).wrapping_shl(s) | at(u, i.wrapping_sub(1)).wrapping_shr(back));
-        }
-        put(&mut un, m, at(u, m.wrapping_sub(1)).wrapping_shr(back));
+        return at(limbs, i);
     }
-
-    let top = at(&vn, n.wrapping_sub(1)) as u128;
-    let second = at(&vn, n.wrapping_sub(2)) as u128;
-    let digits = m.wrapping_sub(n).wrapping_add(1);
-    let mut q = zeros(digits);
-    for k in 0..digits {
-        let j = digits.wrapping_sub(1).wrapping_sub(k);
-        let window = j.wrapping_add(n);
-        let num = join(at(&un, window), at(&un, window.wrapping_sub(1)));
-        let third = at(&un, window.wrapping_sub(2)) as u128;
-        let mut qhat = match num.checked_div(top) {
-            Some(q) => q,
-            None => 0,
-        };
-        let mut rhat = match num.checked_rem(top) {
-            Some(left) => left,
-            None => 0,
-        };
-        // The estimate is at most two too large, and each correction takes one off.
-        for _ in 0..2u32 {
-            if rhat < BASE && (qhat >= BASE || qhat.wrapping_mul(second) > ((rhat << 64) | third)) {
-                qhat = qhat.wrapping_sub(1);
-                rhat = rhat.wrapping_add(top);
-            }
-        }
-        let mut digit = if qhat >= BASE { 0xffff_ffff_ffff_ffff } else { low_half(qhat) };
-
-        // Subtract digit * vn from the window un[j ..= j + n].
-        let mut carry = 0u64;
-        let mut borrow = false;
-        for i in 0..n {
-            let (low, high) = digit.carrying_mul(at(&vn, i), carry);
-            carry = high;
-            let (difference, b) = at(&un, i.wrapping_add(j)).borrowing_sub(low, borrow);
-            put(&mut un, i.wrapping_add(j), difference);
-            borrow = b;
-        }
-        let (difference, b) = at(&un, window).borrowing_sub(carry, borrow);
-        put(&mut un, window, difference);
-        if b {
-            // The digit was one too large: add the divisor back.
-            digit = digit.wrapping_sub(1);
-            let mut c = false;
-            for i in 0..n {
-                let (sum, c2) = at(&un, i.wrapping_add(j)).carrying_add(at(&vn, i), c);
-                put(&mut un, i.wrapping_add(j), sum);
-                c = c2;
-            }
-            let last = at(&un, window).wrapping_add(if c { 1 } else { 0 });
-            put(&mut un, window, last);
-        }
-        put(&mut q, j, digit);
-    }
-
-    // The remainder is the low n limbs, shifted back.
-    if s == 0 || s >= 64 {
-        for i in 0..n {
-            put(&mut r, i, at(&un, i));
-        }
-    } else {
-        let back = 64u32.wrapping_sub(s);
-        for i in 0..n {
-            put(&mut r, i, at(&un, i).wrapping_shr(s) | at(&un, i.wrapping_add(1)).wrapping_shl(back));
-        }
-    }
-    (q, r)
+    at(limbs, i).wrapping_shl(s) | at(limbs, i.wrapping_sub(1)).wrapping_shr(64u32.wrapping_sub(s))
 }
 
-/// Whether `q * v + r` is `u` and `r` is below `v`: whether `r` is the remainder of `u` by `v`.
-fn checks(u: &[u64], v: &[u64], q: &[u64], r: &[u64]) -> bool
-    ensures whole { result ≡ true → specs.number q.now * specs.number v.now + specs.number r.now ≡ specs.number u.now }
-    ensures below { result ≡ true → specs.number r.now < specs.number v.now }
-{
-    let (_difference, below) = sub(r, v);
-    if !below {
-        return false;
+/// A guess at one digit of the quotient, the way of Knuth's algorithm D. That algorithm shifts
+/// both numbers up by `s` bits, so that the top bit of the divisor is set, and guesses from the
+/// top two limbs of the window of the shifted dividend by the top limb of the shifted divisor,
+/// corrected by the next limb of each. Here nothing is shifted but the limbs that the guess
+/// reads: `top` and `second` are those of the divisor, and `window` is the top limb of the
+/// window of `left`. Nothing is claimed of the guess.
+fn guess(left: &[u64], window: usize, s: u32, top: u64, second: u64) -> u64 {
+    let top = top as u128;
+    let second = second as u128;
+    let num = join(scaled(left, window, s), scaled(left, window.wrapping_sub(1), s));
+    let third = scaled(left, window.wrapping_sub(2), s) as u128;
+    let mut qhat = match num.checked_div(top) {
+        Some(q) => q,
+        None => 0,
+    };
+    let mut rhat = match num.checked_rem(top) {
+        Some(left) => left,
+        None => 0,
+    };
+    // The estimate is at most two too large, and each correction takes one off.
+    for _ in 0..2u32 {
+        if rhat < BASE && (qhat >= BASE || qhat.wrapping_mul(second) > ((rhat << 64) | third)) {
+            qhat = qhat.wrapping_sub(1);
+            rhat = rhat.wrapping_add(top);
+        }
     }
-    let product = mul(q, v);
-    let sum = add(&product, r, false);
-    same(&sum, u)
+    if qhat >= BASE { 0xffff_ffff_ffff_ffff } else { low_half(qhat) }
+}
+
+/// Takes `digit * vn * 2^(64 * j)` from `un` in place, from limb `j` up. What comes back is what
+/// the limbs of `un` could not give: the carry of the product and the borrow, out of the top.
+fn take_multiple(un: &mut Vec<u64>, j: usize, digit: u64, vn: &[u64]) -> (u64, bool)
+    ensures value {
+        j + length vn.now ≤ length un.old
+        → specs.number un.new + digit * specs.number vn.now * W ^ j
+          ≡ specs.number un.old + (result.0 + cond result.1 1 0) * W ^ length un.old
+    }
+    ensures length { length un.new ≡ length un.old }
+{
+    let count = un.len().saturating_sub(j);
+    let mut carry = 0u64;
+    let mut borrow = false;
+    for i in 0..count {
+        let k = j.wrapping_add(i);
+        let (low, high) = digit.carrying_mul(at(vn, i), carry);
+        let (difference, next) = at(un, k).borrowing_sub(low, borrow);
+        put(un, k, difference);
+        carry = high;
+        borrow = next;
+    }
+    (carry, borrow)
+}
+
+/// Adds `vn * 2^(64 * j)` to `un` in place, from limb `j` up, and gives the carry out of the top.
+fn add_back(un: &mut Vec<u64>, j: usize, vn: &[u64]) -> bool
+    ensures value {
+        j + length vn.now ≤ length un.old
+        → specs.number un.new + cond result (W ^ length un.old) 0 ≡ specs.number un.old + specs.number vn.now * W ^ j
+    }
+{
+    let count = un.len().saturating_sub(j);
+    let mut c = false;
+    for i in 0..count {
+        let k = j.wrapping_add(i);
+        let (sum, next) = at(un, k).carrying_add(at(vn, i), c);
+        put(un, k, sum);
+        c = next;
+    }
+    c
+}
+
+/// Drops the top limb if it is zero.
+fn drop_top(limbs: &mut Vec<u64>)
+    ensures value { specs.number limbs.new ≡ specs.number limbs.old }
+{
+    if limbs.len() == 0 {
+        return;
+    }
+    let top = at(limbs, limbs.len().wrapping_sub(1));
+    if top == 0 {
+        limbs.pop();
+    }
+}
+
+/// Long division by guessed digits, as in Knuth's algorithm D: for each of `digits` places from
+/// the top, takes the guessed multiple of `v` from what is left of `un`, and adds `v` back once
+/// if that was too much. `s`, `top` and `second` are for the guesses.
+///
+/// What is left is `un` less a multiple of `v` if the second part is true. It is false if a
+/// guess was off by more than Knuth's guesses are: then the caller divides in the plain way.
+fn reduce(un: Vec<u64>, v: &[u64], digits: usize, s: u32, top: u64, second: u64) -> (Vec<u64>, bool)
+    ensures value { result.1 ≡ true → specs.number result.0 % specs.number v.now ≡ specs.number un % specs.number v.now }
+{
+    let mut left = un;
+    for k in 0..digits {
+        let j = digits.wrapping_sub(1).wrapping_sub(k);
+        // The limbs of `left` from `j` up have to hold the divisor.
+        let room = left.len().saturating_sub(j);
+        if room == 0 {
+            return (left, false);
+        }
+        if v.len() > room {
+            return (left, false);
+        }
+        let digit = guess(&left, j.wrapping_add(v.len()), s, top, second);
+        let (carry, borrow) = take_multiple(&mut left, j, digit, v);
+        if carry != 0 {
+            return (left, false);
+        }
+        if borrow {
+            // The digit was one too large: add the divisor back.
+            let back = add_back(&mut left, j, v);
+            if !back {
+                return (left, false);
+            }
+        }
+        drop_top(&mut left);
+    }
+    (left, true)
+}
+
+/// The remainder of `u` by a divisor of one limb, `d`, if the second part is true.
+///
+/// Each limb of the quotient is guessed by dividing two limbs by `d`: what is left so far and
+/// the next limb of `u`. The guess is kept only if multiplying it back gives those two limbs with
+/// less than `d` over, so the division needs no proof: a wrong one makes the second part false.
+fn short(u: &[u64], d: u64) -> (u64, bool)
+    ensures value { result.1 ≡ true → result.0 ≡ specs.number u.now % d }
+    ensures positive { result.1 ≡ true → 0 < d }
+{
+    if d == 0 {
+        return (0, false);
+    }
+    let mut rest = 0u64;
+    for k in 0..u.len() {
+        let x = at(u, u.len().wrapping_sub(1).wrapping_sub(k));
+        let q = match join(rest, x).checked_div(d as u128) {
+            Some(q) => low_half(q),
+            None => 0,
+        };
+        let r = x.wrapping_sub(q.wrapping_mul(d));
+        let (low, high) = q.carrying_mul(d, r);
+        if low != x {
+            return (0, false);
+        }
+        if high != rest {
+            return (0, false);
+        }
+        if r >= d {
+            return (0, false);
+        }
+        rest = r;
+    }
+    (rest, true)
+}
+
+/// Knuth's algorithm D: the remainder of `u` by `v`, if the second part is true.
+///
+/// `reduce` leaves the dividend less a multiple of the divisor. That is the remainder if it is
+/// below the divisor, which is looked at here. So the guessed digits need no proof: a wrong one
+/// only makes the second part false.
+fn quick(u: &[u64], v: &[u64]) -> (Vec<u64>, bool)
+    ensures value { result.1 ≡ true → specs.number result.0 ≡ specs.number u.now % specs.number v.now }
+    ensures positive { result.1 ≡ true → 0 < specs.number v.now }
+{
+    let n = v.len();
+    let m = u.len();
+    if n == 1 {
+        let (rest, fine) = short(u, at(v, 0));
+        let mut r = Vec::with_capacity(1);
+        r.push(rest);
+        return (r, fine);
+    }
+    // The shift that sets the top bit of the divisor, and its top two limbs when shifted.
+    let s = at(v, n.wrapping_sub(1)).leading_zeros();
+    let top = scaled(v, n.wrapping_sub(1), s);
+    let second = scaled(v, n.wrapping_sub(2), s);
+    // The dividend with one limb more, which is zero.
+    let un = add(u, &[], false);
+    let digits = if m < n { 0 } else { m.wrapping_sub(n).wrapping_add(1) };
+    let (left, fine) = reduce(un, v, digits, s, top, second);
+    if !fine {
+        return (left, false);
+    }
+    let (_difference, below) = sub(&left, v);
+    if !below {
+        return (left, false);
+    }
+    (left, true)
 }
 
 /// One step of long division. `r` is a remainder below `v`, and `top` is the next bit of the
@@ -415,14 +467,14 @@ fn long_remainder(u: &[u64], v: &[u64]) -> Vec<u64>
 
 /// The remainder of `u` by `v`, and zero when `v` is zero.
 ///
-/// The remainder comes from Knuth's algorithm and is returned only if it passes the check. One
-/// that fails is replaced by the remainder from long division.
+/// The remainder comes from Knuth's algorithm when that can vouch for it, which it is not known
+/// to fail to do for a divisor whose top limb is not zero. Otherwise it comes from long division.
 pub fn rem(u: &[u64], v: &[u64]) -> Vec<u64>
     ensures value { 0 < specs.number v.now → specs.number result ≡ specs.number u.now % specs.number v.now }
     ensures by_zero { specs.number v.now ≡ 0 → specs.number result ≡ 0 }
 {
-    let (q, r) = knuth(u, v);
-    if checks(u, v, &q, &r) {
+    let (r, fine) = quick(u, v);
+    if fine {
         return r;
     }
     if is_zero(v) {

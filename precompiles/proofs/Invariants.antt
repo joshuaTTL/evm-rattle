@@ -15,7 +15,8 @@ from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.precompiles.crate.given use
     bigint-add-given, bigint-from_be_bytes-given, bigint-is_one-given, bigint-is_zero-given,
     bigint-long_remainder-given, bigint-mul-given, bigint-same-given, bigint-sub-given,
-    bigint-to_be_bytes-given, bigint-trim-given, modexp-power-given
+    bigint-to_be_bytes-given, bigint-trim-given, modexp-power-given,
+    bigint-add_back-given, bigint-reduce-given, bigint-short-given, bigint-take_multiple-given
 from Rattle.u256.specs.Lemmas.Quotients use read, rest
 from std.Bool use cond, false
 from Rattle.precompiles.specs.Bigint use number
@@ -162,4 +163,38 @@ modexp-power = record {
           % number now.m)
     × (now.started ≡ false
         → of_big_endian (take now.i now.exponent.now) * 2 ^ now.bit + read 256 now.bit now.byte ≡ 0);
+}
+
+-- ---- Division by guessed digits (`bigint.rt`)
+
+-- After `i` limbs, the multiple of the low `i` limbs of `vn` is gone from `un`, up to what is
+-- still carried: the carry of the product and the borrow.
+abbrev pub bigint-take_multiple {𝓁} : bigint-take_multiple-given {𝓁, _}
+bigint-take_multiple = record {
+  loop-i = λ now.
+    (length now.un.old ≡ length now.args.un.old)
+    × (number now.un.old + now.digit * number (take now.i now.vn.now) * W ^ now.j
+        ≡ number now.args.un.old + (now.carry + cond now.borrow 1 0) * W ^ (now.j + now.i));
+}
+
+abbrev pub bigint-add_back {𝓁} : bigint-add_back-given {𝓁, _}
+bigint-add_back = record {
+  loop-i = λ now.
+    (length now.un.old ≡ length now.args.un.old)
+    × (number now.un.old + cond now.c 1 0 * W ^ (now.j + now.i)
+        ≡ number now.args.un.old + number (take now.i now.vn.now) * W ^ now.j);
+}
+
+-- What is left differs from the start by a multiple of `v`.
+abbrev pub bigint-reduce {𝓁} : bigint-reduce-given {𝓁, _}
+bigint-reduce = record {
+  loop-k = λ now. number now.left % number now.v.now ≡ number now.args.un % number now.v.now;
+}
+
+-- ---- Division by one limb (`bigint.rt`)
+
+-- What is left is the remainder of the limbs read so far, which are the top ones.
+abbrev pub bigint-short {𝓁} : bigint-short-given {𝓁, _}
+bigint-short = record {
+  loop-k = λ now. now.rest ≡ number (drop (length now.u.now - now.k) now.u.now) % now.d;
 }
