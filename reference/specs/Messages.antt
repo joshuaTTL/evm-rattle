@@ -13,6 +13,11 @@ from Rattle.common.types use Halt as Halted
 from Rattle.common.types use Revert as Undone
 from Rattle.common.types use Unsupported as Refusal
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.precompiles.types use Outcome
+from Rattle.precompiles.types use Success as Returned
+from Rattle.precompiles.types use Halt as Refused
+from Rattle.precompiles.types use Unsupported as Beyond
+from Rattle.precompiles.specs.Gas use identity_run, sha256_run
 from Rattle.engine.types use Done, Halt, Revert, Unsupported, frame-Exit, frame-Frame, system-Call, system-Ranges
 from Rattle.engine.types use Host as AtHost
 from Rattle.engine.specs.Run use Failed, Reverted, Stopped, run_frame
@@ -473,15 +478,40 @@ turns (suc fuel) child env message f h =
 abbrev pub is_precompile : U256 → Bool
 is_precompile address = (leb 1 (word address) && leb (word address) 17) || eqb (word address) 256
 
--- `execute`: the code of the message runs in the frame. Of a precompiled contract that runs,
--- nothing is said yet (`None`); one whose message has precompiles disabled does nothing.
+-- The frame with the gas and the output that a precompiled contract left.
+abbrev pub with_precompile_output : frame-Frame → ℕ → List ℕ → frame-Frame
+with_precompile_output f gas bytes = record {
+  pc = f.pc; stack = f.stack; memory = f.memory; gas_left = gas; running = f.running;
+  output = bytes; return_data = f.return_data; jump_destinations = f.jump_destinations;
+  target = f.target }
+
+-- What the frame makes of the gas left and the outcome of a precompiled contract: its output, a
+-- halt (10), or out of scope with its reason.
+abbrev pub precompile_ended : ℕ × Outcome → frame-Frame → Host → Act
+precompile_ended it f h =
+  elim it.1 [
+    Returned output ↦ Proceeds (with_precompile_output f it.0 output) h
+  | Refused ↦ Aborts (Halt 10) h
+  | Beyond reason ↦ Aborts (Unsupported reason) h ]
+
+-- The precompiled contract at `address` (the low limb of the code address) on the data of the
+-- message, with the gas of the frame. SHA-256 (2) and the identity (4) are said whole; of the
+-- others nothing is said yet (`None`): `precompiles::run` has no whole result for them.
+abbrev pub precompiled : ℕ → List ℕ → frame-Frame → Host → Option Act
+precompiled address input f h =
+  cond (eqb address 2) (Some (precompile_ended (sha256_run input f.gas_left) f h)) (
+  cond (eqb address 4) (Some (precompile_ended (identity_run input f.gas_left) f h))
+    None)
+
+-- `execute`: the code of the message runs in the frame. A precompiled contract runs in place of
+-- the code (`precompiled`); one whose message has precompiles disabled does nothing.
 abbrev pub execute : ℕ → Child → Env → Message → frame-Frame → Host → Option Act
 execute fuel child env message f h =
   elim message.code_address [
     None ↦ turns fuel child env message f h
   | Some address ↦
       cond (is_precompile address)
-        (cond message.disable_precompiles (Some (Proceeds f h)) None)
+        (cond message.disable_precompiles (Some (Proceeds f h)) (precompiled address.w0 message.«data» f h))
         (turns fuel child env message f h) ]
 
 -- The host when the code of a message starts: the account of the target is found, and the value
