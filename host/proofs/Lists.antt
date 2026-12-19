@@ -11,7 +11,7 @@ from std.List use append-nil, append_assoc
 from native.List use set-get_or
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.host.specs use changed_slot, fresh_slot, same, slot_position, stored, stored_original, stored_warm, with_slot
+from Rattle.host.specs.State use changed_slot, fresh_slot, same, slot_position, stored, stored_original, stored_warm, with_slot
 from Rattle.host.types use Slot
 from Rattle.u256.types use U256
 from std.Path use ap, subst, sym, ◌∙◌

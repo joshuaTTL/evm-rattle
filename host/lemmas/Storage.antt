@@ -1,0 +1,170 @@
+-- What the specification functions of the host say together: a read after a write, and what a
+-- write or a warming leaves alone. Another crate imports these from
+-- `Rattle.host.specs.Lemmas.Storage`.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, set
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.host.specs.State use
+    account_warm, changed_slot, fresh_slot, original_storage, same, set_storage, slot_position, slot_warm, storage,
+    stored, stored_original, stored_warm, warm_account, warm_slot, warmed_accounts, with_slot, with_slot_warm,
+    with_storage, with_storage_at, with_value, with_warm
+from Rattle.host.types use Account, Host, Slot
+from Rattle.u256.types use U256
+
+-- ---- The slots of one account
+
+-- A key reads the value that was written to it.
+pub read_written : (slots : List Slot) (key value : U256) →
+  stored (changed_slot (λ slot. with_value slot value) slots key) key ≡ value
+read_written [] key value = grind
+read_written (slot ∷ rest) key value = grind (read_written rest key value)
+
+-- A key that is another number reads what it read before the write.
+pub read_other : (slots : List Slot) (key other value : U256) → same key other ≡ false →
+  stored (changed_slot (λ slot. with_value slot value) slots key) other ≡ stored slots other
+read_other [] key other value differ = grind
+read_other (slot ∷ rest) key other value differ = grind (read_other rest key other value differ)
+
+-- A write changes no value before the transaction.
+pub original_kept : (slots : List Slot) (key other value : U256) →
+  stored_original (changed_slot (λ slot. with_value slot value) slots key) other ≡ stored_original slots other
+original_kept [] key other value = grind
+original_kept (slot ∷ rest) key other value = grind (original_kept rest key other value)
+
+-- A write changes no place in the accessed set.
+pub warmth_kept : (slots : List Slot) (key other value : U256) →
+  stored_warm (changed_slot (λ slot. with_value slot value) slots key) other ≡ stored_warm slots other
+warmth_kept [] key other value = grind
+warmth_kept (slot ∷ rest) key other value = grind (warmth_kept rest key other value)
+
+-- A slot that was made warm is warm.
+pub warm_warmed : (slots : List Slot) (key : U256) →
+  stored_warm (changed_slot (λ slot. with_slot_warm slot true) slots key) key ≡ true
+warm_warmed [] key = grind
+warm_warmed (slot ∷ rest) key = grind (warm_warmed rest key)
+
+-- Making a slot warm leaves the place of every other key in the accessed set as it was.
+pub warm_other : (slots : List Slot) (key other : U256) → same key other ≡ false →
+  stored_warm (changed_slot (λ slot. with_slot_warm slot true) slots key) other ≡ stored_warm slots other
+warm_other [] key other differ = grind
+warm_other (slot ∷ rest) key other differ = grind (warm_other rest key other differ)
+
+-- Making a slot warm changes no value.
+pub values_kept : (slots : List Slot) (key other : U256) →
+  stored (changed_slot (λ slot. with_slot_warm slot true) slots key) other ≡ stored slots other
+values_kept [] key other = grind
+values_kept (slot ∷ rest) key other = grind (values_kept rest key other)
+
+-- Making a slot warm changes no value before the transaction.
+pub originals_kept : (slots : List Slot) (key other : U256) →
+  stored_original (changed_slot (λ slot. with_slot_warm slot true) slots key) other ≡ stored_original slots other
+originals_kept [] key other = grind
+originals_kept (slot ∷ rest) key other = grind (originals_kept rest key other)
+
+-- ---- The host
+
+-- After `set_storage`, `storage` reads the value at that key of that account.
+pub storage_after_set : (h : Host) (index : ℕ) (key value : U256) → index < length h.accounts →
+  storage (set_storage h index key value) index key ≡ value
+storage_after_set h index key value fits =
+  let it = has_some h.accounts index fits in
+  let slots = changed_slot (λ slot. with_value slot value) it.0.storage key in
+  grind (it.1, at_set_same h.accounts index (with_storage it.0 slots) fits, read_written it.0.storage key value)
+
+-- Another key of that account reads what it read before.
+pub storage_after_set_other_key : (h : Host) (index : ℕ) (key other value : U256) → same key other ≡ false →
+  storage (set_storage h index key value) index other ≡ storage h index other
+storage_after_set_other_key h index key other value differ =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let slots = changed_slot (λ slot. with_value slot value) it.0.storage key in
+      grind (it.1, at_set_same h.accounts index (with_storage it.0 slots) fits, read_other it.0.storage key other value differ)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- Every other account is as it was: `set_storage` changes only the account at `index`.
+pub accounts_after_set : (h : Host) (index other : ℕ) (key value : U256) → other ≢ index →
+  get_elem? (set_storage h index key value).accounts other ≡ get_elem? h.accounts other
+accounts_after_set h index other key value differ =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let slots = changed_slot (λ slot. with_value slot value) it.0.storage key in
+      grind (it.1, at_set_other h.accounts index other (with_storage it.0 slots) differ)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- So every key of every other account reads what it read before.
+pub storage_after_set_other_account : (h : Host) (index other : ℕ) (key value k : U256) → other ≢ index →
+  storage (set_storage h index key value) other k ≡ storage h other k
+storage_after_set_other_account h index other key value k differ =
+  grind (accounts_after_set h index other key value differ)
+
+-- After `warm_slot`, the slot is warm.
+pub warm_after_warm_slot : (h : Host) (index : ℕ) (key : U256) → index < length h.accounts →
+  slot_warm (warm_slot h index key) index key ≡ true
+warm_after_warm_slot h index key fits =
+  let it = has_some h.accounts index fits in
+  let slots = changed_slot (λ slot. with_slot_warm slot true) it.0.storage key in
+  grind (it.1, at_set_same h.accounts index (with_storage it.0 slots) fits, warm_warmed it.0.storage key)
+
+-- `warm_slot` changes no value of any key of any account.
+pub storage_after_warm_slot : (h : Host) (index other : ℕ) (key k : U256) →
+  storage (warm_slot h index key) other k ≡ storage h other k
+storage_after_warm_slot h index other key k =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let slots = changed_slot (λ slot. with_slot_warm slot true) it.0.storage key in
+      let which : (other ≡ index) ⊎ (other ≢ index) = grind in
+      elim which [
+        inl here ↦ grind (it.1, at_set_same h.accounts index (with_storage it.0 slots) fits, values_kept it.0.storage key k)
+      | inr there ↦ grind (it.1, at_set_other h.accounts index other (with_storage it.0 slots) there)
+      ]
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- After `warm_account`, the account is warm.
+pub warm_after_warm_account : (h : Host) (index : ℕ) → index < length h.accounts →
+  account_warm (warm_account h index) index ≡ true
+warm_after_warm_account h index fits =
+  let it = has_some h.accounts index fits in
+  grind (it.1, at_set_same h.accounts index (with_warm it.0 true) fits)
+
+-- `warm_account` leaves every other account as it was.
+pub accounts_after_warm_account : (h : Host) (index other : ℕ) → other ≢ index →
+  get_elem? (warm_account h index).accounts other ≡ get_elem? h.accounts other
+accounts_after_warm_account h index other differ =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      grind (it.1, at_set_other h.accounts index other (with_warm it.0 true) differ)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- `warm_account` changes no storage.
+pub storage_after_warm_account : (h : Host) (index other : ℕ) (k : U256) →
+  storage (warm_account h index) other k ≡ storage h other k
+storage_after_warm_account h index other k =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦
+      let it = has_some h.accounts index fits in
+      let which : (other ≡ index) ⊎ (other ≢ index) = grind in
+      elim which [
+        inl here ↦ grind (it.1, at_set_same h.accounts index (with_warm it.0 true) fits)
+      | inr there ↦ grind (it.1, at_set_other h.accounts index other (with_warm it.0 true) there)
+      ]
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]

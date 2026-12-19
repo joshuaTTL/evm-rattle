@@ -5,7 +5,7 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 from RattleGenerated.Prelude use ◌≤◌
 use Rattle.host.crate.given as given
 from Rattle.host.crate.given use impl-Host-revert-given, slot_index-given, impl-Host-storage-given, impl-Host-original_storage-given
-from Rattle.host.specs use slot_position, stored, stored_original
+from Rattle.host.specs.State use slot_position, stored, stored_original
 from native.List use length, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌

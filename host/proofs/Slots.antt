@@ -13,7 +13,7 @@ from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 use Rattle.host.crate.needs {𝓁} as goal
 from Rattle.host.crate.proofs.Lists use absent_at, changed_at, kept_at, position_found, position_within, value_at, warm_at, warm_is_there
-from Rattle.host.specs use changed_slot, slot_position, stored, stored_warm, with_slot, with_slot_warm, with_value
+from Rattle.host.specs.State use changed_slot, slot_position, stored, stored_warm, with_slot, with_slot_warm, with_value
 
 -- ---- `warm_slot`
 
