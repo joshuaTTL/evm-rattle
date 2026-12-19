@@ -9,3 +9,6 @@ pub from Rattle.engine.specs.Arithmetic use arithmetic, binary_priced, exp_cost,
 pub mod Comparison
 pub from Rattle.engine.specs.Comparison use *
 pub from Rattle.engine.specs.Environment use *
+pub mod Flow
+
+pub from Rattle.engine.specs.Flow use *

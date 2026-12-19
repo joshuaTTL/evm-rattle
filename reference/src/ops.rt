@@ -553,14 +553,18 @@ fn block(frame: &mut Frame, host: &mut Host, env: &Env, op: u8) -> Result<(), Ex
 
 // ---- 0x50 to 0x5f: the stack, memory, storage and jumps
 
-fn pop(frame: &mut Frame) -> Result<(), Exit> {
+fn pop(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.pop frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.pop()?;
     frame.charge(BASE)?;
     frame.advance(1);
     Ok(())
 }
 
-fn mload(frame: &mut Frame) -> Result<(), Exit> {
+fn mload(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.mload frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let area = touch(frame, start, U256::from_u64(32))?;
     frame.charge(area.cost.saturating_add(VERY_LOW))?;
@@ -569,7 +573,9 @@ fn mload(frame: &mut Frame) -> Result<(), Exit> {
     done(frame, value)
 }
 
-fn mstore(frame: &mut Frame) -> Result<(), Exit> {
+fn mstore(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.mstore frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let value = frame.pop()?;
     let area = touch(frame, start, U256::from_u64(32))?;
@@ -580,7 +586,9 @@ fn mstore(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn mstore8(frame: &mut Frame) -> Result<(), Exit> {
+fn mstore8(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.mstore8 frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let value = frame.pop()?;
     let area = touch(frame, start, U256::ONE)?;
@@ -638,7 +646,9 @@ fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), E
     Ok(())
 }
 
-fn jump(frame: &mut Frame) -> Result<(), Exit> {
+fn jump(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jump frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let destination = one(frame, MID)?;
     let target = position(destination);
     if !frame.is_jump_destination(target) {
@@ -648,7 +658,9 @@ fn jump(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn jumpi(frame: &mut Frame) -> Result<(), Exit> {
+fn jumpi(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jumpi frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let (destination, condition) = two(frame, HIGH)?;
     if condition.is_zero() {
         frame.advance(1);
@@ -662,23 +674,31 @@ fn jumpi(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn pc(frame: &mut Frame) -> Result<(), Exit> {
+fn pc(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.pc frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let counter = frame.pc;
     constant(frame, BASE, length(counter))
 }
 
-fn msize(frame: &mut Frame) -> Result<(), Exit> {
+fn msize(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.msize frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let size = frame.memory.len();
     constant(frame, BASE, length(size))
 }
 
-fn gas(frame: &mut Frame) -> Result<(), Exit> {
+fn gas(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.gas frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(BASE)?;
     let left = frame.gas_left;
     done(frame, U256::from_u64(left))
 }
 
-fn jumpdest(frame: &mut Frame) -> Result<(), Exit> {
+fn jumpdest(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.jumpdest frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(1)?;
     frame.advance(1);
     Ok(())
@@ -700,7 +720,9 @@ fn tstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), E
     Ok(())
 }
 
-fn mcopy(frame: &mut Frame) -> Result<(), Exit> {
+fn mcopy(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.mcopy frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let destination = frame.pop()?;
     let source = frame.pop()?;
     let length = frame.pop()?;
@@ -718,7 +740,9 @@ fn mcopy(frame: &mut Frame) -> Result<(), Exit> {
 }
 
 /// PUSH0 to PUSH32: `count` bytes of the code after the instruction, padded with zeros.
-fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit> {
+fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit>
+    ensures step { elim (specs.push_n code.now count frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(if count == 0 { BASE } else { VERY_LOW })?;
     let bytes = buffer_read(code, frame.pc.saturating_add(1), count);
     frame.push(U256::from_be_slice(&bytes))?;
@@ -726,7 +750,9 @@ fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit> {
     Ok(())
 }
 
-fn storage(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Result<(), Exit> {
+fn storage(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Result<(), Exit>
+    ensures step { elim (specs.storage message.now.code op frame.old) [ None ↦ ⊤ | Some expected ↦ (host.new ≡ host.old) × elim expected [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] ] }
+{
     match op {
         0x50 => pop(frame),
         0x51 => mload(frame),
@@ -751,14 +777,18 @@ fn storage(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Res
 // ---- 0x80 to 0xa4: DUP, SWAP and LOG
 
 /// DUP1 to DUP16: pushes a copy of the item that is `depth` below the top.
-fn dup_n(frame: &mut Frame, depth: usize) -> Result<(), Exit> {
+fn dup_n(frame: &mut Frame, depth: usize) -> Result<(), Exit>
+    ensures step { elim (specs.dup_n depth frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(VERY_LOW)?;
     let value = frame.peek(depth)?;
     done(frame, value)
 }
 
 /// SWAP1 to SWAP16: exchanges the top with the item that is `depth` below it.
-fn swap_n(frame: &mut Frame, depth: usize) -> Result<(), Exit> {
+fn swap_n(frame: &mut Frame, depth: usize) -> Result<(), Exit>
+    ensures step { elim (specs.swap_n depth frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     frame.charge(VERY_LOW)?;
     let below = frame.peek(depth)?;
     let top = frame.peek(0)?;
@@ -803,7 +833,9 @@ fn log(frame: &mut Frame, host: &mut Host, message: &Message, op: u8) -> Result<
 
 // ---- 0xf0 to 0xff: frames
 
-fn return_(frame: &mut Frame) -> Result<(), Exit> {
+fn return_(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.return_ frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let size = frame.pop()?;
     let area = touch(frame, start, size)?;
@@ -814,7 +846,10 @@ fn return_(frame: &mut Frame) -> Result<(), Exit> {
     Ok(())
 }
 
-fn revert(frame: &mut Frame) -> Result<(), Exit> {
+fn revert(frame: &mut Frame) -> Result<(), Exit>
+    ensures step { elim (specs.revert frame.old) [ inl next ↦ (result ≡ Ok tt) × (frame.new ≡ next) | inr exit ↦ result ≡ Err exit ] }
+    ensures left { elim (specs.reverted frame.old) [ inl kept ↦ (result ≡ Err types.Revert) × (frame.new ≡ kept) | inr exit ↦ result ≡ Err exit ] }
+{
     let start = frame.pop()?;
     let size = frame.pop()?;
     let area = touch(frame, start, size)?;
