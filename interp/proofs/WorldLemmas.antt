@@ -1,6 +1,7 @@
 -- Facts about the instructions that use the host (`specs/World.antt`), for whoever chains them:
--- what the host of SLOAD comes to, that each instruction that goes on lowers the gas, and that
--- none of them reverts. These cite no goal.
+-- what the hosts of SLOAD and SSTORE come to, that each instruction that goes on lowers the gas,
+-- and that none of them reverts. These cite no goal.
+from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
@@ -8,14 +9,77 @@ from RattleGenerated.Prelude use
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, has_some
 from Rattle.engine.types use Halt, Revert, frame-Exit, frame-Frame
-from Rattle.engine.specs.Machine use charged, finished, popped, zero
-from Rattle.engine.specs.World use Aborts, Act, Proceeds, Unwinds, selfbalance, sload, tload, tstore, under, within
+from Rattle.engine.specs.Machine use
+    LIMIT, advanced, charged, extended, finished, popped, sliced, touched, with_stack, zero as no_word
+from Rattle.engine.specs.Rules use log_gas, sstore_gas, sstore_refund_added, sstore_refund_removed
+from Rattle.engine.crate.proofs.FlowLists use touched_area
+from Rattle.engine.types use ops-Touch
+from Rattle.u256.specs.Words use word
+from Rattle.engine.specs.World use
+    Aborts, Act, Proceeds, Unwinds, log_end, log_n, selfbalance, sload, sstore, sstore_cost, sstore_counted,
+    tload, topics_from, tstore, under, within
 from Rattle.host.types use Host
-from Rattle.host.specs.State use changed_slot, checked, slot_warm, storage, warm_slot, with_slot_warm, with_storage
+from Rattle.host.specs.State use
+    add_refund, changed_slot, checked, original_storage, remove_refund, slot_warm, storage, warm_slot,
+    with_slot_warm, with_storage
 from Rattle.host.specs.Lemmas.Storage use storage_after_warm_slot
 from Rattle.u256.types use U256
 from native.List use get_elem?, get_elem?-eq-none, get_or
 from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Parts
+
+-- An instruction that went on got past each of its parts: the part gave a value, and the rest
+-- went on from it.
+pub under_proceeds : {A : Type 0} (h : Host) (r : A ⊎ frame-Exit) (rest : A → Act) (next : frame-Frame) (world : Host)
+  → under h r rest ≡ Proceeds next world → (v : A) × (r ≡ inl v) × (rest v ≡ Proceeds next world)
+under_proceeds h (inl v) rest next world is = (v, refl, is)
+under_proceeds h (inr exit) rest next world is = grind (is)
+
+-- A part that stops the instruction never reverts it: a revert comes from the rest.
+pub under_unwinds : {A : Type 0} (h : Host) (r : A ⊎ frame-Exit) (rest : A → Act) (kept : frame-Frame) (world : Host)
+  → under h r rest ≡ Unwinds kept world → (v : A) × (r ≡ inl v) × (rest v ≡ Unwinds kept world)
+under_unwinds h (inl v) rest kept world is = (v, refl, is)
+under_unwinds h (inr exit) rest kept world is = grind (is)
+
+-- ---- Reading an account
+
+-- A second read of the same account changes nothing more.
+pub checked_twice : (h : Host) (index : ℕ) → checked (checked h index) index ≡ checked h index
+checked_twice h index =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦ let it = has_some h.accounts index fits in grind (it.1)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- A read changes no value of any key of any account.
+pub storage_checked : (h : Host) (index other : ℕ) (key : U256) → storage (checked h index) other key ≡ storage h other key
+storage_checked h index other key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦ let it = has_some h.accounts index fits in grind (it.1)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- A read changes no slot of the accessed set.
+pub slot_warm_checked : (h : Host) (index other : ℕ) (key : U256) → slot_warm (checked h index) other key ≡ slot_warm h other key
+slot_warm_checked h index other key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦ let it = has_some h.accounts index fits in grind (it.1)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
+
+-- Warming a slot of an account after reading the account is warming it: both set the fault flag
+-- if there is no such account.
+pub warm_slot_checked : (h : Host) (index : ℕ) (key : U256) → warm_slot (checked h index) index key ≡ warm_slot h index key
+warm_slot_checked h index key =
+  let cases : (index < length h.accounts) ⊎ (length h.accounts ≤ index) = grind in
+  elim cases [
+    inl fits ↦ let it = has_some h.accounts index fits in grind (it.1)
+  | inr out ↦ grind (get_elem?-eq-none h.accounts {n = index} out)
+  ]
 
 -- ---- The host of SLOAD
 
@@ -41,12 +105,69 @@ pub sload_plain : (f : frame-Frame) (h : Host)
       under (warm_slot h f.target a.0) (charged a.1 (cond (slot_warm h f.target a.0) 100 2100)) (λ paid.
       within (warm_slot h f.target a.0) (finished paid (storage h f.target a.0))))
 sload_plain f h =
-  let key = get_or f.stack (length f.stack - 1) zero in
+  let key = get_or f.stack (length f.stack - 1) no_word in
   let same_host : checked (warm_slot h f.target key) f.target ≡ warm_slot h f.target key =
     checked_warm_slot h f.target key in
   let same_value : storage (warm_slot h f.target key) f.target key ≡ storage h f.target key =
     storage_after_warm_slot h f.target f.target key key in
   grind only (same_host, same_value)
+
+-- ---- The host and the gas of SSTORE
+
+-- The host of SSTORE in plain words: the slot is made warm, and the refund is counted for the
+-- values that the slot had in the host before.
+pub sstore_counted_plain : (h : Host) (target : ℕ) (key new_value : U256)
+  → sstore_counted h target key new_value ≡
+      remove_refund
+        (add_refund (warm_slot h target key)
+          (sstore_refund_added (word (original_storage h target key)) (word (storage h target key)) (word new_value)))
+        (sstore_refund_removed (word (original_storage h target key)) (word (storage h target key)) (word new_value))
+sstore_counted_plain h target key new_value =
+  let once : checked (checked h target) target ≡ checked h target = checked_twice h target in
+  let warmed : warm_slot (checked h target) target key ≡ warm_slot h target key = warm_slot_checked h target key in
+  let value : storage (checked h target) target key ≡ storage h target key = storage_checked h target target key in
+  grind only (once, warmed, value)
+
+-- The gas of SSTORE in plain words: the rule for the values and the warmth that the slot had in
+-- the host before.
+pub sstore_cost_plain : (h : Host) (target : ℕ) (key new_value : U256)
+  → sstore_cost h target key new_value ≡
+      sstore_gas (word (original_storage h target key)) (word (storage h target key)) (word new_value)
+        (slot_warm h target key)
+sstore_cost_plain h target key new_value =
+  let once : checked (checked h target) target ≡ checked h target = checked_twice h target in
+  let warm : slot_warm (checked h target) target key ≡ slot_warm h target key = slot_warm_checked h target target key in
+  let value : storage (checked h target) target key ≡ storage h target key = storage_checked h target target key in
+  grind only (once, warm, value)
+
+-- ---- The gas of LOG
+
+-- The sum of the gas of LOG is exact, not held at the largest `u64`, for any number of topics
+-- that a stack can hold: the range is at most 2^32 bytes and growing the memory costs less than
+-- 2^48.
+pub log_gas_exact : (count : ℕ) (f : frame-Frame) (start size : U256) (area : ops-Touch)
+  → touched f start size ≡ inl area → count ≤ 1024
+  → min (log_gas count area.size area.cost) LIMIT ≡ log_gas count area.size area.cost
+log_gas_exact count f start size area is few =
+  let facts = touched_area f start size area is in
+  let shape : area.size ≤ 4294967296 = grind (is) in
+  grind only (facts.0, shape, few)
+
+-- Popping the topics leaves the gas alone.
+pub topics_keep_gas : (left : ℕ) (topics : List U256) (f : frame-Frame) (t : List U256 × frame-Frame)
+  → topics_from left topics f ≡ inl t → t.1.gas_left ≡ f.gas_left
+topics_keep_gas zero topics f t is = grind (is)
+topics_keep_gas (suc left) topics f t is =
+  let cases : (length f.stack ≡ 0) ⊎ (0 < length f.stack) = grind in
+  elim cases [
+    inl empty ↦ grind (is, empty)
+  | inr some ↦
+      let value = get_or f.stack (length f.stack - 1) no_word in
+      let rest = with_stack f (take (length f.stack - 1) f.stack) in
+      let from : topics_from left (topics ++ value ∷ []) rest ≡ inl t = grind (is, some) in
+      let kept = topics_keep_gas left (topics ++ value ∷ []) rest t from in
+      grind only (kept)
+  ]
 
 -- ---- The gas
 
@@ -67,6 +188,32 @@ pub selfbalance_spends : (f : frame-Frame) (h : Host) (next : frame-Frame) (worl
   → selfbalance f h ≡ Proceeds next world → next.gas_left < f.gas_left
 selfbalance_spends f h next world is = grind (is)
 
+pub sstore_spends : (is_static : Bool) (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → sstore is_static f h ≡ Proceeds next world → next.gas_left < f.gas_left
+sstore_spends is_static f h next world is = grind (is)
+
+pub log_end_spends : (target : U256) (is_static : Bool) (count : ℕ) (start size : U256) (topics : List U256)
+  (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → log_end target is_static count start size topics f h ≡ Proceeds next world → next.gas_left < f.gas_left
+log_end_spends target is_static count start size topics f h next world is = grind (is)
+
+pub log_spends : (target : U256) (is_static : Bool) (count : ℕ) (f : frame-Frame) (h : Host) (next : frame-Frame) (world : Host)
+  → log_n target is_static count f h ≡ Proceeds next world → next.gas_left < f.gas_left
+log_spends target is_static count f h next world is =
+  let first = under_proceeds h (popped f)
+    (λ a. under h (popped a.1) (λ b. under h (topics_from count [] b.1) (λ t.
+      log_end target is_static count a.0 b.0 t.0 t.1 h))) next world is in
+  let second = under_proceeds h (popped first.0.1)
+    (λ b. under h (topics_from count [] b.1) (λ t.
+      log_end target is_static count first.0.0 b.0 t.0 t.1 h)) next world first.2 in
+  let third = under_proceeds h (topics_from count [] second.0.1)
+    (λ t. log_end target is_static count first.0.0 second.0.0 t.0 t.1 h) next world second.2 in
+  let kept = topics_keep_gas count [] second.0.1 third.0 third.1 in
+  let spent = log_end_spends target is_static count first.0.0 second.0.0 third.0.0 third.0.1 h next world third.2 in
+  let one : first.0.1.gas_left ≡ f.gas_left = grind (first.1) in
+  let two : second.0.1.gas_left ≡ first.0.1.gas_left = grind (second.1) in
+  grind only (kept, spent, one, two)
+
 -- ---- No revert
 
 -- None of these instructions reverts: each goes on or fails.
@@ -85,3 +232,25 @@ tstore_quiet target is_static f h kept world is = grind (is)
 pub selfbalance_quiet : (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
   → selfbalance f h ≢ Unwinds kept world
 selfbalance_quiet f h kept world is = grind (is)
+
+pub sstore_quiet : (is_static : Bool) (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → sstore is_static f h ≢ Unwinds kept world
+sstore_quiet is_static f h kept world is = grind (is)
+
+pub log_end_quiet : (target : U256) (is_static : Bool) (count : ℕ) (start size : U256) (topics : List U256)
+  (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → log_end target is_static count start size topics f h ≢ Unwinds kept world
+log_end_quiet target is_static count start size topics f h kept world is = grind (is)
+
+pub log_quiet : (target : U256) (is_static : Bool) (count : ℕ) (f : frame-Frame) (h : Host) (kept : frame-Frame) (world : Host)
+  → log_n target is_static count f h ≢ Unwinds kept world
+log_quiet target is_static count f h kept world is =
+  let first = under_unwinds h (popped f)
+    (λ a. under h (popped a.1) (λ b. under h (topics_from count [] b.1) (λ t.
+      log_end target is_static count a.0 b.0 t.0 t.1 h))) kept world is in
+  let second = under_unwinds h (popped first.0.1)
+    (λ b. under h (topics_from count [] b.1) (λ t.
+      log_end target is_static count first.0.0 b.0 t.0 t.1 h)) kept world first.2 in
+  let third = under_unwinds h (topics_from count [] second.0.1)
+    (λ t. log_end target is_static count first.0.0 second.0.0 t.0 t.1 h) kept world second.2 in
+  log_end_quiet target is_static count first.0.0 second.0.0 third.0.0 third.0.1 h kept world third.2

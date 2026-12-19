@@ -5,16 +5,21 @@
 -- host back with `revert`, and what that makes depends on the journal that the failed instruction
 -- left. So the parts are written in the order in which the code runs them, and a part that stops
 -- the instruction carries the host as it is at that point.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌
-from RattleGenerated.Prelude use Err, Ok, Result, ⊤
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌-◌
+from RattleGenerated.Prelude use Err, Ok, Result, min, ⊤
 from Rattle.engine.types use Halt, Revert, frame-Exit, frame-Frame
-from Rattle.engine.specs.Machine use advanced, charged, constant, finished, one, popped, two
+from Rattle.engine.specs.Machine use
+    LIMIT, advanced, and_then, charged, constant, extended, finished, one, popped, sliced, touched, two
+from Rattle.engine.specs.Rules use log_gas, sstore_gas, sstore_has_gas, sstore_refund_added, sstore_refund_removed
 from Rattle.host.types use Host
 from Rattle.host.specs.State use
-    account_warm, balance, checked, set_transient, slot_warm, storage, transient, warm_account, warm_slot
+    account_warm, add_refund, balance, checked, log, original_storage, remove_refund, set_storage, set_transient,
+    slot_warm, storage, transient, warm_account, warm_slot
 from Rattle.u256.types use U256
+from Rattle.u256.specs.Words use word
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ◌≡◌
 
@@ -91,3 +96,69 @@ tstore target is_static f host =
   under host (two f 100) (λ it.
   cond is_static (Aborts (Halt 6) host)
     (Proceeds (advanced it.2 1) (set_transient host target it.0 it.1)))
+
+-- ---- SSTORE
+
+-- The host after SSTORE has read the value that the slot had at the start of the transaction
+-- and its value now (each read sets the fault flag of the host if there is no such account),
+-- made the slot warm, and counted what the rule adds to the refund and what it takes from it.
+abbrev pub sstore_counted : Host → ℕ → U256 → U256 → Host
+sstore_counted host target key new_value =
+  remove_refund
+    (add_refund (warm_slot (checked (checked host target) target) target key)
+      (sstore_refund_added (word (original_storage host target key))
+        (word (storage (checked host target) target key)) (word new_value)))
+    (sstore_refund_removed (word (original_storage host target key))
+      (word (storage (checked host target) target key)) (word new_value))
+
+-- The gas of SSTORE: the rule, for the original value of the slot, its value now, the new value,
+-- and whether the slot was warm.
+abbrev pub sstore_cost : Host → ℕ → U256 → U256 → ℕ
+sstore_cost host target key new_value =
+  sstore_gas (word (original_storage host target key)) (word (storage (checked host target) target key))
+    (word new_value) (slot_warm (checked (checked host target) target) target key)
+
+-- SSTORE: pop the key and the new value; out of gas (1), with the host as it is, unless more
+-- gas is left than the stipend of a call; read the slot of the key in the account that the
+-- frame runs as, make it warm and count the refund; pay; in a static frame halt (6); else write
+-- the value and move on. A frame that cannot pay, and a static frame, leave the slot warm and the
+-- refund counted.
+abbrev pub sstore : Bool → frame-Frame → Host → Act
+sstore is_static f host =
+  under host (popped f) (λ a.
+  under host (popped a.1) (λ b.
+  cond (sstore_has_gas b.1.gas_left)
+    (under (sstore_counted host f.target a.0 b.0) (charged b.1 (sstore_cost host f.target a.0 b.0)) (λ paid.
+     cond is_static (Aborts (Halt 6) (sstore_counted host f.target a.0 b.0))
+       (Proceeds (advanced paid 1) (set_storage (sstore_counted host f.target a.0 b.0) f.target a.0 b.0))))
+    (Aborts (Halt 1) host)))
+
+-- ---- LOG0 to LOG4
+
+-- The topics of a LOG: `left` more items popped from the stack, the top first, each added at
+-- the end of `topics`. Gives the topics and the frame.
+abbrev pub topics_from : ℕ → List U256 → frame-Frame → (List U256 × frame-Frame) ⊎ frame-Exit
+topics_from zero topics f = inl (topics, f)
+topics_from (suc left) topics f = and_then (popped f) (λ a. topics_from left (topics ++ a.0 ∷ []) a.1)
+
+-- The end of LOG, after the offset, the size and the topics are popped: pay the rule for the
+-- topics, the bytes of the range and growing the memory (the sum of the code stops at the largest
+-- `u64`); grow the memory; in a static frame halt (6); else add the entry with the address, the
+-- topics and the bytes of the range to the logs, and move on.
+abbrev pub log_end : U256 → Bool → ℕ → U256 → U256 → List U256 → frame-Frame → Host → Act
+log_end target is_static count start size topics f host =
+  under host (touched f start size) (λ area.
+  under host (charged f (min (log_gas count area.size area.cost) LIMIT)) (λ paid.
+  cond is_static (Aborts (Halt 6) host)
+    (Proceeds (advanced (extended paid area.grown) 1)
+      (log host target topics (sliced (extended paid area.grown) area.start area.size)))))
+
+-- LOG with `count` topics, in the account with the address `target` (`message.current_target`):
+-- pop the offset and the size, then the topics, then `log_end`. The host stays as it is in every
+-- failure.
+abbrev pub log_n : U256 → Bool → ℕ → frame-Frame → Host → Act
+log_n target is_static count f host =
+  under host (popped f) (λ a.
+  under host (popped a.1) (λ b.
+  under host (topics_from count [] b.1) (λ t.
+  log_end target is_static count a.0 b.0 t.0 t.1 host)))
