@@ -55,7 +55,7 @@ data             bytes
 access_list      list<access>            empty for type 0
 blob_hashes      list<bytes32>           empty unless type 3
 authorizations   list<authorization>     empty unless type 4
-has_signature    u8        0 or 1
+has_signature    u8        0, 1 or 2 (see Signature fields)
 sig_v            u256      legacy: v. Typed: y_parity. Zero when has_signature is 0
 sig_r            u256
 sig_s            u256
@@ -103,13 +103,19 @@ slot:
   list with the convention of the state test runners: the hash of block `k` is
   `keccak256(decimal string of k)`.
 - **sender.** The sender is supplied, never recovered. `evm-rattle` contains no elliptic curve
-  code.
+  code. When `has_signature` is 2 the sender is not supplied, and `sender` is all zero.
 - **Signature fields.** When `has_signature` is 1, `evm-rattle` applies the range checks that the
   specification's `chain_id` and `recover_sender` apply before recovery: for a legacy transaction
   `v` is 27, 28, or encodes a chain id (which must equal `chain_id`); for a typed transaction
   `y_parity` is 0 or 1; `0 < r < N`; `0 < s <= N / 2`. A failure rejects the transaction. When they
   pass, the supplied `sender` is taken as the recovered one. When `has_signature` is 0 these checks
   are skipped: the job states that the signature is valid for `sender`.
+  `has_signature` 2 says that there is a signature and that nobody vouches for a sender: recovery
+  failed, or was not tried. The range checks are applied as for 1. If the transaction fails any
+  check that needs no sender, it is rejected. Otherwise the result is `UNSUPPORTED` with reason
+  `sender-recovery`, because every check that is left reads the sender's account.
+  The harness recovers the sender of each entry itself, and writes 2 when that fails or gives an
+  address other than the fixture's `sender`.
 - **tx_chain_id.** A typed transaction carries its own chain id, which the specification compares
   with the block's. A typed transaction with `tx_chain_id != chain_id` is rejected, whether or not
   `has_signature` is set.
@@ -174,7 +180,7 @@ Exit code 1 means that reading the job or writing the result failed.
   For status 3, 4 and 5 the list is empty.
 - **UNSUPPORTED reasons.** `precompile-ecrecover`, `precompile-bn254-add`, `precompile-bn254-mul`,
   `precompile-bn254-pairing`, `precompile-kzg-point-evaluation`, `precompile-bls12-381`,
-  `precompile-p256verify`, `authority-recovery`. The result carries no gas, output, logs or
+  `precompile-p256verify`, `authority-recovery`, `sender-recovery`. The result carries no gas, output, logs or
   accounts: an unsupported run has no answer.
 - **REJECTED reasons.** One name per check of the specification, for example
   `intrinsic-gas-too-low`, `insufficient-funds`, `nonce-too-low`, `nonce-too-high`,

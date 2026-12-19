@@ -88,6 +88,7 @@ fn unsupported(reason: u32) -> &'static str {
         precompiles::KZG_POINT_EVALUATION => "precompile-kzg-point-evaluation",
         precompiles::BLS12_381 => "precompile-bls12-381",
         precompiles::P256VERIFY => "precompile-p256verify",
+        common::UNSUPPORTED_SENDER_RECOVERY => "sender-recovery",
         _ => "authority-recovery",
     }
 }
@@ -116,7 +117,10 @@ fn execute(input: Vec<u8>) -> (Vec<u8>, u8) {
     let mut host = job.host;
     let prepared = match tx::prepare(&job.block, &job.transaction) {
         Ok(prepared) => prepared,
-        Err(reason) => return (result::bare(result::REJECTED, rejection(reason)), DONE),
+        Err(Failure::Rejected(reason)) => return (result::bare(result::REJECTED, rejection(reason)), DONE),
+        Err(Failure::Unsupported(reason)) => {
+            return (result::bare(result::UNSUPPORTED, unsupported(reason)), EXIT_UNSUPPORTED);
+        }
     };
     let mut round = 1;
     loop {

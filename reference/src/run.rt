@@ -1,0 +1,15 @@
+//! The loop over instructions, as the specification writes it.
+
+use crate::frame::{Exit, Frame};
+use crate::ops;
+use common::{Env, Message};
+use host::Host;
+
+/// Runs instructions until one stops the frame or the code ends.
+pub fn run(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> Result<(), Exit> {
+    while frame.running && frame.pc < message.code.len() {
+        let op = message.code[frame.pc];
+        ops::step(frame, host, env, message, op)?;
+    }
+    Ok(())
+}

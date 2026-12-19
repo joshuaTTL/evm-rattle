@@ -172,7 +172,14 @@ fn transaction(reader: &mut Reader) -> Option<Transaction> {
         i += 1;
     }
 
-    let has_signature = reader.flag()?;
+    // 0: no signature. 1: a signature, and the sender is the one it recovers to.
+    // 2: a signature, and the sender is not given.
+    let signature = reader.u8()?;
+    if signature > 2 {
+        return None;
+    }
+    let has_signature = signature != 0;
+    let sender_known = signature != 2;
     let sig_v = reader.u256()?;
     let sig_r = reader.u256()?;
     let sig_s = reader.u256()?;
@@ -193,6 +200,7 @@ fn transaction(reader: &mut Reader) -> Option<Transaction> {
         blob_hashes,
         authorizations,
         has_signature,
+        sender_known,
         sig_v,
         sig_r,
         sig_s,

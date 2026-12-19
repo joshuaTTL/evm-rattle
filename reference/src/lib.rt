@@ -1,8 +1,13 @@
-//! The plain interpreter. It follows the Osaka fork of Ethereum's executable specification
-//! function by function, and is the definition that the fast interpreter is compared with.
+//! An interpreter for the Osaka fork of Ethereum, after the executable specification function by
+//! function.
 //!
-//! The one deliberate difference is the state: the specification copies it before each message and
-//! restores the copy on failure, and this crate asks the host for a checkpoint and rolls back to it.
+//! Two crates have this file, `address.rt`, `ops.rt` and `system.rt` word for word: the plain
+//! interpreter in `reference/`, which is the definition, and the fast one in `interp/`. They differ
+//! in `frame.rt` (how jump destinations are kept) and in `run.rt` (the loop over instructions).
+//!
+//! The one deliberate difference from the specification is the state: it copies the state before
+//! each message and restores the copy on failure, and this crate asks the host for a checkpoint and
+//! rolls back to it.
 
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
@@ -10,6 +15,7 @@
 mod address;
 mod frame;
 mod ops;
+mod run;
 mod system;
 
 pub use address::{create2_address, create_address};
@@ -174,11 +180,7 @@ fn execute(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message) -> 
             return Ok(());
         }
     }
-    while frame.running && frame.pc < message.code.len() {
-        let op = message.code[frame.pc];
-        ops::step(frame, host, env, message, op)?;
-    }
-    Ok(())
+    run::run(frame, host, env, message)
 }
 
 /// `process_message`

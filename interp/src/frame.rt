@@ -1,0 +1,190 @@
+//! One frame's machine state: the specification's `Evm`, with its stack, memory and gas.
+//!
+//! This is the fast interpreter's. Jump destinations are a bitmap, and the stack has its room from
+//! the start.
+
+use common::{HALT_OUT_OF_GAS, HALT_STACK_OVERFLOW, HALT_STACK_UNDERFLOW};
+use u256::U256;
+
+/// Why an instruction did not complete.
+pub enum Exit {
+    /// An exceptional halt, with its reason.
+    Halt(u32),
+    /// `REVERT`
+    Revert,
+    /// Out of scope, with its reason.
+    Unsupported(u32),
+}
+
+pub struct Frame {
+    pub pc: usize,
+    pub stack: Vec<U256>,
+    pub memory: Vec<u8>,
+    pub gas_left: u64,
+    pub running: bool,
+    pub output: Vec<u8>,
+    pub return_data: Vec<u8>,
+    /// Bit `i % 64` of word `i / 64` says whether position `i` of the code is a valid jump
+    /// destination. There is a word for every position.
+    pub jump_destinations: Vec<u64>,
+    /// The length of the code.
+    pub code_len: usize,
+    /// The host's index of the account that the frame runs as: `message.current_target`.
+    pub target: usize,
+}
+
+/// The specification's `get_valid_jump_destinations`, as a bitmap: bit `i % 64` of word `i / 64`
+/// is set exactly when position `i` holds a JUMPDEST that is not the data of a PUSH.
+pub fn valid_jump_destinations(code: &[u8]) -> Vec<u64> {
+    let mut valid: Vec<u64> = Vec::new();
+    valid.resize(code.len() / 64 + 1, 0);
+    let mut pc = 0;
+    while pc < code.len() {
+        let op = code[pc];
+        if op == 0x5b {
+            valid[pc / 64] |= 1u64 << (pc % 64);
+        } else if op >= 0x60 && op <= 0x7f {
+            pc += (op - 0x5f) as usize;
+        }
+        pc += 1;
+    }
+    valid
+}
+
+/// `calculate_memory_gas_cost`, for a size of at most 2^32 bytes.
+pub fn memory_cost(size_in_bytes: u64) -> u64 {
+    let words = (size_in_bytes + 31) / 32;
+    words * 3 + words * words / 512
+}
+
+/// `ceil32(size) // 32`
+pub fn words_of(size: usize) -> u64 {
+    ((size as u64) + 31) / 32
+}
+
+/// The number as a size, if it is at most 2^32. A larger one can't be paid for.
+pub fn small(x: U256) -> Option<usize> {
+    if x.fits_u64() && x.w0 <= 0x1_0000_0000 { Some(x.w0 as usize) } else { None }
+}
+
+/// The number as a position to read from, where anything from 2^32 on is past every buffer.
+pub fn position(x: U256) -> usize {
+    match small(x) {
+        Some(p) => p,
+        None => 0x1_0000_0000,
+    }
+}
+
+/// A range of memory that an instruction touches. An empty range touches nothing, wherever it
+/// starts. A range that reaches past 2^33 costs more gas than any transaction has.
+pub fn range(start: U256, size: U256) -> Result<(usize, usize), Exit> {
+    if size.is_zero() {
+        return Ok((0, 0));
+    }
+    match (small(start), small(size)) {
+        (Some(start), Some(size)) => Ok((start, size)),
+        _ => Err(Exit::Halt(HALT_OUT_OF_GAS)),
+    }
+}
+
+/// `buffer_read`: `size` bytes of `buffer` from `start`, padded with zeros on the right.
+pub fn buffer_read(buffer: &[u8], start: usize, size: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut i = 0;
+    while i < size {
+        let at = start + i;
+        bytes.push(if at < buffer.len() { buffer[at] } else { 0 });
+        i += 1;
+    }
+    bytes
+}
+
+impl Frame {
+    pub fn new(code: &[u8], gas: u64, target: usize) -> Frame {
+        Frame {
+            pc: 0,
+            stack: Vec::with_capacity(1024),
+            memory: Vec::new(),
+            gas_left: gas,
+            running: true,
+            output: Vec::new(),
+            return_data: Vec::new(),
+            jump_destinations: valid_jump_destinations(code),
+            code_len: code.len(),
+            target,
+        }
+    }
+
+    /// Whether a jump may land on `target`.
+    pub fn is_jump_destination(&self, target: usize) -> bool {
+        target < self.code_len && (self.jump_destinations[target / 64] >> (target % 64)) & 1 == 1
+    }
+
+    /// `charge_gas`
+    pub fn charge(&mut self, amount: u64) -> Result<(), Exit> {
+        if self.gas_left < amount {
+            Err(Exit::Halt(HALT_OUT_OF_GAS))
+        } else {
+            self.gas_left -= amount;
+            Ok(())
+        }
+    }
+
+    /// `pop`
+    pub fn pop(&mut self) -> Result<U256, Exit> {
+        match self.stack.pop() {
+            Some(value) => Ok(value),
+            None => Err(Exit::Halt(HALT_STACK_UNDERFLOW)),
+        }
+    }
+
+    /// `push`
+    pub fn push(&mut self, value: U256) -> Result<(), Exit> {
+        if self.stack.len() >= 1024 {
+            return Err(Exit::Halt(HALT_STACK_OVERFLOW));
+        }
+        self.stack.push(value);
+        Ok(())
+    }
+
+    /// The memory size, a multiple of 32, that covers the range and what is there already.
+    pub fn size_with(&self, current: usize, start: usize, size: usize) -> usize {
+        if size == 0 {
+            return current;
+        }
+        let end = (start + size + 31) / 32 * 32;
+        if end > current { end } else { current }
+    }
+
+    /// `calculate_gas_extend_memory(..).cost`, for growing the memory to `size`.
+    pub fn extension_cost(&self, size: usize) -> u64 {
+        memory_cost(size as u64) - memory_cost(self.memory.len() as u64)
+    }
+
+    /// Grows the memory with zeros to `size`, which is at least its length.
+    pub fn extend(&mut self, size: usize) {
+        if self.memory.len() < size {
+            self.memory.resize(size, 0);
+        }
+    }
+
+    /// `memory_read_bytes`. The range is inside the memory.
+    pub fn read(&self, start: usize, size: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut i = 0;
+        while i < size {
+            bytes.push(self.memory[start + i]);
+            i += 1;
+        }
+        bytes
+    }
+
+    /// `memory_write`. The range is inside the memory.
+    pub fn write(&mut self, start: usize, bytes: &[u8]) {
+        let mut i = 0;
+        while i < bytes.len() {
+            self.memory[start + i] = bytes[i];
+            i += 1;
+        }
+    }
+}

@@ -8,7 +8,9 @@
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
-use common::{Authorization, Env, MAX_INIT_CODE_SIZE, Message, SECP256K1N, SECP256K1N_HALF, Status};
+use common::{
+    Authorization, Env, MAX_INIT_CODE_SIZE, Message, SECP256K1N, SECP256K1N_HALF, Status, UNSUPPORTED_SENDER_RECOVERY,
+};
 use host::Host;
 use u256::U256;
 
@@ -74,6 +76,8 @@ pub struct Transaction {
     pub blob_hashes: Vec<U256>,
     pub authorizations: Vec<Authorization>,
     pub has_signature: bool,
+    /// Whether `sender` is given. If not, it would have to be recovered from the signature.
+    pub sender_known: bool,
     pub sig_v: U256,
     pub sig_r: U256,
     pub sig_s: U256,
@@ -239,7 +243,21 @@ fn copy_authorizations(list: &[Authorization]) -> Vec<Authorization> {
 }
 
 /// `validate_transaction`, and the part of `check_transaction` that reads no account.
-pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
+///
+/// A transaction that fails one of these checks is rejected whoever sent it. One that passes them
+/// all and has no known sender is out of scope: the checks that are left read the sender's account.
+pub fn prepare(block: &Block, tx: &Transaction) -> Result<Prepared, Failure> {
+    let prepared = match check(block, tx) {
+        Ok(prepared) => prepared,
+        Err(reason) => return Err(Failure::Rejected(reason)),
+    };
+    if !tx.sender_known {
+        return Err(Failure::Unsupported(UNSUPPORTED_SENDER_RECOVERY));
+    }
+    Ok(prepared)
+}
+
+fn check(block: &Block, tx: &Transaction) -> Result<Prepared, u32> {
     if tx.tx_type > 4 {
         return Err(UNKNOWN_TYPE);
     }

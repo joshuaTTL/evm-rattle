@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The fast interpreter. Its crate is named `engine`, like the plain one's. See //:engine.
+rattle_library(
+    name = "engine",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//common",
+        "//host",
+        "//keccak",
+        "//precompiles",
+        "//u256",
+        "@rattle//library/std",
+    ],
+)

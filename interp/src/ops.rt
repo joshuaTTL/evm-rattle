@@ -1,0 +1,604 @@
+//! The instructions that stay inside one frame, each after the specification's function of the
+//! same purpose: pop the operands, charge the gas, do the work, push the result, move the counter.
+
+use crate::frame::{Exit, Frame, buffer_read, position, range, words_of};
+use crate::system;
+use common::{Env, HALT_INVALID_JUMP, HALT_INVALID_OPCODE, HALT_OUT_OF_BOUNDS_READ, HALT_OUT_OF_GAS, HALT_STACK_UNDERFLOW, HALT_WRITE_IN_STATIC, Message};
+use host::Host;
+use keccak::keccak256;
+use u256::U256;
+
+const BASE: u64 = 2;
+const VERY_LOW: u64 = 3;
+const LOW: u64 = 5;
+const MID: u64 = 8;
+const HIGH: u64 = 10;
+pub const WARM_ACCESS: u64 = 100;
+pub const COLD_ACCOUNT_ACCESS: u64 = 2600;
+const COLD_STORAGE_ACCESS: u64 = 2100;
+const STORAGE_SET: u64 = 20000;
+const COLD_STORAGE_WRITE: u64 = 5000;
+const CALL_STIPEND: u64 = 2300;
+const REFUND_STORAGE_CLEAR: i64 = 4800;
+
+/// Pushes the result and moves to the next instruction.
+fn done(frame: &mut Frame, value: U256) -> Result<(), Exit> {
+    frame.push(value)?;
+    frame.pc += 1;
+    Ok(())
+}
+
+/// Pops two operands, then charges.
+fn two(frame: &mut Frame, cost: u64) -> Result<(U256, U256), Exit> {
+    let a = frame.pop()?;
+    let b = frame.pop()?;
+    frame.charge(cost)?;
+    Ok((a, b))
+}
+
+/// Charges, then pushes a value that needs no operand.
+fn constant(frame: &mut Frame, cost: u64, value: U256) -> Result<(), Exit> {
+    frame.charge(cost)?;
+    done(frame, value)
+}
+
+/// The gas for touching the address, which becomes warm: `WARM_ACCESS` or `COLD_ACCOUNT_ACCESS`.
+pub fn access_cost(host: &mut Host, index: usize) -> u64 {
+    if host.warm_account(index) { WARM_ACCESS } else { COLD_ACCOUNT_ACCESS }
+}
+
+/// CALLDATACOPY, CODECOPY and the copying half of EXTCODECOPY: `extra` is charged on top.
+fn copy_to_memory(frame: &mut Frame, source: &[u8], extra: u64, start: U256, from: U256, size: U256) -> Result<(), Exit> {
+    let (start, size) = range(start, size)?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = extra + 3 * words_of(size) + frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    let bytes = buffer_read(source, position(from), size);
+    frame.write(start, &bytes);
+    frame.pc += 1;
+    Ok(())
+}
+
+fn keccak(frame: &mut Frame) -> Result<(), Exit> {
+    let start = frame.pop()?;
+    let size = frame.pop()?;
+    let (start, size) = range(start, size)?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = 30 + 6 * words_of(size) + frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    let hash = keccak256(&frame.memory[start..start + size]);
+    done(frame, U256::from_be_bytes(hash))
+}
+
+fn mload(frame: &mut Frame) -> Result<(), Exit> {
+    let start = frame.pop()?;
+    let (start, size) = range(start, U256::from_u64(32))?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = VERY_LOW + frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    let value = U256::from_be_slice(&frame.read(start, 32));
+    done(frame, value)
+}
+
+fn mstore(frame: &mut Frame) -> Result<(), Exit> {
+    let start = frame.pop()?;
+    let value = frame.pop()?;
+    let (start, size) = range(start, U256::from_u64(32))?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = VERY_LOW + frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    frame.write(start, &value.to_be_bytes());
+    frame.pc += 1;
+    Ok(())
+}
+
+fn mstore8(frame: &mut Frame) -> Result<(), Exit> {
+    let start = frame.pop()?;
+    let value = frame.pop()?;
+    let (start, size) = range(start, U256::ONE)?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = VERY_LOW + frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    frame.memory[start] = (value.w0 & 0xff) as u8;
+    frame.pc += 1;
+    Ok(())
+}
+
+fn mcopy(frame: &mut Frame) -> Result<(), Exit> {
+    let destination = frame.pop()?;
+    let source = frame.pop()?;
+    let length = frame.pop()?;
+    let (source, size) = range(source, length)?;
+    let (destination, _) = range(destination, length)?;
+    let grown = frame.size_with(frame.memory.len(), source, size);
+    let grown = frame.size_with(grown, destination, size);
+    let cost = VERY_LOW + 3 * words_of(size) + frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    let bytes = frame.read(source, size);
+    frame.write(destination, &bytes);
+    frame.pc += 1;
+    Ok(())
+}
+
+fn sload(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+    let key = frame.pop()?;
+    let cost = if host.warm_slot(frame.target, key) { WARM_ACCESS } else { COLD_STORAGE_ACCESS };
+    frame.charge(cost)?;
+    let value = host.storage(frame.target, key);
+    done(frame, value)
+}
+
+fn sstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
+    let key = frame.pop()?;
+    let new_value = frame.pop()?;
+    if frame.gas_left <= CALL_STIPEND {
+        return Err(Exit::Halt(HALT_OUT_OF_GAS));
+    }
+    let original = host.original_storage(frame.target, key);
+    let current = host.storage(frame.target, key);
+    let mut cost = 0;
+    if !host.warm_slot(frame.target, key) {
+        cost += COLD_STORAGE_ACCESS;
+    }
+    if original.eq(current) && !current.eq(new_value) {
+        if original.is_zero() {
+            cost += STORAGE_SET;
+        } else {
+            cost += COLD_STORAGE_WRITE - COLD_STORAGE_ACCESS;
+        }
+    } else {
+        cost += WARM_ACCESS;
+    }
+    if !current.eq(new_value) {
+        if !original.is_zero() && !current.is_zero() && new_value.is_zero() {
+            host.add_refund(REFUND_STORAGE_CLEAR);
+        }
+        if !original.is_zero() && current.is_zero() {
+            host.add_refund(-REFUND_STORAGE_CLEAR);
+        }
+        if original.eq(new_value) {
+            if original.is_zero() {
+                host.add_refund((STORAGE_SET - WARM_ACCESS) as i64);
+            } else {
+                host.add_refund((COLD_STORAGE_WRITE - COLD_STORAGE_ACCESS - WARM_ACCESS) as i64);
+            }
+        }
+    }
+    frame.charge(cost)?;
+    if message.is_static {
+        return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
+    }
+    host.set_storage(frame.target, key, new_value);
+    frame.pc += 1;
+    Ok(())
+}
+
+fn tstore(frame: &mut Frame, host: &mut Host, message: &Message) -> Result<(), Exit> {
+    let key = frame.pop()?;
+    let new_value = frame.pop()?;
+    frame.charge(WARM_ACCESS)?;
+    if message.is_static {
+        return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
+    }
+    host.set_transient(message.current_target, key, new_value);
+    frame.pc += 1;
+    Ok(())
+}
+
+fn jump(frame: &mut Frame) -> Result<(), Exit> {
+    let destination = frame.pop()?;
+    frame.charge(MID)?;
+    let target = position(destination);
+    if !frame.is_jump_destination(target) {
+        return Err(Exit::Halt(HALT_INVALID_JUMP));
+    }
+    frame.pc = target;
+    Ok(())
+}
+
+fn jumpi(frame: &mut Frame) -> Result<(), Exit> {
+    let destination = frame.pop()?;
+    let condition = frame.pop()?;
+    frame.charge(HIGH)?;
+    if condition.is_zero() {
+        frame.pc += 1;
+        return Ok(());
+    }
+    let target = position(destination);
+    if !frame.is_jump_destination(target) {
+        return Err(Exit::Halt(HALT_INVALID_JUMP));
+    }
+    frame.pc = target;
+    Ok(())
+}
+
+fn push_n(frame: &mut Frame, code: &[u8], count: usize) -> Result<(), Exit> {
+    frame.charge(if count == 0 { BASE } else { VERY_LOW })?;
+    let bytes = buffer_read(code, frame.pc + 1, count);
+    frame.push(U256::from_be_slice(&bytes))?;
+    frame.pc += 1 + count;
+    Ok(())
+}
+
+fn dup_n(frame: &mut Frame, item: usize) -> Result<(), Exit> {
+    frame.charge(VERY_LOW)?;
+    let len = frame.stack.len();
+    if item >= len {
+        return Err(Exit::Halt(HALT_STACK_UNDERFLOW));
+    }
+    let value = frame.stack[len - 1 - item];
+    done(frame, value)
+}
+
+fn swap_n(frame: &mut Frame, item: usize) -> Result<(), Exit> {
+    frame.charge(VERY_LOW)?;
+    let len = frame.stack.len();
+    if item >= len {
+        return Err(Exit::Halt(HALT_STACK_UNDERFLOW));
+    }
+    let top = frame.stack[len - 1];
+    frame.stack[len - 1] = frame.stack[len - 1 - item];
+    frame.stack[len - 1 - item] = top;
+    frame.pc += 1;
+    Ok(())
+}
+
+fn log_n(frame: &mut Frame, host: &mut Host, message: &Message, topic_count: usize) -> Result<(), Exit> {
+    let start = frame.pop()?;
+    let size = frame.pop()?;
+    let mut topics = Vec::new();
+    let mut i = 0;
+    while i < topic_count {
+        topics.push(frame.pop()?);
+        i += 1;
+    }
+    let (start, size) = range(start, size)?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = 375 + 8 * (size as u64) + 375 * (topic_count as u64) + frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    if message.is_static {
+        return Err(Exit::Halt(HALT_WRITE_IN_STATIC));
+    }
+    let data = frame.read(start, size);
+    host.log(message.current_target, topics, data);
+    frame.pc += 1;
+    Ok(())
+}
+
+fn returndatacopy(frame: &mut Frame) -> Result<(), Exit> {
+    let memory_start = frame.pop()?;
+    let data_start = frame.pop()?;
+    let size_word = frame.pop()?;
+    let (start, size) = range(memory_start, size_word)?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = VERY_LOW + 3 * words_of(size) + frame.extension_cost(grown);
+    frame.charge(cost)?;
+    let from = position(data_start);
+    if from + size > frame.return_data.len() {
+        return Err(Exit::Halt(HALT_OUT_OF_BOUNDS_READ));
+    }
+    frame.extend(grown);
+    let mut i = 0;
+    while i < size {
+        frame.memory[start + i] = frame.return_data[from + i];
+        i += 1;
+    }
+    frame.pc += 1;
+    Ok(())
+}
+
+fn extcodecopy(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+    let address = frame.pop()?.low_160();
+    let memory_start = frame.pop()?;
+    let code_start = frame.pop()?;
+    let size = frame.pop()?;
+    let index = host.index_of(address);
+    let access = access_cost(host, index);
+    let code = host.code(index);
+    copy_to_memory(frame, &code, access, memory_start, code_start, size)
+}
+
+fn extcodehash(frame: &mut Frame, host: &mut Host) -> Result<(), Exit> {
+    let address = frame.pop()?.low_160();
+    let index = host.index_of(address);
+    let cost = access_cost(host, index);
+    frame.charge(cost)?;
+    let hash = if host.is_blank(index) { U256::ZERO } else { U256::from_be_bytes(host.code_hash(index)) };
+    done(frame, hash)
+}
+
+fn blockhash(frame: &mut Frame, env: &Env) -> Result<(), Exit> {
+    let number = frame.pop()?;
+    frame.charge(20)?;
+    let mut hash = U256::ZERO;
+    if number.fits_u64() && number.w0 < env.number && env.number - number.w0 <= 256 {
+        let back = (env.number - number.w0) as usize;
+        if back <= env.block_hashes.len() {
+            hash = env.block_hashes[env.block_hashes.len() - back];
+        }
+    }
+    done(frame, hash)
+}
+
+fn blobhash(frame: &mut Frame, env: &Env) -> Result<(), Exit> {
+    let index = frame.pop()?;
+    frame.charge(3)?;
+    let at = position(index);
+    let hash = if at < env.blob_hashes.len() { env.blob_hashes[at] } else { U256::ZERO };
+    done(frame, hash)
+}
+
+fn return_(frame: &mut Frame) -> Result<(), Exit> {
+    let start = frame.pop()?;
+    let size = frame.pop()?;
+    let (start, size) = range(start, size)?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    frame.output = frame.read(start, size);
+    frame.running = false;
+    Ok(())
+}
+
+fn revert(frame: &mut Frame) -> Result<(), Exit> {
+    let start = frame.pop()?;
+    let size = frame.pop()?;
+    let (start, size) = range(start, size)?;
+    let grown = frame.size_with(frame.memory.len(), start, size);
+    let cost = frame.extension_cost(grown);
+    frame.charge(cost)?;
+    frame.extend(grown);
+    frame.output = frame.read(start, size);
+    Err(Exit::Revert)
+}
+
+/// Runs the instruction `op` at the frame's program counter.
+pub fn step(frame: &mut Frame, host: &mut Host, env: &Env, message: &Message, op: u8) -> Result<(), Exit> {
+    match op {
+        0x00 => {
+            frame.running = false;
+            frame.pc += 1;
+            Ok(())
+        }
+        0x01 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, x.add(y))
+        }
+        0x02 => {
+            let (x, y) = two(frame, LOW)?;
+            done(frame, x.mul(y))
+        }
+        0x03 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, x.sub(y))
+        }
+        0x04 => {
+            let (x, y) = two(frame, LOW)?;
+            done(frame, x.div(y))
+        }
+        0x05 => {
+            let (x, y) = two(frame, LOW)?;
+            done(frame, x.sdiv(y))
+        }
+        0x06 => {
+            let (x, y) = two(frame, LOW)?;
+            done(frame, x.rem(y))
+        }
+        0x07 => {
+            let (x, y) = two(frame, LOW)?;
+            done(frame, x.smod(y))
+        }
+        0x08 => {
+            let x = frame.pop()?;
+            let y = frame.pop()?;
+            let z = frame.pop()?;
+            frame.charge(MID)?;
+            done(frame, U256::addmod(x, y, z))
+        }
+        0x09 => {
+            let x = frame.pop()?;
+            let y = frame.pop()?;
+            let z = frame.pop()?;
+            frame.charge(MID)?;
+            done(frame, U256::mulmod(x, y, z))
+        }
+        0x0a => {
+            let base = frame.pop()?;
+            let exponent = frame.pop()?;
+            let exponent_bytes = ((exponent.bit_length() + 7) / 8) as u64;
+            frame.charge(10 + 50 * exponent_bytes)?;
+            done(frame, U256::exp(base, exponent))
+        }
+        0x0b => {
+            let (byte_num, value) = two(frame, LOW)?;
+            done(frame, U256::signextend(byte_num, value))
+        }
+        0x10 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, U256::from_bool(x.lt(y)))
+        }
+        0x11 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, U256::from_bool(x.gt(y)))
+        }
+        0x12 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, U256::from_bool(x.slt(y)))
+        }
+        0x13 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, U256::from_bool(x.sgt(y)))
+        }
+        0x14 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, U256::from_bool(x.eq(y)))
+        }
+        0x15 => {
+            let x = frame.pop()?;
+            frame.charge(VERY_LOW)?;
+            done(frame, U256::from_bool(x.is_zero()))
+        }
+        0x16 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, x.and(y))
+        }
+        0x17 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, x.or(y))
+        }
+        0x18 => {
+            let (x, y) = two(frame, VERY_LOW)?;
+            done(frame, x.xor(y))
+        }
+        0x19 => {
+            let x = frame.pop()?;
+            frame.charge(VERY_LOW)?;
+            done(frame, x.not())
+        }
+        0x1a => {
+            let (index, word) = two(frame, VERY_LOW)?;
+            done(frame, U256::byte(index, word))
+        }
+        0x1b => {
+            let (shift, value) = two(frame, VERY_LOW)?;
+            done(frame, U256::shl(shift, value))
+        }
+        0x1c => {
+            let (shift, value) = two(frame, VERY_LOW)?;
+            done(frame, U256::shr(shift, value))
+        }
+        0x1d => {
+            let (shift, value) = two(frame, VERY_LOW)?;
+            done(frame, U256::sar(shift, value))
+        }
+        0x1e => {
+            let x = frame.pop()?;
+            frame.charge(LOW)?;
+            done(frame, x.clz())
+        }
+        0x20 => keccak(frame),
+        0x30 => constant(frame, BASE, message.current_target),
+        0x31 => {
+            let address = frame.pop()?.low_160();
+            let index = host.index_of(address);
+            let cost = access_cost(host, index);
+            frame.charge(cost)?;
+            let balance = host.balance(index);
+            done(frame, balance)
+        }
+        0x32 => constant(frame, BASE, env.origin),
+        0x33 => constant(frame, BASE, message.caller),
+        0x34 => constant(frame, BASE, message.value),
+        0x35 => {
+            let start = frame.pop()?;
+            frame.charge(VERY_LOW)?;
+            let bytes = buffer_read(&message.data, position(start), 32);
+            done(frame, U256::from_be_slice(&bytes))
+        }
+        0x36 => constant(frame, BASE, U256::from_u64(message.data.len() as u64)),
+        0x37 => {
+            let memory_start = frame.pop()?;
+            let data_start = frame.pop()?;
+            let size = frame.pop()?;
+            copy_to_memory(frame, &message.data, VERY_LOW, memory_start, data_start, size)
+        }
+        0x38 => constant(frame, BASE, U256::from_u64(message.code.len() as u64)),
+        0x39 => {
+            let memory_start = frame.pop()?;
+            let code_start = frame.pop()?;
+            let size = frame.pop()?;
+            copy_to_memory(frame, &message.code, VERY_LOW, memory_start, code_start, size)
+        }
+        0x3a => constant(frame, BASE, env.gas_price),
+        0x3b => {
+            let address = frame.pop()?.low_160();
+            let index = host.index_of(address);
+            let cost = access_cost(host, index);
+            frame.charge(cost)?;
+            let size = host.code_len(index) as u64;
+            done(frame, U256::from_u64(size))
+        }
+        0x3c => extcodecopy(frame, host),
+        0x3d => {
+            let size = frame.return_data.len() as u64;
+            constant(frame, BASE, U256::from_u64(size))
+        }
+        0x3e => returndatacopy(frame),
+        0x3f => extcodehash(frame, host),
+        0x40 => blockhash(frame, env),
+        0x41 => constant(frame, BASE, env.coinbase),
+        0x42 => constant(frame, BASE, env.timestamp),
+        0x43 => constant(frame, BASE, U256::from_u64(env.number)),
+        0x44 => constant(frame, BASE, env.prev_randao),
+        0x45 => constant(frame, BASE, env.block_gas_limit),
+        0x46 => constant(frame, BASE, env.chain_id),
+        0x47 => {
+            let balance = host.balance(frame.target);
+            constant(frame, LOW, balance)
+        }
+        0x48 => constant(frame, BASE, env.base_fee),
+        0x49 => blobhash(frame, env),
+        0x4a => constant(frame, BASE, env.blob_gas_price),
+        0x50 => {
+            frame.pop()?;
+            frame.charge(BASE)?;
+            frame.pc += 1;
+            Ok(())
+        }
+        0x51 => mload(frame),
+        0x52 => mstore(frame),
+        0x53 => mstore8(frame),
+        0x54 => sload(frame, host),
+        0x55 => sstore(frame, host, message),
+        0x56 => jump(frame),
+        0x57 => jumpi(frame),
+        0x58 => {
+            let pc = frame.pc as u64;
+            constant(frame, BASE, U256::from_u64(pc))
+        }
+        0x59 => {
+            let size = frame.memory.len() as u64;
+            constant(frame, BASE, U256::from_u64(size))
+        }
+        0x5a => {
+            frame.charge(BASE)?;
+            let gas = frame.gas_left;
+            done(frame, U256::from_u64(gas))
+        }
+        0x5b => {
+            frame.charge(1)?;
+            frame.pc += 1;
+            Ok(())
+        }
+        0x5c => {
+            let key = frame.pop()?;
+            frame.charge(WARM_ACCESS)?;
+            let value = host.transient(message.current_target, key);
+            done(frame, value)
+        }
+        0x5d => tstore(frame, host, message),
+        0x5e => mcopy(frame),
+        0x5f..=0x7f => push_n(frame, &message.code, (op - 0x5f) as usize),
+        0x80..=0x8f => dup_n(frame, (op - 0x80) as usize),
+        0x90..=0x9f => swap_n(frame, (op - 0x8f) as usize),
+        0xa0..=0xa4 => log_n(frame, host, message, (op - 0xa0) as usize),
+        0xf0 => system::create(frame, host, env, message, false),
+        0xf1 => system::call(frame, host, env, message),
+        0xf2 => system::callcode(frame, host, env, message),
+        0xf3 => return_(frame),
+        0xf4 => system::delegatecall(frame, host, env, message),
+        0xf5 => system::create(frame, host, env, message, true),
+        0xfa => system::staticcall(frame, host, env, message),
+        0xfd => revert(frame),
+        0xff => system::selfdestruct(frame, host, message),
+        _ => Err(Exit::Halt(HALT_INVALID_OPCODE)),
+    }
+}

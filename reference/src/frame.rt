@@ -111,6 +111,11 @@ impl Frame {
         }
     }
 
+    /// Whether a jump may land on `target`.
+    pub fn is_jump_destination(&self, target: usize) -> bool {
+        target < self.jump_destinations.len() && self.jump_destinations[target]
+    }
+
     /// `charge_gas`
     pub fn charge(&mut self, amount: u64) -> Result<(), Exit> {
         if self.gas_left < amount {

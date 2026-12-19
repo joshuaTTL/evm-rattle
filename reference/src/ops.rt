@@ -68,8 +68,8 @@ fn keccak(frame: &mut Frame) -> Result<(), Exit> {
     let cost = 30 + 6 * words_of(size) + frame.extension_cost(grown);
     frame.charge(cost)?;
     frame.extend(grown);
-    let data = frame.read(start, size);
-    done(frame, U256::from_be_bytes(keccak256(&data)))
+    let hash = keccak256(&frame.memory[start..start + size]);
+    done(frame, U256::from_be_bytes(hash))
 }
 
 fn mload(frame: &mut Frame) -> Result<(), Exit> {
@@ -195,7 +195,7 @@ fn jump(frame: &mut Frame) -> Result<(), Exit> {
     let destination = frame.pop()?;
     frame.charge(MID)?;
     let target = position(destination);
-    if target >= frame.jump_destinations.len() || !frame.jump_destinations[target] {
+    if !frame.is_jump_destination(target) {
         return Err(Exit::Halt(HALT_INVALID_JUMP));
     }
     frame.pc = target;
@@ -211,7 +211,7 @@ fn jumpi(frame: &mut Frame) -> Result<(), Exit> {
         return Ok(());
     }
     let target = position(destination);
-    if target >= frame.jump_destinations.len() || !frame.jump_destinations[target] {
+    if !frame.is_jump_destination(target) {
         return Err(Exit::Halt(HALT_INVALID_JUMP));
     }
     frame.pc = target;
