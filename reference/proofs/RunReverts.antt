@@ -1,0 +1,132 @@
+-- A failure of the specification is never `Revert`: REVERT is always the outcome `Reverted`, which
+-- names the frame that is left. So `specs.run` says which frame every `Err(Exit::Revert)` of the
+-- code leaves. These facts cite no goal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Rattle.common.types use Env, Message
+from Rattle.engine.types use Done, Halt, Host, Revert, Unsupported, frame-Exit, frame-Frame, ops-Stop
+from Rattle.engine.specs.Arithmetic use arithmetic
+from Rattle.engine.specs.Comparison use comparison
+from Rattle.engine.specs.Environment use block, environment
+from Rattle.engine.specs.Flow use dup_n, push_n, return_, reverted, storage, swap_n
+from Rattle.engine.specs.Run use
+    Does, Ends, Failed, Fails, Goes, Outcome, Reverted, Reverts, Step, Stopped, asks_host, continued,
+    frames, keccak, local, no_instruction, opcode, run, run_frame, settled, unwound
+from Rattle.engine.crate.proofs.RunLemmas use dispatch, turn
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- The groups of instructions
+
+pub arithmetic_quiet : (op : ℕ) (f : frame-Frame) → arithmetic op f ≡ inr Revert → ⊥
+arithmetic_quiet op f is = grind (is)
+
+pub comparison_quiet : (op : ℕ) (f : frame-Frame) → comparison op f ≡ inr Revert → ⊥
+comparison_quiet op f is = grind (is)
+
+pub keccak_quiet : (f : frame-Frame) → keccak f ≡ inr Revert → ⊥
+keccak_quiet f is = grind (is)
+
+pub environment_quiet : (env : Env) (message : Message) (op : ℕ) (f : frame-Frame)
+  → environment env message op f ≡ inr Revert → ⊥
+environment_quiet env message op f is = grind (is)
+
+pub block_quiet : (env : Env) (op : ℕ) (f : frame-Frame) → block env op f ≡ inr Revert → ⊥
+block_quiet env op f is = grind (is)
+
+pub storage_quiet : (code : List ℕ) (op : ℕ) (f : frame-Frame) → storage code op f ≡ inr Revert → ⊥
+storage_quiet code op f is = grind (is)
+
+pub push_quiet : (code : List ℕ) (count : ℕ) (f : frame-Frame) → push_n code count f ≡ inr Revert → ⊥
+push_quiet code count f is = grind (is)
+
+pub dup_quiet : (depth : ℕ) (f : frame-Frame) → dup_n depth f ≡ inr Revert → ⊥
+dup_quiet depth f is = grind (is)
+
+pub swap_quiet : (depth : ℕ) (f : frame-Frame) → swap_n depth f ≡ inr Revert → ⊥
+swap_quiet depth f is = grind (is)
+
+pub return_quiet : (f : frame-Frame) → return_ f ≡ inr Revert → ⊥
+return_quiet f is = grind (is)
+
+pub reverted_quiet : (f : frame-Frame) → reverted f ≡ inr Revert → ⊥
+reverted_quiet f is = grind (is)
+
+-- ---- One instruction
+
+pub settled_quiet : (it : frame-Frame ⊎ frame-Exit) → (it ≡ inr Revert → ⊥) → settled it ≡ Fails Revert → ⊥
+settled_quiet (inl next) quiet is = grind (is)
+settled_quiet (inr exit) quiet is = grind (is, quiet)
+
+pub unwound_quiet : (it : frame-Frame ⊎ frame-Exit) → (it ≡ inr Revert → ⊥) → unwound it ≡ Fails Revert → ⊥
+unwound_quiet (inl kept) quiet is = grind (is)
+unwound_quiet (inr exit) quiet is = grind (is, quiet)
+
+pub frames_quiet : (op : ℕ) (f : frame-Frame) → frames op f ≡ Fails Revert → ⊥
+frames_quiet op f is =
+  let returns = settled_quiet (return_ f) (return_quiet f) in
+  let reverts = unwound_quiet (reverted f) (reverted_quiet f) in
+  let cases : (frames op f ≡ settled (return_ f)) ⊎ (frames op f ≡ unwound (reverted f)) ⊎ (frames op f ≡ Fails (Halt 4)) =
+    grind in
+  elim cases [
+    inl first ↦ returns (sym first ∙ is)
+  | inr others ↦ elim others [
+      inl second ↦ reverts (sym second ∙ is)
+    | inr third ↦ grind (sym third ∙ is)
+    ]
+  ]
+
+-- No group fails with `Revert`, so the dispatcher does not.
+pub dispatch_quiet : (asks : Bool) (op : ℕ) (a b c d e g h i j k l m : Step)
+  → (a ≡ Fails Revert → ⊥) → (b ≡ Fails Revert → ⊥) → (c ≡ Fails Revert → ⊥) → (d ≡ Fails Revert → ⊥)
+  → (e ≡ Fails Revert → ⊥) → (g ≡ Fails Revert → ⊥) → (h ≡ Fails Revert → ⊥) → (i ≡ Fails Revert → ⊥)
+  → (j ≡ Fails Revert → ⊥) → (k ≡ Fails Revert → ⊥) → (l ≡ Fails Revert → ⊥) → (m ≡ Fails Revert → ⊥)
+  → dispatch asks op a b c d e g h i j k l m ≡ Fails Revert → ⊥
+dispatch_quiet asks op a b c d e g h i j k l m qa qb qc qd qe qg qh qi qj qk ql qm is =
+  grind (is, qa, qb, qc, qd, qe, qg, qh, qi, qj, qk, ql, qm)
+
+-- An instruction never fails with `Revert`: REVERT is `Reverts`, with the frame that it leaves.
+pub local_never_fails_reverted : (env : Env) (message : Message) (op : ℕ) (f : frame-Frame)
+  → local env message op f ≡ Fails Revert → ⊥
+local_never_fails_reverted env message op f is =
+  dispatch_quiet (asks_host op) op
+    (settled (arithmetic op f)) (settled (comparison op f)) (settled (keccak f)) no_instruction
+    (settled (environment env message op f)) (settled (block env op f)) (settled (storage message.code op f))
+    (settled (push_n message.code (op - 95) f)) (settled (dup_n (op - 128) f)) (settled (swap_n (op - 143) f))
+    no_instruction (frames op f)
+    (settled_quiet (arithmetic op f) (arithmetic_quiet op f))
+    (settled_quiet (comparison op f) (comparison_quiet op f))
+    (settled_quiet (keccak f) (keccak_quiet f))
+    (λ no. grind (no))
+    (settled_quiet (environment env message op f) (environment_quiet env message op f))
+    (settled_quiet (block env op f) (block_quiet env op f))
+    (settled_quiet (storage message.code op f) (storage_quiet message.code op f))
+    (settled_quiet (push_n message.code (op - 95) f) (push_quiet message.code (op - 95) f))
+    (settled_quiet (dup_n (op - 128) f) (dup_quiet (op - 128) f))
+    (settled_quiet (swap_n (op - 143) f) (swap_quiet (op - 143) f))
+    (λ no. grind (no))
+    (frames_quiet op f)
+    is
+
+-- ---- The run
+
+pub turn_quiet : (rest : frame-Frame → Option Outcome) (code : List ℕ) (f : frame-Frame)
+  (asks : Bool) (op : ℕ) (step : Step)
+  → (step ≡ Fails Revert → ⊥) → ((next : frame-Frame) → rest next ≡ Some (Failed Revert) → ⊥)
+  → turn rest code f asks op step ≡ Some (Failed Revert) → ⊥
+turn_quiet rest code f asks op (Goes next) quiet deeper is = grind (is, deeper next)
+turn_quiet rest code f asks op (Reverts kept) quiet deeper is = grind (is)
+turn_quiet rest code f asks op (Fails exit) quiet deeper is = grind (is, quiet)
+
+-- A run never fails with `Revert`: where the code returns `Err(Exit::Revert)`, the outcome is
+-- `Reverted`, and the contract of the loop names the frame that is left.
+pub run_never_fails_reverted : (fuel : ℕ) (env : Env) (message : Message) (f : frame-Frame)
+  → run fuel env message f ≡ Some (Failed Revert) → ⊥
+run_never_fails_reverted zero env message f is = grind (is)
+run_never_fails_reverted (suc k) env message f is =
+  turn_quiet (λ next. run k env message next) message.code f
+    (asks_host (opcode message.code f)) (opcode message.code f) (local env message (opcode message.code f) f)
+    (local_never_fails_reverted env message (opcode message.code f) f)
+    (λ next. run_never_fails_reverted k env message next) is

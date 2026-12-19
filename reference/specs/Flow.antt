@@ -1,6 +1,7 @@
 -- The instructions of the stack, the memory and the flow of control: POP, MLOAD, MSTORE, MSTORE8,
 -- JUMP, JUMPI, PC, MSIZE, GAS, JUMPDEST, MCOPY, PUSH0 to PUSH32, DUP1 to DUP16, SWAP1 to SWAP16,
--- RETURN and REVERT, and the instructions 0x50 to 0x5f as one function of the opcode.
+-- RETURN and REVERT, and the instructions 0x50 to 0x5f that stay in the frame as one function of
+-- the opcode.
 --
 -- Each is a function from the frame to the next frame (`inl`) or to the reason that it stopped
 -- (`inr`), written with the parts of `Machine.antt` in the order in which the code runs them.
@@ -184,25 +185,21 @@ revert f = and_then (reverted f) (λ kept. inr Revert)
 -- ---- The instructions 0x50 to 0x5f
 
 -- What the instruction with the number `op` makes of the frame, where `code` is the code that
--- runs. `None` for SLOAD, SSTORE, TLOAD and TSTORE (0x54, 0x55, 0x5c, 0x5d), which use the host
--- and are not specified here. A number outside 0x50 to 0x5f is no instruction of this group:
--- halt 4.
-abbrev pub storage : List ℕ → ℕ → frame-Frame → Option (frame-Frame ⊎ frame-Exit)
+-- runs. SLOAD, SSTORE, TLOAD and TSTORE (0x54, 0x55, 0x5c, 0x5d) ask the host and are no
+-- instruction of this group: the dispatcher `local` never sends them here. A number that is none
+-- of the others is halt 4.
+abbrev pub storage : List ℕ → ℕ → frame-Frame → frame-Frame ⊎ frame-Exit
 storage code op f =
-  cond (eqb op 80) (Some (pop f))
-  (cond (eqb op 81) (Some (mload f))
-  (cond (eqb op 82) (Some (mstore f))
-  (cond (eqb op 83) (Some (mstore8 f))
-  (cond (eqb op 84) None
-  (cond (eqb op 85) None
-  (cond (eqb op 86) (Some (jump f))
-  (cond (eqb op 87) (Some (jumpi f))
-  (cond (eqb op 88) (Some (pc f))
-  (cond (eqb op 89) (Some (msize f))
-  (cond (eqb op 90) (Some (gas f))
-  (cond (eqb op 91) (Some (jumpdest f))
-  (cond (eqb op 92) None
-  (cond (eqb op 93) None
-  (cond (eqb op 94) (Some (mcopy f))
-  (cond (eqb op 95) (Some (push_n code 0 f))
-  (Some (inr (Halt 4))))))))))))))))))
+  cond (eqb op 80) (pop f)
+  (cond (eqb op 81) (mload f)
+  (cond (eqb op 82) (mstore f)
+  (cond (eqb op 83) (mstore8 f)
+  (cond (eqb op 86) (jump f)
+  (cond (eqb op 87) (jumpi f)
+  (cond (eqb op 88) (pc f)
+  (cond (eqb op 89) (msize f)
+  (cond (eqb op 90) (gas f)
+  (cond (eqb op 91) (jumpdest f)
+  (cond (eqb op 94) (mcopy f)
+  (cond (eqb op 95) (push_n code 0 f)
+  (inr (Halt 4)))))))))))))

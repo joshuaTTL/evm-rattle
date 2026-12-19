@@ -1,0 +1,38 @@
+//! The loop over the instructions that stay inside the frame, as the specification writes it.
+//!
+//! This is the one file in which the plain interpreter and the fast one differ. Both give `run`
+//! the same contract: what it returns and the frame that it leaves are those of `specs.run`.
+
+use crate::frame::{Exit, Frame, fault};
+use crate::ops::{self, Stop};
+use common::{Env, Message};
+
+/// Runs instructions until one stops the frame, the code ends, or the instruction at the counter
+/// asks the host. That instruction is not run: the caller runs it and comes back.
+///
+/// The loop ends because the gas that is left goes down. Every instruction that leaves the frame
+/// running charges gas, and the loop checks that it did.
+pub fn run(frame: &mut Frame, env: &Env, message: &Message) -> Result<Stop, Exit>
+    ensures meaning { (fuel : ℕ) (outcome : specs.Outcome) → specs.run fuel env.now message.now frame.old ≡ Some outcome → specs.Ends outcome result frame.new }
+    ensures whole { specs.Ends (specs.run_frame env.now message.now frame.old) result frame.new }
+{
+    while frame.pc < message.code.len() {
+        let op = match message.code.get(frame.pc) {
+            Some(op) => *op,
+            None => return Err(fault()),
+        };
+        prove! { op ≡ specs.opcode message.now.code frame.old };
+        if ops::asks_host(op) {
+            return Ok(Stop::Host(op));
+        }
+        let before = frame.gas_left;
+        ops::local(frame, env, message, op)?;
+        if !frame.running {
+            return Ok(Stop::Done);
+        }
+        if frame.gas_left >= before {
+            return Err(fault());
+        }
+    }
+    Ok(Stop::Done)
+}
