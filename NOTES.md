@@ -423,6 +423,22 @@ Times are UTC, read with `date` on the server.
   helpers, each asked to hand back within about 90 minutes): they finish and are merged or
   dropped by about 22:15 UTC, then final measurements start on a quiet machine. Nothing new
   is started.
+- 20:37 `tools/plant_bugs.py`: ten more bugs, in the fast loop's own arms; `--check` sees that
+  every edit applies to the tree (all 20 do). Trial on two bugs in a fresh work tree: both
+  refused (pop-order by both variants, fast-add-gas by the fast one).
+- 20:46 **Shared build merged** (commit 78eeb48): `interp/` now stores no copy of any file of
+  `reference/`. Its `BUILD.bazel` copies 37 files from `//reference` when the crate is built,
+  makes two by one `sed` edit each (`src/frame.rt`: the stack's capacity; `proofs/Lib.antt`:
+  three module lines), and has six of its own under `interp/fast/` (the loop, its invariants,
+  the answers for its plain loop, and the three proof files of the fast loop). For this the
+  reference's loop invariant and loop answers moved into files of their own
+  (`proofs/Invariants/Local.antt`, `proofs/Local.antt`), text unchanged. Both proved binaries
+  are byte-identical to the ones before (051bb8c6…, 6c8034a1…); suite 11,990 pass on each;
+  0 of 14,664 jobs differ; `tools/check_shared.py` exits 0 ("by construction"). The helper
+  showed that a bug planted in a shared file is refused by both builds with no sync step, and
+  that a file added to the reference and not listed fails the fast build. The sync scripts
+  are deleted. The "same text by a check, not by construction" caveat is gone from RESULTS.md.
+
 
 
 

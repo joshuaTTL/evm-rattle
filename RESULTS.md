@@ -1,6 +1,6 @@
 # evm-rattle results
 
-Commit: 065fd72 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Commit: 78eeb48 (this file is rewritten at each step; the final commit is named at the end of the run) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
 Wall-clock used: 4.4 hours of 24 (in progress) · Level reached: reference L5, fast L5
 
 ## Headline
@@ -23,17 +23,18 @@ below in place.
 | common | L1 | 119 | 0 | 1 | 0 |
 | host | L4 (every function equals a specification function) | 742 | 671 | 1,625 | 0 |
 | precompiles | L5 (SHA-256), L4 (the whole result of each of the five) | 1,099 | 1,127 | 2,651 | 0 |
-| reference | L4 | 1,795 | 2,048 | 3,603 | 0 |
+| reference | L4 | 1,795 | 2,048 | 3,645 | 0 |
 | tx | L4 | 698 | 773 | 676 | 0 |
 | cli | L0 | 480 | 3 | 1 | 0 |
-| interp (fast), its own lines only | L4 | 1,535 | 31 | 2,339 | 0 |
+| interp (fast), its own lines only | L4 | 1,533 | 31 | 2,340 | 0 |
 
 Lines are counted by `tools/count_lines.py`: code is the non-blank lines of `src/`, without
 contract clauses and the brace that follows them; spec is the contract clauses and `specs/`; proof is `proofs/` and `lemmas/`.
-The fast variant (`interp`) is the reference's text with one file of its own, `src/local.rt`,
-and the proofs of that file; its other files are copies (`tools/sync_interp.sh --check` exits 0
-when they are the same), and its row counts only the lines that the reference's file of the same
-name does not have.
+The fast variant (`interp`) is the reference's crate with another loop inside the frame. Its
+build takes every shared file from `//reference` (no copy is stored; `tools/check_shared.py`
+prints the list) and adds six files of its own under `interp/fast/`: the loop, its invariants,
+and the proofs of the loop. Its row counts those files, without the lines that the reference's
+file at the same path has.
 
 - **L0**: every crate. No undefined behaviour, and no index, overflow or cast goal is open.
 - **L1**: `u256`, `keccak`, `common`, `host`, `precompiles`, `reference`, `interp` and `tx` are
@@ -109,8 +110,6 @@ name does not have.
   frame running lowered the gas, and the message specification has that check in it (the answer
   would be UNSUPPORTED `internal-fault`, in both variants alike). That it never fires is not
   proved yet.
-- The two variants are "the same text" outside `local.rt` by a check (`tools/sync_interp.sh
-  --check`), not by construction: `interp/` holds copies of the reference's files.
 - `u256` functions without an L2 contract: `saturating_u64`, `new`, and Knuth's division
   (`knuth.rt`). Knuth's quotient is used only after a
   check that multiplies it back, so `div`, `rem`, `addmod` and `mulmod` are proved whatever it
