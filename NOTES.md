@@ -464,6 +464,21 @@ Times are UTC, read with `date` on the server.
   The helper found `tools/rustcheck.py` (a development aid that turns u256 into Rust for a
   vector test) no longer handles multi-line contracts; it is not part of any reported result
   and I leave it as it is, with this note.
+- 21:22 Preliminary timing (NOT a headline number: the machine had two builds running, spreads
+  of 10 to 50 %; kept in `bench/results/preliminary-dec8f17/`): proved fast binary 01dcec82…,
+  geometric mean over the 11 workloads 0.78 of revm's time and 0.92 of evmone advanced's;
+  proved reference 1.49 of revm's. Slowest against revm: snailtracer_pixel 1.16,
+  erc20_transfer 1.07, loop_arith and loop_exp 1.01. All 11 workloads agree byte for byte
+  across the five engines.
+- 21:24 Two helpers run until 22:30 UTC, then final measurements start whatever they have:
+  (1) the gas-check item (restarted: it had stopped after item 3); (2) one bounded speed
+  pass on the fast loop (snailtracer, arithmetic, ERC-20 transfer), confined to
+  `interp/fast/` and `tools/fastgen/`. Decision: the ladder is done, so by the spec's order
+  step 10 is next; I use the hour that the gas-check proof takes anyway for one speed pass,
+  since speed is one of the three things the report is about, and nothing after 22:30.
+  A dry run of the twenty planted bugs runs meanwhile (the real run is repeated on the final
+  tree).
+
 
 
 
