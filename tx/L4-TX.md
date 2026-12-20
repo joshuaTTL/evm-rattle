@@ -9,7 +9,7 @@ needs no answer, and is proved on the branch `tx-with-engine` against the contra
 engine is getting. See "Waiting for the engine".
 
 No `requires`, no `unproved`, no `axioms`, no hole. No clause that was there was removed or
-changed: `git diff 80aa444 -- tx/src/lib.rt | grep "^-.*ensures"` is empty, and the files
+changed: `git diff f56eba4 -- tx/src/lib.rt | grep "^-.*ensures"` is empty, and the files
 `specs/Fees.antt`, `proofs/Fees.antt`, `proofs/Intrinsic.antt`, `proofs/Taylor.antt` are as they
 were; `specs/Lib.antt`, `proofs/Lib.antt` and `proofs/Invariants.antt` only have added lines.
 
@@ -260,7 +260,7 @@ made of the message of `begin` on the host of `begin`: that needs the contract o
 
 **Needed:** on `engine::process_message_call(host: &mut Host, env: &Env, message: Message) ->
 Result<FrameResult, Unsupported>` the clause (this is the text that `evm-rattle-calls` has at
-15ce902, in `reference/src/lib.rt`):
+9e1d619, in `reference/src/lib.rt`):
 
 ```rattle
     ensures meaning { (fuel : ℕ) (answer : specs.Answer) → specs.process_message_call fuel env.now host.old message ≡ Some answer → (result ≡ answer.0) × (host.new ≡ answer.1) }
@@ -268,7 +268,7 @@ Result<FrameResult, Unsupported>` the clause (this is the text that `evm-rattle-
 
 with `specs.process_message_call : ℕ → Env → Host → Message → Option Answer` and
 `Answer = Result FrameResult Unsupported × Host` exported by `Rattle.engine.specs` in **both**
-variants (`reference/` and `interp/`; at 15ce902 `interp/src/lib.rt` does not have the clause
+variants (`reference/` and `interp/`; at 9e1d619 `interp/src/lib.rt` does not have the clause
 yet). Nothing else: `set_delegation` is inside `process_message_call`, `create_address` has its
 contract already, and `tx` no longer calls `engine::is_valid_delegation` (see Decisions).
 
@@ -280,7 +280,7 @@ contract already, and `tx` no longer calls `engine::is_valid_delegation` (see De
 
 (`Whole ran result left = elim ran [ Some it ↦ Runs it result left | None ↦ ⊤ ]`.) The default
 tactic proves it with no answer. Done and built on the branch `tx-with-engine` of this copy
-(master merged with `evm-rattle-calls` 15ce902): `bazel build //tx` exits 0. There the clause
+(master merged with `evm-rattle-calls` 9e1d619): `bazel build //tx` exits 0. There the clause
 refuses `host.increment_nonce(sender)` put between `begin` and the engine (which `wraps` lets
 through), and `finish` called with the sender and the coinbase swapped. Should the tactic ever
 leave the goal, `proofs/Run.antt` has the lemmas to answer it by hand: `called` (the contract of

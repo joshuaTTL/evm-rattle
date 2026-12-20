@@ -68,4 +68,4 @@ proved build of each.
 - A message about a shared file (`bazel-out/…/bin/interp/src/ops.rt`) is about
   `reference/src/ops.rt`.
 - The binaries did not change with this layout: the proved builds of both variants are
-  byte-identical to those of the commit before it (09b93d4).
+  byte-identical to those of the commit before it (4700756).

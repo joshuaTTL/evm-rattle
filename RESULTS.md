@@ -1,6 +1,6 @@
 # evm-rattle results
 
-Commit: e663f2e (the commit that was built and measured; later commits add only this report, the notes and the measurement outputs) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
+Commit: a1a0efd (the commit that was built and measured, named e663f2e in the measurement outputs: see Decisions; later commits add only this report, the notes and the measurement outputs) · Rattle: 3237c1496bb7566637d2bacf51c67d8c984d4e56 · Fixtures: tests@v21.0.3 · Machine: Intel Xeon Platinum 8488C (AWS c7i.8xlarge), 16 cores / 32 threads, 61 GiB
 Wall-clock used: 7.0 hours of 24 (compiler built 2026-12-19 16:06:37 UTC, final measurements committed 23:07 UTC) · Level reached: reference L5, fast L5
 
 ## Headline
@@ -143,7 +143,7 @@ file at the same path has.
 | reference | proved O3 | 11,990 | 0 | 2,674 | 0 |
 
 Binaries: `dist/evm-rattle-fast` (sha256 `6f56ad967b6db123…`) and `dist/evm-rattle-reference`
-(`c9e56f26b62df036…`), both built from a fresh clone of commit e663f2e. Fixtures:
+(`c9e56f26b62df036…`), both built from a fresh clone of commit a1a0efd. Fixtures:
 `fixtures/state_tests/for_osaka`, 2,192 files, 14,664 post entries; each entry is exactly one of
 pass, fail, unsupported, harness error. Reports: `bench/results/final/conformance-*.json`.
 
@@ -282,7 +282,7 @@ Geometric mean of the time ratios over these 2 workloads:
 | evmone advanced | 0.94 | 1.00 |
 
 ## Build
-Proved build from clean (`tools/final.sh build`: `git clone` of commit e663f2e into a new folder
+Proved build from clean (`tools/final.sh build`: `git clone` of commit a1a0efd into a new folder
 with a new Bazel output base, the Rattle compiler already built; 32 threads):
 
 | Variant | Command | Exit | Time | Binary size | sha256 |
@@ -299,7 +299,7 @@ with `proved = False` is `//cli:evm_rattle.unproved`, which is never shipped; 0 
 other crate can call, and every caller proves the condition.
 
 Planted bugs (`tools/plant_bugs.py`, output in `bench/results/final/planted/`): each is planted
-alone in a fresh copy of commit e663f2e and the proved build of each variant is run. Refused
+alone in a fresh copy of commit a1a0efd and the proved build of each variant is run. Refused
 means `bazel build //cli:evm-rattle` exits non-zero.
 
 | Bug | Where | reference | fast |
@@ -415,8 +415,14 @@ followed:
   both proved builds exited 0 there and the suite and the comparison of the variants were rerun;
   the numbers in this file are from those runs, not from the helpers' reports, except where a
   sentence says "by the helper's run".
-- Source files were edited in a staging folder on the user's computer and copied to the server;
-  every build, proof, test and commit happened on the server. Nothing was pushed anywhere.
+- Source files were edited in a staging folder and copied to the build server; every build,
+  proof, test and commit happened on the server. Nothing was pushed anywhere during the run.
+- The repository was published after the run. Before that its history was rewritten once: the
+  entries of NOTES.md about the build server's account were removed from every commit, and
+  nothing else. That changed every commit id. This file and the notes use the new ids; the
+  measurement outputs under `bench/results/` are untouched and name the old ones (the measured
+  commit a1a0efd is `e663f2e` there, as in the labels `final-e663f2e`). `docs/commit-map.txt`
+  lists old and new ids.
 - Mistakes found on the way and fixed (all in NOTES.md): the server's disk filled once with
   helpers' build caches; an audit found two `u256` helpers with a `requires` re-exported for a
   test driver (export removed); a merge once dropped a brace in a proof file (the build refused

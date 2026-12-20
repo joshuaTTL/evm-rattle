@@ -243,7 +243,7 @@ the names of each arm's facts as the `.dev` tool prints them. After a change to 
 --define=variant=fast -- --only local-`, run `ans.py` on its output, build.
 
 **Checks**, on the proved O3 binary `~/work/scratch/l3fast/bin/fast-s3` (sha256 56cef10f7895...,
-commit 11907ba):
+commit 6e50777):
 
 - Conformance: `entries 14664: pass 11990, fail 0, unsupported 2674, harness-error 0`.
 - Fuzz against revm and against the proved reference binary (`~/work/bin/ref-now`, to which the
@@ -270,7 +270,7 @@ commit 11907ba):
 - (G) above, shared with the reference loop.
 - None of its own. A `false` or `None` from a helper sends the instruction to the plain path.
 
-## Checks ("v5", copy based on the main repository at 4ac09a5)
+## Checks ("v5", copy based on the main repository at 8223fed)
 
 All on the proved O3 binary `~/work/scratch/fast/p5b` (sha256 945b8e06cbe5...), which is what
 `bazel build //cli:evm-rattle --define=variant=fast` gives for this text; the reference binary
@@ -292,7 +292,7 @@ All on the proved O3 binary `~/work/scratch/fast/p5b` (sha256 945b8e06cbe5...), 
   - `p5b`, 18:43 to 18:48, load average 8.3 to 8.6 (a busy machine: spreads up to 85%),
     `~/work/scratch/fast/bench-v5b/`: fast 1.03 against evmone-advanced, reference 1.86.
 
-## Checks after the second rebase (copy based on the main repository at 3657b90, 18:50)
+## Checks after the second rebase (copy based on the main repository at b86fd74, 18:50)
 
 `interp/` brought up with `tools/sync_interp.sh` (`system.rt`, `Lib.antt` twice, `Calls.antt`
 twice); `local.rt` unchanged. Proved O3 binaries `~/work/scratch/fast/p6` (fast, sha256
@@ -311,17 +311,17 @@ this tree.
 
 ## Log
 
-- 16:32 **L0 and L1 for the fast variant** (commit b4c0ba7, "v1"): checked style, `auto` closes
+- 16:32 **L0 and L1 for the fast variant** (commit f5b3686, "v1"): checked style, `auto` closes
   every goal. Planted bug caught. Conformance, variant comparison, 100,000-case fuzz passed.
 - 16:50 "v2": one function with `pc` and `gas` in locals, arms that reported their own errors.
   Proved, checks passed. Saved as `~/work/scratch/fast/run.v2-burst.rt`.
-- 17:00 to 17:50 "v3" (tag `fast-v3-fallback`, commit c66471a): `frame.pc` and `frame.gas_left`
+- 17:00 to 17:50 "v3" (tag `fast-v3-fallback`, commit 03edc30): `frame.pc` and `frame.gas_left`
   updated by every instruction, small functions that do the whole instruction or nothing.
   Proved, all checks passed. Geometric mean of time against evmone-advanced (run_bench of its
   predecessor, proved): fast 1.23, reference 1.81.
   - Jump destinations as a bitmap (`Vec<u64>`) against `Vec<bool>`: no gain. `Vec<bool>` kept.
-- 17:55 "v4" (tag `fast-v4`, commit 78ba2eb): v3's rule (an arm does all or nothing) with the
-  locals of v2, on the main repository at 42a0510. run_bench (proved, 18:21 to 18:26, load 5.0 to
+- 17:55 "v4" (tag `fast-v4`, commit 19a89c0): v3's rule (an arm does all or nothing) with the
+  locals of v2, on the main repository at d67815e. run_bench (proved, 18:21 to 18:26, load 5.0 to
   4.2): fast 1.03, reference 1.85, revm 1.18, evmone-baseline 0.79 against evmone-advanced.
   - One arm for each PUSH, DUP and SWAP in place of arms for ranges (one jump table for 00..9f;
     ranges gave up to six compares before DUP and SWAP): loop_arith 9.5 -> 8.7 ms, loop_jumpi
@@ -334,21 +334,21 @@ this tree.
     DUP, or every DUP and both words of SWAP: loop_jumpi 6.3 -> 7.0 and 8.8; not kept.
   - Helpers that give the operands as an `Option` against tests written in the arm: 1%.
 - 18:16 One text for the shared files: see below.
-- 18:28 "v5": rebased on the main repository at 4ac09a5 (`local.rt`, `ops::local`,
+- 18:28 "v5": rebased on the main repository at 8223fed (`local.rt`, `ops::local`,
   `ops::asks_host`, `Stop`). The fast loop is now `local::run`. Stopping at a host instruction
   costs a return and a new entry (the test of `running`, two loads): storage_warm, erc20_transfer
   and erc20_mint_loop about 5% slower than v4 in quick timings on a busy machine. Arms that
   return `Stop::Host` straight from the `match` (without `asks_host`): no measurable gain; not kept.
 - 18:45 MCOPY: `copy_cost` (pure) and `copy` in place of one helper whose result needed a
   run-time check in the arm. No defensive branch of its own is left in `local.rt`.
-- 19:00 to 20:15 **The two clauses of `local::run` proved for the fast loop** (commits 174a6ca,
-  e3c4eaa, 11907ba of the copy `~/work/evm-rattle-l3fast`): the section "The two clauses of the
+- 19:00 to 20:15 **The two clauses of `local::run` proved for the fast loop** (commits 4f22e42,
+  4fda48d, 6e50777 of the copy `~/work/evm-rattle-l3fast`): the section "The two clauses of the
   fast loop" above. Geometric mean of the time on five workloads 0.973 and 0.987 of the time
   before, in two passes.
 
 ## One text for the shared files
 
-Tried in the copy at v4 (branch `fast-shared-build`, commit 46963aa, layout of that time):
+Tried in the copy at v4 (branch `fast-shared-build`, commit f3181cf, layout of that time):
 
 - Labels of `//reference` files in `srcs`/`specs`/`proofs`/`root` of `//interp:engine`: no. The
   compiler looks for a module next to the root file (`can't read reference/src/frame.rt`).
@@ -366,7 +366,7 @@ Tried in the copy at v4 (branch `fast-shared-build`, commit 46963aa, layout of t
   `fast/Run.antt`; the two proof files stop being copies with edits if the reference moves the
   record `local-run` and the answers `local-run-...` into files of their own.
 
-## Speed pass after L5 (19 December, 21:25 to 22:05 UTC; main at a1c922c)
+## Speed pass after L5 (19 December, 21:25 to 22:05 UTC; main at 825b06d)
 
 Profile of the proved fast binary of main on `snailtracer_pixel` (`perf record -e cpu-clock`):
 `local::run` 53%, `ops::storage` 10%, `process_message` 10%, `ops::touch` 6%, `keccak_f` 6%,

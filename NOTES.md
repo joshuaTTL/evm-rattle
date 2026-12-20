@@ -10,17 +10,17 @@ Times are UTC, read with `date` on the server.
   2026-12-20 13:06 UTC, and the final measurements start then.
 - 16:10 smoke test: `echo hello | bazel run //tests/programs/cat` prints `hello`.
 - 16:11 **step 4**: `//cli:evm_rattle.unproved` (O3, whole program, no proofs) builds on the first try.
-  Unproved: pass 11,990, fail 0, unsupported 2,674, harness-error 0. Commit `86555b6`+1.
+  Unproved: pass 11,990, fail 0, unsupported 2,674, harness-error 0. Commit `5fbad1d`+1.
 - 16:19 **step 5, L0**: `bazel build //cli:evm-rattle` exits 0 for the reference variant. Proved
-  binary: pass 11,990, fail 0, unsupported 2,674, harness-error 0. Commit `7cf9efb`.
+  binary: pass 11,990, fail 0, unsupported 2,674, harness-error 0. Commit `5b20d94`.
 - 16:22 harness-can-fail: `VERY_LOW` 3 -> 4 in an unproved build gives 8,609 failures.
 - 16:23 **step 6, L1**: `#![total]` on `u256`, `keccak`, `common`, `host`, `precompiles`,
   `reference` and `tx`; `bazel build //cli:evm-rattle` exits 0. Proved binary: pass 11,990, fail 0,
-  unsupported 2,674, harness-error 0. Commit `660880e`.
+  unsupported 2,674, harness-error 0. Commit `513a286`.
 - 16:25 a helper agent starts on the fast variant in a copy, `~/work/evm-rattle-fast` (only
   `interp/`): first its proved build, then speed. Its notes are `interp/NOTES-fast.md`.
 - 16:31 L2, first part: contracts for ADD, SUB, MUL, the comparisons, AND, OR, XOR, NOT, SHL,
-  SHR and BYTE proved. Commit `0c6b82f`. A false contract (`add` plus one) is refused with the
+  SHR and BYTE proved. Commit `9161ede`. A false contract (`add` plus one) is refused with the
   goal `returns-clause-sum`, so the contracts are checked.
 - 16:35 a second helper agent starts on the signed opcodes in a copy, `~/work/evm-rattle-signed`.
 - 16:39 L2, second part: DIV, MOD, ADDMOD, MULMOD, EXP and the 512-bit product and remainder
@@ -36,7 +36,7 @@ Times are UTC, read with `date` on the server.
   unsupported 2,674, harness-error 0. The helper broke nine bodies on purpose and the build
   refused each.
 - 16:52 the byte conversions (`from_be_bytes`, `from_be_slice`, `low_160`) are proved too. Every
-  public function of `u256` but `saturating_u64` and `new` now has an L2 contract. Commit `c30b854`.
+  public function of `u256` but `saturating_u64` and `new` now has an L2 contract. Commit `1b22128`.
 - 16:56 **L3 plan.** A clause can't call a Rattle function, so "interp returns what reference
   returns" needs a specification in AnTT that both meet. The plan, in stages that each stand
   alone: (1) the frame primitives (gas, stack, memory, jump destinations) get functional
@@ -155,7 +155,7 @@ Times are UTC, read with `date` on the server.
 - 18:14 A helper starts on the gas arithmetic of calls and of the transaction in
   `~/work/evm-rattle-gas` (the 63/64 rule and the stipend, the refund cap and the calldata
   floor, the intrinsic cost, the blob gas price). Toward L4, like the host contracts.
-- 18:27 **L3, reference side, merged** (commit d593495; proved build exit 0, binary d01d0a3e…,
+- 18:27 **L3, reference side, merged** (commit 3a9f270; proved build exit 0, binary d01d0a3e…,
   suite 11,990 pass, speed of the reference unchanged within noise). `reference/src/local.rt`
   holds the inner loop `local::run(frame, env, message)` with two proved clauses:
   `meaning` (for every fuel, if `specs.run fuel …` answers, the result and the frame left are
@@ -169,7 +169,7 @@ Times are UTC, read with `date` on the server.
   specifications went from `Option` to plain; `step` and `log` are gone (`ops::local` and
   `ops::host_step` replace them); two size entries of removed functions left
   `proofs/Invariants.antt`.
-- 18:31 Gas arithmetic merged (commit 1291afc; proved build exit 0, binary ecf64832…, suite
+- 18:31 Gas arithmetic merged (commit fe4b891; proved build exit 0, binary ecf64832…, suite
   11,990 pass). Proved against plain definitions over ℕ taken from the Osaka specification:
   `message_call_gas` (the 63/64 rule and the stipend), `settle` (refund capped at a fifth of
   the gas used, then the calldata floor), `intrinsic_cost`, `words`, `taylor_exponential` and
@@ -183,7 +183,7 @@ Times are UTC, read with `date` on the server.
   and refund rule, the gas of LOG, SELFDESTRUCT, CREATE and the calls' extra cost, and the
   CREATE/CREATE2 address formulas; in `~/work/evm-rattle-pre` the gas of the precompiled
   contracts (MODEXP included) and the fee rules of the transaction.
-- 18:41 Host contracts merged (commit eca9611; proved build exit 0, binary unchanged ecf64832…,
+- 18:41 Host contracts merged (commit a6f8e26; proved build exit 0, binary unchanged ecf64832…,
   suite 11,990 pass). Far more than asked: the refund counter, checkpoint, the bookkeeping of
   `revert`, the accessed sets, storage, balances, nonces, transient storage and logs each equal
   a specification function of the whole host (`self.new ≡ specs.F self.old …`), with lemmas
@@ -207,12 +207,12 @@ Times are UTC, read with `date` on the server.
      the receipt and the host left equal `specs…` of the inputs, for both variants, since
      everything but `local::run` is shared and `local::run` has one contract.
   If time runs out inside it, RESULTS.md lists what is proved and what is open.
-- 18:53 L4 step 2, first batch merged (commit f4f6454; proved build exit 0, binary unchanged,
+- 18:53 L4 step 2, first batch merged (commit 20d5c39; proved build exit 0, binary unchanged,
   suite 11,990 pass): `reference/specs/World.antt` has the outcome type `Act` (`Proceeds`
   frame host, `Unwinds` frame host, `Aborts` exit host) and SLOAD, TLOAD, TSTORE, SELFBALANCE
   and `access_cost` equal their specification functions of the old frame and host. 14 planted
   bugs refused, among them a cold slot and a cold account charged as warm.
-- 18:56 Rules of the host instructions merged (commit 6217084; proved build exit 0, binary
+- 18:56 Rules of the host instructions merged (commit 6cb0458; proved build exit 0, binary
   e6a2bbaa…, suite 11,990 pass): the SSTORE gas and refund rule, the gas of LOG, SELFDESTRUCT,
   CREATE/CREATE2 and the calls' extra cost, the code-deposit rule and the CREATE/CREATE2
   address formulas (RLP and Keccak) are small pure functions equal to plain definitions in
@@ -224,7 +224,7 @@ Times are UTC, read with `date` on the server.
   still have no contract, so a wiring mistake in them is caught by tests only for now (the
   helper checked one: the two refunds swapped fails 2,365 tests).
   One conflict at the merge (`access_cost`): kept both sides, its two clauses still prove.
-- 18:57 Rest of the host merged (commit 13f21c5; proved build exit 0, binary unchanged e6a2bbaa…,
+- 18:57 Rest of the host merged (commit 33772d1; proved build exit 0, binary unchanged e6a2bbaa…,
   suite 11,990 pass). Every function of `host` now equals a specification function of the old
   host, `undo` and `revert` included (`specs.reverted`); no body changed. 40 planted bugs
   refused (one of them, by the helper's own account, not a clean test). Not shown: that `revert`
@@ -232,7 +232,7 @@ Times are UTC, read with `date` on the server.
   the code computes, the base for that theorem, not the theorem), and that a set `hashed` flag
   means the stored hash is the Keccak of the code (no type invariant).
 - 18:59 **Step 7 done, step 8 started: the fast interpreter is in the main repository and passes
-  the proved build** (commit 2b99c09; `bazel build //cli:evm-rattle --define=variant=fast`
+  the proved build** (commit ea3b952; `bazel build //cli:evm-rattle --define=variant=fast`
   exit 0, 0 open goals; binary 8b3b718c…; suite 11,990 pass, 0 fail, 2,674 unsupported;
   against the proved reference binary: 14,664 fixture jobs, 0 differ; fuzz seed 1912, 30,000
   cases, 29,660 match, 0 mismatch, 0 variant mismatch, 37 known revm deviation, 303
@@ -253,7 +253,7 @@ Times are UTC, read with `date` on the server.
   jump-destination analysis per frame. Candidates for later, after the proofs.
 - 19:00 Two helpers started: the contract of the fast loop (`meaning`, `whole`: L3), and the
   calls, creates and message processing against a specification by fuel (L4 step 3).
-- 19:04 Precompile gas and transaction fees merged (commit 80aa444; both proved builds exit 0;
+- 19:04 Precompile gas and transaction fees merged (commit f56eba4; both proved builds exit 0;
   reference binary 0b8a42a1…, fast binary 444cb20c…; suite 11,990 pass on each; 14,664 jobs,
   0 differ). `precompiles::run` now says the gas left and the halt condition for each of the
   five precompiles, and the whole result for SHA-256 and identity; `tx::check`/`prepare` say
@@ -263,7 +263,7 @@ Times are UTC, read with `date` on the server.
   (`base ^ exponent % modulus`, with the checked-guess design of `u256` for the long division;
   fallback: specification functions that follow the code); the `tx` crate's `check`,
   `prepare` and `run` as functions (L4 step 5).
-- 19:11 SSTORE and LOG merged as whole instructions (commit 51b1e7e; both proved builds exit 0,
+- 19:11 SSTORE and LOG merged as whole instructions (commit 4c61958; both proved builds exit 0,
   binaries unchanged; suite 11,990 pass on each; 0 of 14,664 jobs differ): the frame and the host
   left are `specs.sstore` and `specs.log_n` of the frame and host before, in code order, in
   every case (out of gas, static frame, success). 16 planted bugs refused; one planted change
@@ -273,7 +273,7 @@ Times are UTC, read with `date` on the server.
   around its own paragraphs, and `~/both.sh` builds both proved variants, runs the suite on
   each and compares them on every fixture entry.
 - 19:23 BALANCE, EXTCODESIZE, EXTCODECOPY and EXTCODEHASH merged as whole instructions (commit
-  37afb01; both proved builds exit 0, binaries unchanged; suite 11,990 pass on each; 0 of
+  ad42be5; both proved builds exit 0, binaries unchanged; suite 11,990 pass on each; 0 of
   14,664 jobs differ). 16 planted bugs refused. With this, every instruction that asks the host
   has a complete contract except SELFDESTRUCT, the four calls and the two creates, which the
   calls helper has. Note from the helper, kept for RESULTS.md: EXTCODEHASH pushes zero for a
@@ -300,7 +300,7 @@ Times are UTC, read with `date` on the server.
   both variants. 32 planted bugs refused. The code was restructured into phases with the same
   order of host calls; `admit` uses a local copy of the delegation test until the engine's has
   its contract.
-- 19:57 RIPEMD-160 and BLAKE2 F merged (commit 759fbcc; both proved builds exit 0; reference
+- 19:57 RIPEMD-160 and BLAKE2 F merged (commit 49c1208; both proved builds exit 0; reference
   binary 2a0236f6…, fast 79ba213e…; suite 11,990 pass on each; 0 of 14,664 jobs differ).
   `ripemd160` equals a plain specification written from the RIPEMD-160 paper, and the BLAKE2
   precompile equals RFC 7693's function F in EIP-152's wire format; both specifications are
@@ -329,7 +329,7 @@ Times are UTC, read with `date` on the server.
   yet (the MODEXP helper's contract is the missing piece); (3) the outer loop's run-time gas
   check is part of the specification (`Unsupported 10` if a host instruction leaves the frame
   running with no less gas), not yet proved unreachable.
-- 20:10 **L3 reached.** The fast loop's contract is merged (commit 580b8f5):
+- 20:10 **L3 reached.** The fast loop's contract is merged (commit 1f046c1):
   `interp/src/local.rt`'s `run` has the reference loop's two clauses word for word (`meaning`,
   `whole`: checked with `diff`), every one of its in-place arms proved, and
   `bazel build //cli:evm-rattle --define=variant=fast` exits 0 with it (0 open goals), as does
@@ -337,7 +337,7 @@ Times are UTC, read with `date` on the server.
   0 of 14,664 fixture jobs differ; fuzz seed 2009, 30,000 cases on both: 29,612 match, 0
   mismatch, 0 variant mismatch, 46 known revm deviation, 342 unsupported. Speed kept: least
   user time of 7 runs, before and after the proof: loop_arith 0.35 / 0.35 s per 40,
-  snailtracer 0.47 / 0.46, loop_memory 0.25 / 0.23. I took the helper's commit 11907ba
+  snailtracer 0.47 / 0.46, loop_memory 0.25 / 0.23. I took the helper's commit 6e50777
   ("every arm of the fast loop is proved") while it was still planting bugs; its report
   follows. `tools/sync_interp.sh` now knows the fast variant's own proof files
   (`interp/proofs/Fast*.antt`).
@@ -386,7 +386,7 @@ Times are UTC, read with `date` on the server.
   3-hour mark, whichever is first, and the held-out workloads stay untouched until then.
 - 20:26 The message specification answers for MODEXP too (merged; both proved builds exit 0,
   binaries unchanged). No precompile address is without an answer any more.
-- 20:32 **L4 reached, and with it L5.** Merged the statement without fuel (commit 065fd72; both
+- 20:32 **L4 reached, and with it L5.** Merged the statement without fuel (commit a3716ec; both
   proved builds exit 0; reference binary 051bb8c6…, fast 6c8034a1…, unchanged; suite 11,990
   pass on each; 0 of 14,664 jobs differ).
   - `engine::process_message_call` has the clause `whole`: its result and the host it leaves
@@ -426,7 +426,7 @@ Times are UTC, read with `date` on the server.
 - 20:37 `tools/plant_bugs.py`: ten more bugs, in the fast loop's own arms; `--check` sees that
   every edit applies to the tree (all 20 do). Trial on two bugs in a fresh work tree: both
   refused (pop-order by both variants, fast-add-gas by the fast one).
-- 20:46 **Shared build merged** (commit 78eeb48): `interp/` now stores no copy of any file of
+- 20:46 **Shared build merged** (commit 9dcfa90): `interp/` now stores no copy of any file of
   `reference/`. Its `BUILD.bazel` copies 37 files from `//reference` when the crate is built,
   makes two by one `sed` edit each (`src/frame.rt`: the stack's capacity; `proofs/Lib.antt`:
   three module lines), and has six of its own under `interp/fast/` (the loop, its invariants,
@@ -438,7 +438,7 @@ Times are UTC, read with `date` on the server.
   showed that a bug planted in a shared file is refused by both builds with no sync step, and
   that a file added to the reference and not listed fails the fast build. The sync scripts
   are deleted. The "same text by a check, not by construction" caveat is gone from RESULTS.md.
-- 21:03 Faster storage path merged (commit 8841782; both proved builds exit 0; reference binary
+- 21:03 Faster storage path merged (commit 0416e2e; both proved builds exit 0; reference binary
   45565b40…, fast 5ff9d384…; suite 11,990 pass on each; 0 of 14,664 jobs differ; fuzz seed
   2102, 30,000 cases on both: 29,622 match, 0 mismatch, 0 variant mismatch). SLOAD and SSTORE
   now look the slot up once (three new host functions whose contracts are the compositions
@@ -449,14 +449,14 @@ Times are UTC, read with `date` on the server.
   planted bugs refused. Not done (helper's estimate: 6 % more of snailtracer): an index from
   key to place in each account, which would change the host's record types under everything
   that is proved on them.
-- 21:08 Division merged (commit dec8f17; both proved builds exit 0; reference binary c9e56f26…,
+- 21:08 Division merged (commit ad79bb1; both proved builds exit 0; reference binary c9e56f26…,
   fast 01dcec82…; suite 11,990 pass on each; 0 of 14,664 jobs differ; fuzz seed 2107, 30,000
   cases on both: 29,596 match, 0 mismatch, 0 variant mismatch). The multiply-back check is
   gone: each quotient digit is guessed by an uncontracted function and then used by a proved
   step (`digit_step`: digit × divisor + what is left = what was there, or it says "not fine"),
   and the bit-by-bit division stays as the proved fallback. Every `ensures` line of the public
   functions of `u256` is the same as before (I compared the sorted contract lines of
-  division.rt, lib.rt, wide.rt, modular.rt, signed.rt with 09b93d4: only private helpers'
+  division.rt, lib.rt, wide.rt, modular.rt, signed.rt with 4700756: only private helpers'
   lines differ). My timing of the merged proved fast binary, seconds per 40 runs: loop_divmod
   1.64 → 1.11, snailtracer 0.40 → 0.38, loop_arith 0.34 → 0.35. 22 bugs planted by the helper:
   21 refused; the one accepted (`if !under || under`) keeps the contract: it only sends a case
@@ -478,9 +478,9 @@ Times are UTC, read with `date` on the server.
   since speed is one of the three things the report is about, and nothing after 22:30.
   A dry run of the twenty planted bugs runs meanwhile (the real run is repeated on the final
   tree).
-- 21:27 Dry run of the planted bugs on the tree at 90a1a99: 20 of 20 refused in every variant
+- 21:27 Dry run of the planted bugs on the tree at 6988d26: 20 of 20 refused in every variant
   built (30 builds, all exit 1). Not the final run.
-- 21:33 Gas check merged (commit 21d83f4; both proved builds exit 0, binaries unchanged
+- 21:33 Gas check merged (commit 6270941; both proved builds exit 0, binaries unchanged
   c9e56f26…, 01dcec82…; suite 11,990 pass on each; 0 of 14,664 jobs differ). The outer loop's
   run-time check "an instruction that asked the host and left the frame running lowered the
   gas" is now proved never to fire (`host_step_spends`, `message_thrifty`: a message gives back
@@ -492,10 +492,10 @@ Times are UTC, read with `date` on the server.
   bugs (check removed, check weakened, host step run twice, child's gas given back twice,
   two in the lemmas): all refused. The caveat is removed from RESULTS.md.
 - 21:43 `tools/final.sh` (the final measurements, phase by phase) and `tools/speed_table.py`
-  written; dry run of `build conformance audit` on the tree at 6e2244e: a fresh clone builds
+  written; dry run of `build conformance audit` on the tree at cdb9452: a fresh clone builds
   the proved reference in 150 s and the proved fast variant in 147 s (10 jobs), binaries
   byte-identical to the main tree's.
-- 22:06 Fast-loop speed pass merged (commit cd4d4bd; both proved builds exit 0; reference
+- 22:06 Fast-loop speed pass merged (commit 62280b1; both proved builds exit 0; reference
   binary c9e56f26… unchanged, fast 6f56ad96…; suite 11,990 pass on each; 0 of 14,664 jobs
   differ; the `ensures` lines of `local::run` are still identical in the two variants). Two
   changes, both inside `interp/fast/`: MSTORE that grows the memory is done in the loop (it
@@ -509,7 +509,7 @@ Times are UTC, read with `date` on the server.
 - 22:07 **This was the last optimisation. No helper is running. Step 10 starts**: 6.0 hours
   of the 24 used. The commit that is measured is the one that holds this line; the held-out
   workloads are run now for the first time.
-- 22:12 Step 10, part 1 (`tools/final.sh build conformance fuzz`, commit e663f2e, outputs in
+- 22:12 Step 10, part 1 (`tools/final.sh build conformance fuzz`, commit a1a0efd, outputs in
   `bench/results/final/`, binaries in `dist/`): fresh clone, new Bazel output base; proved
   reference build exit 0 in 149 s, 302,080 bytes, sha256 c9e56f26…; proved fast build exit 0
   in 145 s, 326,864 bytes, sha256 6f56ad96…. Conformance: 11,990 pass, 0 fail, 2,674
@@ -538,7 +538,7 @@ Times are UTC, read with `date` on the server.
   of evmone advanced; reference 1.49) and the same fast / revm ratio to two decimals on every
   workload. The first run stays the headline, as decided.
 - 23:07 RESULTS.md written in the spec's format from the outputs in `bench/results/final/`.
-  Final measurements committed (0d558de). 7.0 hours of the 24 used.
+  Final measurements committed (d972505). 7.0 hours of the 24 used.
 
 
 
@@ -670,7 +670,7 @@ Times are UTC, read with `date` on the server.
   caught; counts are in the agent's notes.
 
 ### The benchmarks (`bench/`)
-- Built by the helper agent; every decision and limit is in `bench/NOTES-bench.md`. Commit `cb57ae2`.
+- Built by the helper agent; every decision and limit is in `bench/NOTES-bench.md`. Commit `ff9b4d0`.
 - **Snailtracer cannot run as in `revme bench` under Osaka's rules.** revme's `Benchmark()` call
   needs 161,088,532 gas, which is above the transaction gas cap of 2^24 (EIP-7825); revme lifts
   the cap and turns the nonce check off to run it. `evm-rattle` rejects such a transaction, as
